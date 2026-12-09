@@ -1,0 +1,201 @@
+#!/bin/sh
+# ioniqapp-boot.sh - Boot-time bind-mount + localhost daemons launcher for IONIQ Control & Terminal.
+# Safe & 100% reversible: never writes to the read-only rootfs; refuses stale QML after firmware updates.
+set -u
+
+PATH=/usr/sbin:/sbin:/usr/bin:/bin:$PATH
+export PATH
+
+BASE=/rw_data/ioniqapp
+STAGE=/run/ioniqapp/qml
+ALT_STAGE=/tmp/ioniqapp-qml
+LOG=/tmp/ioniqapp-boot.log
+PIDFILE=/run/ioniqappd.pid
+TERMPID=/run/ioniqtermd.pid
+
+DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
+DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
+DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
+DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
+
+SRC_MENU="$BASE/qml/QMenuPageNoDrag.qml"
+SRC_HOME="$BASE/qml/QHMI_HomeScreenMain_Advanced.qml"
+SRC_CPROF="$BASE/qml/Screen_AppStandbyClock_Confirm_Profile.qml"
+SRC_CSIMP="$BASE/qml/Screen_AppStandbyClock_Confirm.qml"
+META="$BASE/qml/qml_stock.sha256"
+
+log() {
+    printf '[%s] %s\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" "$*" >> "$LOG" 2>/dev/null || true
+}
+
+is_mounted() {
+    grep -qF " $1 " /proc/mounts 2>/dev/null
+}
+
+sha_of() {
+    sha256sum "$1" 2>/dev/null | awk '{print $1}'
+}
+
+label_floor() {
+    command -v chsmack >/dev/null 2>&1 || return 0
+    for _p in "$@"; do
+        [ -e "$_p" ] || continue
+        chsmack -a '_' "$_p" 2>/dev/null || chsmack -a '*' "$_p" 2>/dev/null || true
+    done
+}
+
+# Stage QML onto tmpfs (/run/ioniqapp/qml, fallback /tmp/ioniqapp-qml) before bind-mounting.
+# /rw_data lives on /dev/mapper/rw_data_enc whose systemd .device unit is inactive (dead),
+# causing systemd to immediately auto-unmount runtime bind-mounts backed by /dev/mapper/rw_data_enc.
+stage_qml_file() {
+    src=$1; base_name=$2; dir=$3
+    mkdir -p "$dir" 2>/dev/null || return 1
+    chmod 755 "$(dirname "$dir")" "$dir" 2>/dev/null || true
+    cp -f "$src" "$dir/$base_name" 2>> "$LOG" || return 1
+    chmod 644 "$dir/$base_name" 2>/dev/null || true
+    label_floor "$(dirname "$dir")" "$dir" "$dir/$base_name"
+    return 0
+}
+
+safe_bind_qml() {
+    src=$1; dst=$2; expected_sha=$3; name=$4
+    [ -f "$src" ] && [ -f "$dst" ] || return 0
+    if is_mounted "$dst"; then
+        log "$name already bound"
+        return 0
+    fi
+    if [ "${SKIP_SHA_CHECK:-0}" != "1" ]; then
+        if [ -z "$expected_sha" ]; then
+            log "REFUSED $name: missing expected stock sha in $META"
+            return 1
+        fi
+        cur=$(sha_of "$dst")
+        if [ "$cur" != "$expected_sha" ]; then
+            log "REFUSED $name: stock sha $cur != expected $expected_sha"
+            return 1
+        fi
+    fi
+    if stage_qml_file "$src" "$name" "$STAGE"; then
+        mount --bind "$STAGE/$name" "$dst" 2>> "$LOG" && log "bound $name (via /run tmpfs)"
+    elif stage_qml_file "$src" "$name" "$ALT_STAGE"; then
+        mount --bind "$ALT_STAGE/$name" "$dst" 2>> "$LOG" && log "bound $name (via /tmp tmpfs)"
+    else
+        log "ERROR $name: failed to stage onto tmpfs"
+        return 1
+    fi
+}
+
+do_bind_confirm() {
+    STOCK_CONFIRM_PROFILE_SHA=""
+    STOCK_CONFIRM_SHA=""
+    [ -f "$META" ] && . "$META"
+    label_floor "$BASE/qml" "$META" "$SRC_CPROF" "$SRC_CSIMP"
+    safe_bind_qml "$SRC_CPROF" "$DST_CPROF" "$STOCK_CONFIRM_PROFILE_SHA" "Screen_AppStandbyClock_Confirm_Profile.qml"
+    safe_bind_qml "$SRC_CSIMP" "$DST_CSIMP" "$STOCK_CONFIRM_SHA" "Screen_AppStandbyClock_Confirm.qml"
+    return 0
+}
+
+do_unbind_confirm() {
+    while is_mounted "$DST_CPROF"; do umount -l "$DST_CPROF" 2>/dev/null || break; done
+    while is_mounted "$DST_CSIMP"; do umount -l "$DST_CSIMP" 2>/dev/null || break; done
+    log "unbound Confirm QMLs (if mounted)"
+    return 0
+}
+
+do_start() {
+    if [ -f "$BASE/disabled" ]; then
+        log "disabled marker present - skipping"
+        return 0
+    fi
+
+    mkdir -p "$BASE/home" 2>/dev/null || true
+    rm -rf /tmp/ioniqapp-wifi.lock 2>/dev/null || true
+    chmod 755 "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" 2>/dev/null || true
+    chmod 644 "$BASE/ui"/* "$BASE/qml"/* 2>/dev/null || true
+    chmod 755 "$BASE/bin"/* 2>/dev/null || true
+    label_floor "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" \
+        "$BASE/ui"/* "$BASE/qml"/* "$BASE/bin"/*
+
+    STOCK_MENU_SHA=""
+    STOCK_HOME_SHA=""
+    STOCK_CONFIRM_PROFILE_SHA=""
+    STOCK_CONFIRM_SHA=""
+    [ -f "$META" ] && . "$META"
+
+    # Bind Home Grid QML
+    safe_bind_qml "$SRC_MENU" "$DST_MENU" "$STOCK_MENU_SHA" "QMenuPageNoDrag.qml" || true
+    safe_bind_qml "$SRC_HOME" "$DST_HOME" "$STOCK_HOME_SHA" "QHMI_HomeScreenMain_Advanced.qml" || true
+
+    # Conditionally bind Auto-Confirm QML ONLY when enabled (/rw_data/ioniqapp/skip_confirm)
+    if [ -f "$BASE/skip_confirm" ]; then
+        do_bind_confirm
+    else
+        do_unbind_confirm
+    fi
+
+    # 1. Start ioniqappd (:8787)
+    if [ ! -f "$PIDFILE" ] || ! kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
+        pkill -x ioniqappd 2>/dev/null || true
+        MOCK_ARG=""
+        [ -f "$BASE/mock" ] && MOCK_ARG="--mock"
+        if command -v setsid >/dev/null 2>&1; then
+            setsid "$BASE/bin/ioniqappd" -p 8787 -c "$BASE/bin/ioniqapp-ctl.sh" $MOCK_ARG </dev/null >> "$LOG" 2>&1 &
+        else
+            nohup "$BASE/bin/ioniqappd" -p 8787 -c "$BASE/bin/ioniqapp-ctl.sh" $MOCK_ARG </dev/null >> "$LOG" 2>&1 &
+        fi
+        echo $! > "$PIDFILE"
+        log "started ioniqappd pid=$! mock=[$MOCK_ARG]"
+    fi
+
+    # 2. Start ioniqtermd (:8788)
+    if [ -x "$BASE/bin/ioniqtermd" ]; then
+        if [ ! -f "$TERMPID" ] || ! kill -0 "$(cat "$TERMPID" 2>/dev/null)" 2>/dev/null; then
+            pkill -x ioniqtermd 2>/dev/null || true
+            if command -v setsid >/dev/null 2>&1; then
+                setsid "$BASE/bin/ioniqtermd" -p 8788 </dev/null >> "$LOG" 2>&1 &
+            else
+                nohup "$BASE/bin/ioniqtermd" -p 8788 </dev/null >> "$LOG" 2>&1 &
+            fi
+            echo $! > "$TERMPID"
+            log "started ioniqtermd pid=$!"
+        fi
+    fi
+    return 0
+}
+
+do_stop() {
+    for pf in "$PIDFILE" "$TERMPID"; do
+        if [ -f "$pf" ]; then
+            kill "$(cat "$pf" 2>/dev/null)" 2>/dev/null || true
+            rm -f "$pf" 2>/dev/null
+        fi
+    done
+    pkill -x ioniqappd 2>/dev/null || true
+    pkill -x ioniqtermd 2>/dev/null || true
+    # Wait up to ~2s for daemons to exit so binary replacement never hits ETXTBSY
+    _i=0
+    while [ $_i -lt 20 ]; do
+        if ! pidof ioniqappd ioniqtermd >/dev/null 2>&1; then
+            break
+        fi
+        sleep 0.1 2>/dev/null || sleep 1
+        _i=$((_i + 1))
+    done
+    pkill -9 -x ioniqappd 2>/dev/null || true
+    pkill -9 -x ioniqtermd 2>/dev/null || true
+
+    while is_mounted "$DST_HOME"; do umount -l "$DST_HOME" 2>/dev/null || break; done
+    while is_mounted "$DST_MENU"; do umount -l "$DST_MENU" 2>/dev/null || break; done
+    do_unbind_confirm
+    log "stopped ioniqapp"
+    return 0
+}
+
+case "${1:-start}" in
+    start)          do_start ;;
+    stop)           do_stop ;;
+    restart)        do_stop; sleep 1; do_start ;;
+    bind-confirm)   do_bind_confirm ;;
+    unbind-confirm) do_unbind_confirm ;;
+    *)              echo "Usage: $0 {start|stop|restart|bind-confirm|unbind-confirm}" >&2; exit 2 ;;
+esac

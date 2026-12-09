@@ -1,0 +1,16 @@
+[Unit]
+Description=IONIQ Control (Home grid app + localhost control daemon)
+RequiresMountsFor=/rw_data
+After=smack-setup.service smack.service
+Before=ApplicationLauncher.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+KillMode=none
+TimeoutStartSec=15
+ExecStart=/bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start
+ExecStop=/bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh stop
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,31 @@
+#!/bin/sh
+# Minimal BusyBox udhcpc hook for Gen5W_L (uses iproute2 ip, preserves IPv6 link-local).
+[ -n "${interface:-}" ] || exit 1
+
+case "${1:-}" in
+    deconfig)
+        ip -4 addr flush dev "$interface" 2>/dev/null || true
+        ip link set "$interface" up 2>/dev/null || true
+        ;;
+    renew|bound)
+        ip -4 addr flush dev "$interface" 2>/dev/null || true
+        mask="${mask:-${subnet:-24}}"
+        ip addr add "$ip/$mask" brd + dev "$interface" 2>/dev/null || true
+        ip link set "$interface" up 2>/dev/null || true
+        if [ -n "${router:-}" ]; then
+            ip route del default dev "$interface" 2>/dev/null || true
+            for r in $router; do
+                ip route replace default via "$r" dev "$interface" 2>/dev/null && break
+            done
+        fi
+        if [ -n "${dns:-}" ]; then
+            : > /tmp/resolv.conf 2>/dev/null || true
+            for d in $dns; do
+                echo "nameserver $d" >> /tmp/resolv.conf 2>/dev/null || true
+            done
+            chmod 644 /tmp/resolv.conf 2>/dev/null || true
+            chsmack -a '_' /tmp/resolv.conf 2>/dev/null || true
+        fi
+        ;;
+esac
+exit 0
