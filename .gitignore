@@ -1,4 +1,5 @@
 build/
 *.log
 *.png
+!docs/screenshots/**
 .DS_Store

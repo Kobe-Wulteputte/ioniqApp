@@ -1,47 +1,241 @@
-# IONIQ Control (`ioniqApp`)
+<div align="center">
 
-App nativa nella griglia Home della **Hyundai IONIQ 6 (Gen5W_L `260128`)** per controllare direttamente dallo schermo `1920×720`:
+# IONIQ Tools (`ioniqApp`)
 
-- **CarPlay Wireless ON / OFF** — abilita/disabilita l'autostart di `om-iap2-boot.service` (`ioniq6-carplay`) + avvio/arresto immediato dell'AP CarPlay + pulsante **Riavvia Unità**.
-- **SSH (Dropbear :2222) ON / OFF** — avvia/ferma `dropbearmulti` con configurazione automatica del firewall e comando `ssh -p 2222 sinon@<ip>` sempre visibile.
-- **Dettagli Wi-Fi live** — modalità (`CarPlay AP` vs `Client Wi-Fi`), SSID, IPv4, Gateway, IPv6 link-local, banda e canale (`2.4 / 5 GHz`), segnale dBm + tacche, sicurezza, stato WPA, MAC/BSSID e traffico RX/TX.
-- **Scan e connessione ad altre reti Wi-Fi** — scansione delle reti vicine, elenco reti salvate, connessione ad hotspot/Wi-Fi di casa con **tastiera touch on-screen** (`QWERTY` + maiuscole + simboli) e aggiunta manuale SSID.
+**Native OOTB Control Suite & Terminal for Hyundai Gen5W_L (`eco3.0`, `1920×720`)**
 
-## Sicurezza & Reversibilità
-- **Nessun file di sistema modificato** su `/` (soltanto bind-mount dei due file QML `QMenuPageNoDrag.qml` e `QHMI_HomeScreenMain_Advanced.qml` al boot, con controllo SHA-256 fail-closed).
-- Il backend `ioniqappd` (binario C statico musl) ascolta **solo su `127.0.0.1:8787`** (mai esposto su Wi-Fi) e non esegue mai interpolazione shell di SSID/password.
-- 100% compatibile con **Smack enforcing (`UNECE=1`)** e disinstallabile con un solo comando o chiavetta USB.
+*Seamless Home Grid apps for Wireless CarPlay, SSH, Wi-Fi management, Auto-Confirm boot disclaimer, and a real PTY terminal — indistinguishable from factory Hyundai UI, with zero rootfs modifications.*
 
-## Build (su macOS)
-Richiede `zig` e `python3`, oltre al dump `~/dev/ioniq6/hu-rootfs` (oppure `ROOTFS=/path/to/hu-rootfs`):
+[![Target](https://img.shields.io/badge/Target-Hyundai%20Gen5W__L%20260128-00A4E4?style=flat-square)](docs/ARCHITECTURE.md)
+[![UI](https://img.shields.io/badge/UI-Qt%205.4%20QML%20eco3.0%20(1920x720)-14D4B6?style=flat-square)](#screenshots)
+[![Backend](https://img.shields.io/badge/Daemons-Static%20C%20(x86__64%20musl)-334155?style=flat-square)](#architecture)
+[![Security](https://img.shields.io/badge/Smack-UNECE%3D1%20Enforcing-22C55E?style=flat-square)](#safety--reversibility)
+[![Install](https://img.shields.io/badge/Updates-Live%20USB%20%2F%20SSH%20(No%20Reboot)-F59E0B?style=flat-square)](#installation)
 
+<br>
+
+<img src="docs/screenshots/control-dark.jpg" alt="IONIQ Control — Night Theme on Hyundai Gen5W" width="100%">
+
+</div>
+
+---
+
+## Highlights
+
+Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, official `HKMC_FONT_R` / `HKMC_FONT_B` typography, automatic **Day / Night** theme switching (`AppHomeModel.dayLightSuffix`), and OEM haptic beep feedback:
+
+### 1. IONIQ Control
+- **Wireless CarPlay (Live, Zero-Reboot)** — Pause/resume `ioniq6-carplay` (`ap_keeper`, 5 GHz AP, `iap2bt`) on the fly without rebooting while keeping the `libcpaac.so` audio shim loaded, plus independent boot autostart control.
+- **Auto-Confirm Safety Disclaimer** — Automatically dismisses the boot safety/profile confirmation screen (`AppStandbyClock`) with zero visual flash, while preserving PIN-protected profiles, Valet Mode, First-Run Setup, active calls, and manual **Change User** switching from Settings.
+- **SSH Access (Dropbear `:2222`)** — One-tap start/stop with automatic `/tmp/passwd`, `/tmp/shadow`, `authorized_keys`, and `iptables` setup, displaying the ready-to-copy `ssh -p 2222 sinon@<ip>` command.
+- **Wi-Fi Inspector & Client Manager** — Live `wlan0` telemetry (AP vs Client mode, SSID, IPv4/IPv6, gateway, band/channel, signal dBm + bars, security, BSSID/MAC, RX/TX), nearby network scan, saved networks, DHCP via static BusyBox `udhcpc`, and a full-width OOTB **Touch Keyboard** (`QWERTY` + Shift + Symbols + Show/Hide password).
+- **Bilingual Settings (`Italiano` / `English`)** — Instant UI + keyboard translation persisted in `/rw_data/ioniqapp/settings.conf`.
+
+### 2. Terminal
+- **Real Linux PTY + VT100/ANSI TrueColor** — Interactive `bash` shell running via `forkpty()`, rendering 16/256/24-bit colors and alt-screen TUIs with `Liberation Mono`.
+- **Car-Friendly Touch Input** — Live-keystroke slide-up keyboard with Shift/Sym Lock, sticky `Ctrl`, and one-tap quick keys (`Ctrl+C`, `Tab`, `Esc`, arrows, `ls -la`, `df -h`, `ps`, `ip a`).
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/home-grid.jpg" alt="Home Grid Tiles" width="100%">
+      <p align="center"><sub><b>Home Grid Integration</b> — Native transparent teal-cyan tiles alongside stock Hyundai apps</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/control-day.jpg" alt="IONIQ Control Day Theme" width="100%">
+      <p align="center"><sub><b>Automatic Day / Night Theme</b> — Adapts live with the head unit theme</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/wifi-scan.jpg" alt="Wi-Fi Scan" width="100%">
+      <p align="center"><sub><b>Wi-Fi Networks</b> — Live scan, saved networks, and manual SSID join</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/touch-keyboard.jpg" alt="OOTB Touch Keyboard" width="100%">
+      <p align="center"><sub><b>OOTB Touch Keyboard</b> — Full-width car-sized keys with Show/Hide password</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/terminal.jpg" alt="Terminal App" width="100%">
+      <p align="center"><sub><b>Standalone Terminal</b> — Real PTY shell with quick keys & live touch input</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/settings.jpg" alt="Settings Tab" width="100%">
+      <p align="center"><sub><b>Settings</b> — Persistent Italiano / English language switch & system info</sub></p>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Auto-Confirm Boot Result (Cold Boot → Direct Home, Zero Tap)</b></summary>
+<br>
+<img src="docs/screenshots/boot-direct-home.jpg" alt="Direct boot to Home screen" width="100%">
+</details>
+
+---
+
+## Architecture
+
+All files live under `/rw_data/ioniqapp`. At boot (`Before=ApplicationLauncher.service`), `ioniqapp.service` stages the anchor-patched QML files onto `tmpfs` (`/run/ioniqapp/qml`, avoiding systemd's `dm-crypt` auto-unmount behavior on `/rw_data`), verifies stock firmware SHA-256 hashes fail-closed, bind-mounts them, and launches two static localhost C daemons:
+
+```mermaid
+flowchart LR
+    subgraph HMI["Gen5W HMI (Qt 5.4 QML · Smack App::home / App::standbyclock)"]
+        HOME["AppHomeScreen<br/>IoniqControlApp.qml<br/>IoniqTerminalApp.qml"]
+        STBY["AppStandbyClock<br/>Confirm_Profile.qml<br/>(guarded auto-confirm)"]
+    end
+
+    subgraph LOCAL["Localhost Static Daemons (127.0.0.1 only · x86_64 musl)"]
+        APPD["ioniqappd :8787<br/>HTTP/1.0 · POST/GET · No CORS"]
+        TERMD["ioniqtermd :8788<br/>PTY + VT100/ANSI Grid"]
+    end
+
+    subgraph SYS["Head Unit System (/rw_data/ioniqapp)"]
+        CTL["ioniqapp-ctl.sh<br/>CarPlay · Dropbear · wlan0 · udhcpc"]
+        BASH["/bin/bash PTY"]
+        TMPFS["/run/ioniqapp/qml (tmpfs)<br/>SHA-256 verified bind-mounts"]
+    end
+
+    HOME -- "XMLHttpRequest" --> APPD
+    HOME -- "XMLHttpRequest" --> TERMD
+    APPD -- "env vars only (no shell interp)" --> CTL
+    TERMD -- "forkpty()" --> BASH
+    TMPFS -. "mount --bind (Smack _)" .-> HOME
+    TMPFS -. "mount --bind (if skip_confirm)" .-> STBY
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deep technical details (Smack `UNECE=1` policy, `tmpfs` staging for `dev-mapper-rw_data_enc.device`, Auto-Confirm DLT sequence, BusyBox `awk` workarounds, and `ioniq6-carplay` coexistence).
+
+---
+
+## Safety & Reversibility
+
+- **Read-only `/` preserved** — Proprietary binaries (`/app/bin/*`) are never modified. Only 2 Home QML files (and optionally 2 Confirm QML files when Auto-Confirm is enabled) are bind-mounted from `tmpfs` after verifying exact stock SHA-256 hashes.
+- **Fail-closed firmware guard** — If an OTA firmware update changes any stock QML file, `ioniqapp-boot.sh` refuses to bind-mount stale QML so the head unit boots cleanly to stock UI.
+- **Localhost-only & hardened daemons** — `ioniqappd` (`:8787`) and `ioniqtermd` (`:8788`) bind strictly to `127.0.0.1`, reject cross-origin `Origin:` headers (`403`), enforce `GET`/`POST` methods (`405`), close all inherited FDs across `fork`/`exec`, and pass Wi-Fi credentials strictly via environment variables.
+- **Enforcing Smack (`UNECE=1`) clean** — Zero Smack denials; `KillMode=none` on `ioniqapp.service` ensures restarting the service never drops active SSH, Wi-Fi, or CarPlay sessions.
+- **One-step rollback** — Remove cleanly via `./deploy/make_usb.sh --uninstall /Volumes/<STICK>` or `./deploy/install_ssh.sh --uninstall` with zero reboot.
+
+---
+
+## Repository Layout
+
+```text
+ioniqApp/
+├── Makefile                  # Build static musl daemons, icons, patched QML & release bundle
+├── backend/
+│   ├── ioniqappd.c           # Static localhost HTTP/1.0 control daemon (:8787)
+│   ├── ioniqtermd.c          # Static localhost PTY + VT100/ANSI terminal daemon (:8788)
+│   ├── ioniqapp-ctl.sh       # Root controller (CarPlay live, Dropbear SSH, Wi-Fi, Confirm)
+│   └── udhcpc.script         # Minimal BusyBox udhcpc hook (preserves IPv6 link-local)
+├── ui/
+│   ├── IoniqControlApp.qml   # OOTB eco3.0 Control UI (Day/Night, IT/EN, 4 tabs)
+│   ├── IoniqTerminalApp.qml  # OOTB eco3.0 Terminal UI (FIFO input, quick keys)
+│   ├── TouchKeyboard.qml     # Full-width car touch keyboard
+│   ├── gen_icon.py           # Generates OOTB transparent gradient icon for IONIQ Control
+│   └── gen_term_icon.py      # Generates OOTB transparent gradient icon for Terminal
+├── patch/
+│   └── patch_qml.py          # Anchor-verified QML patcher + stock SHA-256 generator
+├── systemd/
+│   ├── ioniqapp.service      # Oneshot boot unit (Before=ApplicationLauncher.service)
+│   └── ioniqapp-boot.sh      # tmpfs QML staging, SHA verification & daemon launcher
+├── deploy/
+│   ├── payload.sh            # SINON USB installer / live updater / diagnostics / uninstaller
+│   ├── make_usb.sh           # Arms exFAT USB stick (coexists with ioniq6-carplay)
+│   ├── install_ssh.sh        # Live SSH deploy & rollback (~3s, no reboot)
+│   └── deploy_vm.sh          # Fast deploy to remote Gen5W QEMU/KVM test bench
+└── docs/
+    ├── ARCHITECTURE.md       # Technical deep dive & hardware/firmware notes
+    └── screenshots/          # Verified 1920×720 Gen5W screenshots
+```
+
+---
+
+## Quick Start
+
+### Prerequisites (macOS / Linux)
+- [`zig`](https://ziglang.org/) (used as zero-setup `x86_64-linux-musl` static cross-compiler)
+- `python3` (with Pillow for icon generation)
+- Extracted Gen5W_L firmware rootfs at `~/dev/ioniq6/hu-rootfs` (or pass `ROOTFS=/path/to/hu-rootfs`)
+
+### Build Release Bundle
 ```sh
 make release
 ```
+Produces a SHA-256 verified bundle in `build/release/ioniqapp/`.
 
-## Test sulla VM Gen5W live (`behomelab`)
+---
+
+## Installation
+
+### Option A — Live USB Stick (Offline, SINON)
+Coexists cleanly with `ioniq6-carplay` (chains `payload.carplay.sh` automatically and keeps checksums separate in `ioniqapp/SHA256SUMS`):
+
 ```sh
-./deploy/deploy_vm.sh --mock
+make usb STICK=/Volumes/IONIQ6
 ```
-*(Richiede accesso senza password ai tool VM su `behomelab`, es. `NOPASSWD` sudo per `~/ioniq5-gen5w_l-vm/tools/`.)*
+1. Safely eject the USB stick and plug it into the car (ignition/ACC ON).
+2. Wait ~5 seconds — installs/updates `/rw_data/ioniqapp` and reloads `AppHomeScreen` **live without rebooting** (log written to `IONIQAPP-INSTALL.log`).
+3. Swipe to the last Home page and open **IONIQ Control** or **Terminal**.
 
-## Installazione sull'auto reale
-
-### Via SSH (consigliato quando collegato al Wi-Fi di casa o AP)
+Uninstall via USB (live, no reboot):
 ```sh
-./deploy/install_ssh.sh sinon@192.168.68.150
+make usb-uninstall STICK=/Volumes/IONIQ6
 ```
-Disinstallazione via SSH:
+
+### Option B — Live SSH Update (~3 seconds, No Reboot)
+```sh
+make update-ssh HOST=sinon@192.168.68.150
+```
+Uninstall via SSH:
 ```sh
 ./deploy/install_ssh.sh --uninstall sinon@192.168.68.150
 ```
 
-### Via chiavetta USB (offline, SINON)
+### Option C — Test on Gen5W QEMU/KVM VM
 ```sh
-./deploy/make_usb.sh /Volumes/<STICK>
+make vm
 ```
-Inserisci la chiavetta in auto a quadro acceso: verifica `SHA256SUMS` e gli hash QML di sistema, installa `/rw_data/ioniqapp` + `ioniqapp.service` e riavvia.  
-Rollback via USB:
-```sh
-./deploy/make_usb.sh --uninstall /Volumes/<STICK>
-```
+See [AGENTS.md](AGENTS.md) for the `gen5w-vm` MCP workflow and visual/touch verification bench.
+
+---
+
+## API Reference
+
+<details>
+<summary><b><code>ioniqappd</code> (127.0.0.1:8787) & <code>ioniqtermd</code> (127.0.0.1:8788) Endpoints</b></summary>
+
+| Service | Method | Endpoint | Purpose |
+| :--- | :---: | :--- | :--- |
+| `ioniqappd` | `GET` | `/health` | Daemon health check |
+| `ioniqappd` | `GET` | `/api/status` | Full live state (CarPlay, SSH, Wi-Fi, Auto-Confirm, settings, uptime) |
+| `ioniqappd` | `GET` | `/api/wifi/scan` | Scan nearby Wi-Fi networks (`iw` + `wpa_cli` fallback) |
+| `ioniqappd` | `GET` | `/api/wifi/saved` | List saved Wi-Fi networks |
+| `ioniqappd` | `POST` | `/api/carplay/live-on` / `live-off` | Start or pause Wireless CarPlay AP live (zero reboot) |
+| `ioniqappd` | `POST` | `/api/carplay/autostart-on` / `autostart-off` | Toggle `om-iap2-boot.service` autostart on boot |
+| `ioniqappd` | `POST` | `/api/confirm/enable` / `disable` | Toggle Auto-Confirm boot disclaimer (live bind/unbind) |
+| `ioniqappd` | `POST` | `/api/ssh/enable` / `disable` | Start/stop Dropbear SSH on port `2222` |
+| `ioniqappd` | `POST` | `/api/wifi/connect` | Connect to Wi-Fi (`ssid`, `psk`, `use_saved`) + DHCP |
+| `ioniqappd` | `POST` | `/api/wifi/disconnect` / `forget` | Disconnect client Wi-Fi or forget saved SSID |
+| `ioniqappd` | `POST` | `/api/settings/lang` | Set UI language (`lang=it` \| `en`) |
+| `ioniqappd` | `POST` | `/api/system/reboot` | Cleanly reboot head unit |
+| `ioniqtermd` | `GET` | `/health` | Terminal daemon health & PTY dimensions |
+| `ioniqtermd` | `GET` | `/api/term/screen?since=<seq>` | Rich-text HTML cell grid snapshot (deduplicated by `seq`) |
+| `ioniqtermd` | `POST` | `/api/term/input` | Send raw/escaped keystrokes (`data=...`) to PTY |
+| `ioniqtermd` | `POST` | `/api/term/resize` | Resize PTY (`cols`, `rows`) |
+| `ioniqtermd` | `POST` | `/api/term/reset` | Kill shell process group & respawn clean `bash` PTY |
+
+</details>
+
+---
+
+## Real-Car Notes
+
+- **iPhone Personal Hotspot**: Stock `wpa_supplicant v2.5` + `bcmdhd` requires WPA2 / 2.4 GHz compatibility — enable **Settings → Personal Hotspot → Maximize Compatibility** on iOS.
+- **USB Diagnostics**: Place a non-empty `diag-ioniqapp` file at the USB root to dump `/tmp/ioniqapp-boot.log`, `/tmp/ioniqapp.log`, `/proc/mounts`, Smack audit entries, and recent `AppStandbyClock` DLT traces to `IONIQAPP-DIAG.log` without modifying `/rw_data/ioniqapp`.
