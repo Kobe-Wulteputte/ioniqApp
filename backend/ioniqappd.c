@@ -250,7 +250,12 @@ static CtlResult run_ctl(const char *action, const char *ssid, const char *psk,
     size_t total = 0;
     int truncated = 0;
     int timed_out = 0;
-    int64_t timeout_ms = (action && strcmp(action, "wifi_connect") == 0) ? 45000 : 30000;
+    int64_t timeout_ms = 30000;
+    if (action) {
+        if (strcmp(action, "wifi_connect") == 0) timeout_ms = 45000;
+        else if (strcmp(action, "wifi_scan") == 0) timeout_ms = 20000;
+        else if (strcmp(action, "carplay_live_on") == 0) timeout_ms = 35000;
+    }
     int64_t deadline = monotonic_ms() + timeout_ms;
     char discard[1024];
 
@@ -490,6 +495,12 @@ static void handle_client(int cfd) {
         action = "carplay_autostart_on";
     } else if (strcmp(path, "/api/carplay/autostart-off") == 0) {
         action = "carplay_autostart_off";
+    } else if (strcmp(path, "/api/carplay/hudshim-on") == 0) {
+        action = "carplay_hudshim_on";
+    } else if (strcmp(path, "/api/carplay/hudshim-off") == 0) {
+        action = "carplay_hudshim_off";
+    } else if (strcmp(path, "/api/carplay/switch") == 0) {
+        action = "carplay_switch";
     } else if (strcmp(path, "/api/ssh/enable") == 0) {
         action = "ssh_enable";
     } else if (strcmp(path, "/api/ssh/disable") == 0) {
@@ -525,6 +536,7 @@ static void handle_client(int cfd) {
     get_param(params, "psk", psk, sizeof(psk));
     get_param(params, "use_saved", use_saved, sizeof(use_saved));
     get_param(params, "extra", extra, sizeof(extra));
+    if (!extra[0]) get_param(params, "addr", extra, sizeof(extra));
     get_param(params, "lang", lang, sizeof(lang));
 
     char *resp = calloc(1, MAX_RESP);

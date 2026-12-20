@@ -45,10 +45,48 @@ wesc() {
     printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
+# Decode \xHH, \\, \", \t escapes emitted by iw scan / wpa_cli into raw UTF-8 bytes
+unescape_ssid() {
+    LC_ALL=C awk '
+        function hexv(c,    p) {
+            p = index("0123456789abcdef", tolower(c))
+            return p > 0 ? p - 1 : -1
+        }
+        function decode(s,    out, i, n, c, h1, h2) {
+            out = ""; i = 1; n = length(s)
+            while (i <= n) {
+                c = substr(s, i, 1)
+                if (c == "\\" && i < n) {
+                    c2 = substr(s, i + 1, 1)
+                    if (c2 == "x" && i + 3 <= n) {
+                        h1 = hexv(substr(s, i + 2, 1))
+                        h2 = hexv(substr(s, i + 3, 1))
+                        if (h1 >= 0 && h2 >= 0) {
+                            out = out sprintf("%c", h1 * 16 + h2)
+                            i += 4
+                            continue
+                        }
+                    } else if (c2 == "\\") { out = out "\\"; i += 2; continue }
+                    else if (c2 == "\"") { out = out "\""; i += 2; continue }
+                    else if (c2 == "t") { out = out "\t"; i += 2; continue }
+                    else if (c2 == "e") { out = out sprintf("%c", 27); i += 2; continue }
+                }
+                out = out c
+                i++
+            }
+            return out
+        }
+        BEGIN { ORS="" }
+        {
+            if (NR > 1) printf "\n"
+            printf "%s", decode($0)
+        }
+    '
+}
+
 first_wl() {
     ls /sys/class/net 2>/dev/null | grep -E '^wl' | sed -n '1p'
 }
-
 freq_to_chan() {
     f=$1
     if [ -z "$f" ] || [ "$f" = "0" ]; then echo 0; return; fi
@@ -88,8 +126,18 @@ saved_get_psk() {
     IQ_MATCH="$1" awk -F '\t' '$1 == ENVIRON["IQ_MATCH"] { print $2; exit }' "$SAVED_FILE" 2>/dev/null
 }
 
+saved_get_sec() {
+    [ -f "$SAVED_FILE" ] || return 1
+    IQ_MATCH="$1" awk -F '\t' '$1 == ENVIRON["IQ_MATCH"] { print $3; exit }' "$SAVED_FILE" 2>/dev/null
+}
+
 saved_put() {
     s=$1; p=$2; sec=${3:-WPA2}
+    # Reject tabs/newlines that would corrupt tab-delimited TSV storage
+    case "$s" in *'	'*|*'
+'*) return 1 ;; esac
+    case "$p" in *'	'*|*'
+'*) return 1 ;; esac
     mkdir -p "$BASE" 2>/dev/null
     tmp="$SAVED_FILE.tmp.$$"
     if [ -f "$SAVED_FILE" ]; then
@@ -265,10 +313,12 @@ run_mock() {
             cur_lang=$(get_lang)
             cf_en=false; confirm_skip_enabled && cf_en=true
             cf_bd=false; confirm_is_bound && cf_bd=true
-            printf '{"ok":true,"mock":true,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},"carplay":{"installed":true,"autostart":%s,"service_enabled":true,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"ap_ssid":"IONIQ6-CarPlay","reboot_pending":%s},"ssh":{"running":%s,"port":%d,"binary_present":true,"ip":"%s","cmd":"ssh -p %d sinon@%s"},"wifi":{"has_radio":true,"iface":"wlan0","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"fe80::292:a5ff:fe5d:5b5e","mac":"00:92:a5:5d:5b:5e","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":1843200,"tx_bytes":4920110},"system":{"uptime_s":%s,"hostname":"%s"}}\n' \
+            ssh_cmd_m=""
+            [ -n "$M_WIFI_IP" ] && ssh_cmd_m="ssh -p $SSH_PORT sinon@$M_WIFI_IP"
+            printf '{"ok":true,"mock":true,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},"carplay":{"installed":true,"autostart":%s,"service_enabled":true,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":false,"wiredboot":false,"hudshim_loaded":true,"hudshim_active":%s,"hudshim_enabled":true,"ap_ssid":"IONIQ6-CarPlay","reboot_pending":%s,"ev_soc":""},"ssh":{"running":%s,"port":%d,"binary_present":true,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":true,"iface":"wlan0","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"fe80::292:a5ff:fe5d:5b5e","mac":"00:92:a5:5d:5b:5e","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":1843200,"tx_bytes":4920110},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"CE_E.EUR.S5W_L.001.001.260128","car_type":"55","lcd_type":"4"}}\n' \
                 "$cur_lang" "$cf_en" "$cf_bd" \
-                "$cp_auto_b" "$cp_shim_b" "$cp_ap_b" "$cp_ap_b" "$cp_rb_b" \
-                "$ssh_b" "$SSH_PORT" "$(jesc "$M_WIFI_IP")" "$SSH_PORT" "$(jesc "$M_WIFI_IP")" \
+                "$cp_auto_b" "$cp_shim_b" "$cp_ap_b" "$cp_ap_b" "$cp_ap_b" "$cp_rb_b" \
+                "$ssh_b" "$SSH_PORT" "$(jesc "$M_WIFI_IP")" "$(jesc "$ssh_cmd_m")" \
                 "$(jesc "$M_WIFI_MODE")" "$conn" "$(jesc "$M_WIFI_SSID")" "$(jesc "$M_WIFI_BSSID")" \
                 "$(jesc "$M_WIFI_IP")" "$M_WIFI_FREQ" "$ch" "$M_WIFI_SIG" "$bars" \
                 "$([ "$conn" = "true" ] && echo COMPLETED || echo DISCONNECTED)" \
@@ -314,6 +364,15 @@ run_mock() {
             mock_save
             printf '{"ok":true,"message":"Avvio automatico CarPlay al boot: DISATTIVO."}\n'
             ;;
+        carplay_hudshim_on)
+            printf '{"ok":true,"hudshim_enabled":true,"message":"Filtro TBT Cluster/HUD attivato."}\n'
+            ;;
+        carplay_hudshim_off)
+            printf '{"ok":true,"hudshim_enabled":false,"message":"Filtro TBT Cluster/HUD disattivato (pass-through)."}\n'
+            ;;
+        carplay_switch)
+            printf '{"ok":true,"message":"[VM Mock] Switch CarPlay inviato a %s."}\n' "$(jesc "${IQ_EXTRA:-}")"
+            ;;
         ssh_enable)
             M_SSH=1
             mock_save
@@ -334,10 +393,10 @@ run_mock() {
             s2=false; saved_has "iPhone di Ian" && s2=true
             s3=false; saved_has "Garage_WiFi" && s3=true
             printf '{"ok":true,"ap_active":false,"networks":['
-            printf '{"ssid":"Casa_5G","bssid":"aa:bb:cc:11:22:33","freq_mhz":5180,"channel":36,"signal_dbm":-48,"signal_bars":4,"security":"WPA2","saved":%s},' "$s1"
-            printf '{"ssid":"iPhone di Ian","bssid":"aa:bb:cc:44:55:66","freq_mhz":5220,"channel":44,"signal_dbm":-56,"signal_bars":3,"security":"WPA2/WPA3","saved":%s},' "$s2"
-            printf '{"ssid":"Garage_WiFi","bssid":"aa:bb:cc:77:88:99","freq_mhz":2437,"channel":6,"signal_dbm":-68,"signal_bars":2,"security":"WPA2","saved":%s},' "$s3"
-            printf '{"ssid":"Guest_Open","bssid":"aa:bb:cc:aa:bb:cc","freq_mhz":2412,"channel":1,"signal_dbm":-81,"signal_bars":1,"security":"OPEN","saved":false}'
+            printf '{"ssid":"Casa_5G","bssid":"aa:bb:cc:11:22:33","freq_mhz":5180,"channel":36,"signal_dbm":-48,"signal_bars":4,"security":"WPA2","bands":"2.4 + 5 GHz","saved":%s},' "$s1"
+            printf '{"ssid":"iPhone di Ian","bssid":"aa:bb:cc:44:55:66","freq_mhz":5220,"channel":44,"signal_dbm":-56,"signal_bars":3,"security":"WPA2/WPA3","bands":"5 GHz","saved":%s},' "$s2"
+            printf '{"ssid":"Garage_WiFi","bssid":"aa:bb:cc:77:88:99","freq_mhz":2437,"channel":6,"signal_dbm":-68,"signal_bars":2,"security":"WPA2","bands":"2.4 GHz","saved":%s},' "$s3"
+            printf '{"ssid":"Guest_Open","bssid":"aa:bb:cc:aa:bb:cc","freq_mhz":2412,"channel":1,"signal_dbm":-81,"signal_bars":1,"security":"OPEN","bands":"2.4 GHz","saved":false}'
             printf ']}\n'
             ;;
         wifi_saved)
@@ -428,9 +487,73 @@ ssh_is_running() {
 }
 
 shim_is_loaded() {
-    grep -q '/app/lib/libCarPlayAppFramework.so' /proc/mounts 2>/dev/null
+    [ ! -f "$IAP2_RUN/cpaac.off" ] || return 1
+    if grep -q '/app/lib/libCarPlayAppFramework.so' /proc/mounts 2>/dev/null; then
+        return 0
+    fi
+    _app_p=$(pidof AppProjection 2>/dev/null | awk '{print $1}')
+    [ -n "$_app_p" ] && grep -q "loaded into pid $_app_p " "$IAP2_RUN/cpaac.log" 2>/dev/null
 }
 
+hudshim_is_loaded() {
+    _mmp=$(pidof micommanager_userspace 2>/dev/null | awk '{print $1}')
+    [ -n "$_mmp" ] && grep -q '/rw_data/om/mm/libdlt.real.so' "/proc/$_mmp/maps" 2>/dev/null
+}
+
+hudshim_is_active() {
+    hudshim_is_loaded && [ ! -f "$IAP2_RUN/hudshim.off" ]
+}
+
+resolve_carplay_ssid() {
+    for _cf in /rw_data/om/b/iap2bt.conf /rw_data/om/iap2/boot.conf /rw_data/om/iap2/AP.txt; do
+        if [ -f "$_cf" ]; then
+            _s=$(sed -n 's/^ssid=//p' "$_cf" 2>/dev/null | tr -d '\r' | sed -n '1p')
+            [ -n "$_s" ] && { printf '%s' "$_s"; return 0; }
+        fi
+    done
+    for _af in /rw_data/om/iap2/boot-ap.conf /etc/wpa_supplicant/wpa_ap.conf; do
+        if [ -f "$_af" ]; then
+            _s=$(sed -n 's/^[[:space:]]*ssid="\([^"]*\)".*/\1/p' "$_af" 2>/dev/null | tr -d '\r' | sed -n '1p')
+            [ -n "$_s" ] && { printf '%s' "$_s"; return 0; }
+        fi
+    done
+    _vbt=$(tr -d '\r\n' < /app/data/vbt/VBTConfig.json 2>/dev/null | sed -n 's/.*"Default Device Name"[^"]*"\([^"]*\)".*/\1/p')
+    case "$_vbt" in
+        *[Ii]nster*) printf '%s' "Inster-CarPlay" ;;
+        *)           printf '%s' "IONIQ6-CarPlay" ;;
+    esac
+}
+
+ensure_wifi_driver() {
+    W=$(first_wl)
+    if [ -n "$W" ]; then
+        printf '%s' "$W"
+        return 0
+    fi
+    log "loading bcmdhd driver with Gen5W_L firmware/nvram args"
+    modprobe cfg80211 2>> "$LOG_FILE" || true
+    modprobe bcmdhd firmware_path=/lib/firmware/bcmdhd/rtecdc.bin nvram_path=/lib/firmware/bcmdhd/nvram.txt iface_name=wlan0 2>> "$LOG_FILE" || \
+        insmod "/lib/modules/$(uname -r)/kernel/drivers/net/wireless/bcmdhd/bcmdhd.ko" firmware_path=/lib/firmware/bcmdhd/rtecdc.bin nvram_path=/lib/firmware/bcmdhd/nvram.txt iface_name=wlan0 2>> "$LOG_FILE" || \
+        modprobe bcmdhd 2>> "$LOG_FILE" || true
+    _wi=0
+    while [ "$_wi" -lt 40 ]; do
+        W=$(first_wl)
+        [ -n "$W" ] && { printf '%s' "$W"; return 0; }
+        sleep 0.25 2>/dev/null || sleep 1
+        _wi=$((_wi + 1))
+    done
+    return 1
+}
+
+stop_udhcpc() {
+    _if=$1
+    if [ -n "$_if" ] && [ -f "/run/udhcpc.$_if.pid" ]; then
+        _up=$(cat "/run/udhcpc.$_if.pid" 2>/dev/null || echo "")
+        [ -n "$_up" ] && kill "$_up" 2>/dev/null || true
+        rm -f "/run/udhcpc.$_if.pid" 2>/dev/null || true
+    fi
+    [ -n "$_if" ] && pkill -f "udhcpc.*$_if" 2>/dev/null || true
+}
 ap_wpa_pids() {
     for p in $(pidof wpa_supplicant 2>/dev/null); do
         _cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || echo "")
@@ -473,10 +596,12 @@ ensure_managed_mode() {
     fi
 }
 
-# Stop live CarPlay AP + ap_keeper + iap2bt + dhcpd + dltkeeper + sniff WITHOUT touching libcpaac.so or /tmp/vbtd!
+# Stop live CarPlay AP + ap_keeper + iap2bt + dhcpd + dltkeeper + sniff + flight_watch WITHOUT touching libcpaac.so or /tmp/vbtd!
 stop_carplay_ap_live() {
-    log "stopping live CarPlay AP, ap_keeper, dhcpd, iap2bt"
-    for pf in "$IAP2_RUN/apkeeper.pid" "$IAP2_RUN/bootrun.pid" "$IAP2_RUN/dhcpd.pid" "$IAP2_RUN/pid" "$IAP2_RUN/wpa5.pid" "$IAP2_RUN/chanmon.pid" "$IAP2_RUN/dltkeeper.pid" "$IAP2_RUN/sniff.pid"; do
+    log "stopping live CarPlay AP, ap_keeper, dhcpd, iap2bt, flight_watch"
+    # Prevent owner-access.service 10s watchdog from respawning a rogue AP over client Wi-Fi
+    systemctl stop owner-access.service 2>/dev/null || true
+    for pf in "$IAP2_RUN/apkeeper.pid" "$IAP2_RUN/bootrun.pid" "$IAP2_RUN/dhcpd.pid" "$IAP2_RUN/pid" "$IAP2_RUN/wpa5.pid" "$IAP2_RUN/chanmon.pid" "$IAP2_RUN/dltkeeper.pid" "$IAP2_RUN/sniff.pid" "$IAP2_RUN/flightwatch.pid" "$IAP2_RUN/flightwatch-dbus.pid"; do
         if [ -f "$pf" ]; then
             p=$(cat "$pf" 2>/dev/null)
             [ -n "$p" ] && kill "$p" 2>/dev/null || true
@@ -487,6 +612,7 @@ stop_carplay_ap_live() {
     pkill -f 'iap2_bridge\.sh bootrun' 2>/dev/null || true
     pkill -f 'iap2_bridge\.sh chanmon' 2>/dev/null || true
     pkill -f 'iap2_bridge\.sh dltkeeper' 2>/dev/null || true
+    pkill -f 'flight_watch\.sh' 2>/dev/null || true
     pkill -x iap2bt 2>/dev/null || killall iap2bt 2>/dev/null || true
     killall udhcpd dnsmasq 2>/dev/null || true
     _ap_p=$(ap_wpa_pids)
@@ -496,41 +622,54 @@ stop_carplay_ap_live() {
         for p in $(ap_wpa_pids); do kill -9 "$p" 2>/dev/null || true; done
     fi
     rm -f /var/run/wpa_supplicant/wlan0 /tmp/wpa_ap_ctrl/wlan0 2>/dev/null || true
+    # Release cluster TBT filter while CarPlay is paused so stock AppNavi compass works cleanly
+    mkdir -p "$IAP2_RUN" 2>/dev/null || true
+    : > "$IAP2_RUN/hudshim.off" 2>/dev/null || true
+    chmod 644 "$IAP2_RUN/hudshim.off" 2>/dev/null || true
+    chsmack -a '*' "$IAP2_RUN/hudshim.off" 2>/dev/null || true
+    rm -f /run/om_hud_own 2>/dev/null || true
     W=$(first_wl)
     if [ -n "$W" ]; then
+        stop_udhcpc "$W"
         ip -4 addr flush dev "$W" 2>/dev/null || true
         ensure_managed_mode "$W"
     fi
 }
 
-# Race-free Wi-Fi operation lock (atomic mkdir first, only reap provably dead/stale locks)
+# Race-free Wi-Fi operation lock (atomic mkdir + uptime-based stale reap; no BusyBox find -mmin)
 acquire_wifi_lock() {
+    _now=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
     if mkdir "$LOCK_DIR" 2>/dev/null; then
-        echo "$$" > "$LOCK_DIR/pid" 2>/dev/null || true
+        printf '%s %s\n' "$$" "$_now" > "$LOCK_DIR/pid" 2>/dev/null || true
         return 0
     fi
-    # Give a just-created lock 1s to write its pid file before checking liveness
     sleep 1
-    lpid=$(cat "$LOCK_DIR/pid" 2>/dev/null || echo "")
-    if [ -n "$lpid" ] && kill -0 "$lpid" 2>/dev/null; then
-        return 1
+    _now=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+    _info=$(cat "$LOCK_DIR/pid" 2>/dev/null || echo "")
+    lpid=$(printf '%s' "$_info" | awk '{print $1}')
+    lts=$(printf '%s' "$_info" | awk '{print $2}')
+    if [ -n "$lpid" ] && kill -0 "$lpid" 2>/dev/null && grep -q 'ioniqapp-ctl' "/proc/$lpid/cmdline" 2>/dev/null; then
+        case "$lts" in
+            ''|*[!0-9]*) return 1 ;;
+            *)
+                if [ "$((_now - lts))" -lt 60 ]; then
+                    return 1
+                fi
+                ;;
+        esac
     fi
-    # Only reap if pid is dead OR lock dir has no pid for >60s
-    if [ -n "$lpid" ] || [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
-        rm -rf "$LOCK_DIR" 2>/dev/null || true
-        if mkdir "$LOCK_DIR" 2>/dev/null; then
-            echo "$$" > "$LOCK_DIR/pid" 2>/dev/null || true
-            return 0
-        fi
+    rm -rf "$LOCK_DIR" 2>/dev/null || true
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+        printf '%s %s\n' "$$" "$_now" > "$LOCK_DIR/pid" 2>/dev/null || true
+        return 0
     fi
     return 1
 }
 
 release_wifi_lock() {
-    _cur=$(cat "$LOCK_DIR/pid" 2>/dev/null || echo "")
+    _cur=$(awk '{print $1}' "$LOCK_DIR/pid" 2>/dev/null || echo "")
     [ "$_cur" = "$$" ] && rm -rf "$LOCK_DIR" 2>/dev/null || true
 }
-
 ensure_firewall_wlan() {
     W=$1
     if command -v iptables >/dev/null 2>&1; then
@@ -550,13 +689,18 @@ cmd_status() {
     systemctl is-enabled om-iap2-boot.service >/dev/null 2>&1 && cp_svc=true
     cp_shim=false; shim_is_loaded && cp_shim=true
     cp_iap2bt=false; pidof iap2bt >/dev/null 2>&1 && cp_iap2bt=true
-
-    ap_ssid="IONIQ6-CarPlay"
-    if [ -f /rw_data/om/iap2/AP.txt ]; then
-        _s=$(sed -n 's/^ssid=//p' /rw_data/om/iap2/AP.txt 2>/dev/null | tr -d '\r' | sed -n '1p')
-        [ -n "$_s" ] && ap_ssid="$_s"
+    cp_wiredboot=false; [ -f /rw_data/om/iap2/wiredboot ] && cp_wiredboot=true
+    cp_starting=false
+    if [ -f "$IAP2_RUN/bootrun.pid" ]; then
+        _brp=$(cat "$IAP2_RUN/bootrun.pid" 2>/dev/null || echo "")
+        [ -n "$_brp" ] && kill -0 "$_brp" 2>/dev/null && cp_starting=true
     fi
+    cp_hud_loaded=false; hudshim_is_loaded && cp_hud_loaded=true
+    cp_hud_active=false; hudshim_is_active && cp_hud_active=true
+    cp_hud_enabled=true; [ -f /rw_data/om/iap2/nohudshim ] && cp_hud_enabled=false
+    ev_soc=$(cat /rw_data/om/ev-soc 2>/dev/null | tr -d '\r\n' || echo "")
 
+    ap_ssid=$(resolve_carplay_ssid)
     wifi_mode="no_radio"
     wifi_conn=false
     wifi_ssid=""
@@ -603,7 +747,7 @@ cmd_status() {
             wf=$(printf '%s\n' "$wstat" | sed -n 's/^freq=//p' | sed -n '1p')
             wk=$(printf '%s\n' "$wstat" | sed -n 's/^key_mgmt=//p' | sed -n '1p')
             [ -n "$ws" ] && wifi_state="$ws"
-            [ -n "$wd" ] && wifi_ssid="$wd"
+            [ -n "$wd" ] && wifi_ssid=$(printf '%s' "$wd" | unescape_ssid)
             [ -n "$wb" ] && wifi_bssid="$wb"
             [ -n "$wf" ] && wifi_freq="$wf"
             [ -n "$wk" ] && wifi_sec="$wk"
@@ -634,7 +778,10 @@ cmd_status() {
                 wifi_mode="client"
                 ap_active=false
                 wifi_conn=true
-                [ -z "$wifi_ssid" ] && wifi_ssid=$(printf '%s\n' "$iwlink" | sed -n 's/^[[:space:]]*SSID: //p' | sed -n '1p')
+                if [ -z "$wifi_ssid" ]; then
+                    _raw_s=$(printf '%s\n' "$iwlink" | sed -n 's/^[[:space:]]*SSID: //p' | sed -n '1p')
+                    [ -n "$_raw_s" ] && wifi_ssid=$(printf '%s' "$_raw_s" | unescape_ssid)
+                fi
                 [ -z "$wifi_bssid" ] && wifi_bssid=$(printf '%s\n' "$iwlink" | sed -n 's/^Connected to \([0-9a-f:]*\).*/\1/p' | sed -n '1p')
                 _f=$(printf '%s\n' "$iwlink" | sed -n 's/^[[:space:]]*freq: \([0-9]*\).*/\1/p' | sed -n '1p')
                 [ -n "$_f" ] && wifi_freq="$_f"
@@ -659,23 +806,29 @@ cmd_status() {
 
     ssh_run=false; ssh_is_running && ssh_run=true
     ssh_bin=false; find_dropbear >/dev/null 2>&1 && ssh_bin=true
-    ssh_ip="${wifi_ip:-192.168.68.150}"
+    ssh_ip="$wifi_ip"
+    ssh_cmd=""
+    [ -n "$ssh_ip" ] && ssh_cmd="ssh -p $SSH_PORT sinon@$ssh_ip"
 
     up=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
     hn=$(hostname 2>/dev/null || echo Gen5W)
+    fw_ver=$(tr -d '\r\n' < /etc/version.txt 2>/dev/null | sed -n '1p')
+    car_type=$(tr -d '\r\n' < /sys/module/micom/parameters/car_type 2>/dev/null || echo "")
+    lcd_type=$(tr -d '\r\n' < /sys/module/micom/parameters/lcd_type 2>/dev/null || echo "")
     cur_lang=$(get_lang)
     cf_en=false; confirm_skip_enabled && cf_en=true
     cf_bd=false; confirm_is_bound && cf_bd=true
 
-    printf '{"ok":true,"mock":false,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},"carplay":{"installed":%s,"autostart":%s,"service_enabled":%s,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"ap_ssid":"%s","reboot_pending":%s},"ssh":{"running":%s,"port":%d,"binary_present":%s,"ip":"%s","cmd":"ssh -p %d sinon@%s"},"wifi":{"has_radio":%s,"iface":"%s","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"%s","mac":"%s","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":%s,"tx_bytes":%s},"system":{"uptime_s":%s,"hostname":"%s"}}\n' \
+    printf '{"ok":true,"mock":false,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},"carplay":{"installed":%s,"autostart":%s,"service_enabled":%s,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":%s,"wiredboot":%s,"hudshim_loaded":%s,"hudshim_active":%s,"hudshim_enabled":%s,"ap_ssid":"%s","reboot_pending":%s,"ev_soc":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":%s,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":%s,"iface":"%s","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"%s","mac":"%s","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":%s,"tx_bytes":%s},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"%s","car_type":"%s","lcd_type":"%s"}}\n' \
         "$cur_lang" "$cf_en" "$cf_bd" \
-        "$cp_installed" "$cp_autostart" "$cp_svc" "$cp_shim" "$cp_iap2bt" "$ap_active" "$(jesc "$ap_ssid")" "$cp_reboot_pending" \
-        "$ssh_run" "$SSH_PORT" "$ssh_bin" "$(jesc "$ssh_ip")" "$SSH_PORT" "$(jesc "$ssh_ip")" \
+        "$cp_installed" "$cp_autostart" "$cp_svc" "$cp_shim" "$cp_iap2bt" "$ap_active" "$cp_starting" "$cp_wiredboot" \
+        "$cp_hud_loaded" "$cp_hud_active" "$cp_hud_enabled" "$(jesc "$ap_ssid")" "$cp_reboot_pending" "$(jesc "$ev_soc")" \
+        "$ssh_run" "$SSH_PORT" "$ssh_bin" "$(jesc "$ssh_ip")" "$(jesc "$ssh_cmd")" \
         "$has_radio" "$(jesc "${W:-wlan0}")" "$(jesc "$wifi_mode")" "$wifi_conn" \
         "$(jesc "$wifi_ssid")" "$(jesc "$wifi_bssid")" "$(jesc "$wifi_ip")" "$(jesc "$wifi_ip6")" "$(jesc "$wifi_mac")" \
         "${wifi_freq:-0}" "${wifi_chan:-0}" "${wifi_sig:-0}" "${wifi_bars:-0}" \
         "$(jesc "$wifi_state")" "$(jesc "$wifi_sec")" "$(jesc "$wifi_gw")" "${ap_clients:-0}" \
-        "${wifi_rx:-0}" "${wifi_tx:-0}" "${up:-0}" "$(jesc "$hn")"
+        "${wifi_rx:-0}" "${wifi_tx:-0}" "${up:-0}" "$(jesc "$hn")" "$(jesc "$fw_ver")" "$(jesc "$car_type")" "$(jesc "$lcd_type")"
 }
 
 ensure_carplay_service_enabled() {
@@ -705,11 +858,14 @@ cmd_carplay_live_on() {
         return
     fi
 
-    # Keep autostart armed so next boot also loads libcpaac.so cleanly
+    # Keep autostart armed so next boot also loads libcpaac.so cleanly; clear wiredboot/cpaac.off
     mkdir -p /rw_data/om/iap2 2>/dev/null
+    rm -f /rw_data/om/iap2/wiredboot "$IAP2_RUN/cpaac.off" 2>/dev/null || true
     printf '1\n' > /rw_data/om/iap2/autostart
     echo 0 > /rw_data/om/iap2/boot.trial
-    chsmack -a '*' /rw_data/om/iap2/autostart /rw_data/om/iap2/boot.trial 2>/dev/null || true
+    [ -f /rw_data/om/iap2/hudshim.trial ] && echo 0 > /rw_data/om/iap2/hudshim.trial
+    chsmack -a '_' /rw_data/om/iap2/autostart /rw_data/om/iap2/boot.trial 2>/dev/null || true
+    [ -f /rw_data/om/iap2/hudshim.trial ] && chsmack -a '_' /rw_data/om/iap2/hudshim.trial 2>/dev/null || true
     ensure_carplay_service_enabled
 
     # Stop any existing CarPlay stack + client Wi-Fi so we never spawn duplicate racing stacks
@@ -724,6 +880,9 @@ cmd_carplay_live_on() {
     [ -n "$W" ] && rm -f "$WPA_CTRL/$W" /var/run/wpa_supplicant/"$W" 2>/dev/null || true
     [ -n "$W" ] && ip -4 addr flush dev "$W" 2>/dev/null || true
 
+    # Re-enable HUD shim unless user explicitly disabled it via nohudshim
+    [ -f /rw_data/om/iap2/nohudshim ] || rm -f "$IAP2_RUN/hudshim.off" 2>/dev/null || true
+
     # Ensure /run/iap2bt + FIFOs exist even if unit booted with CarPlay autostart OFF
     ensure_iap2_fifos
 
@@ -736,11 +895,12 @@ cmd_carplay_live_on() {
     br_pid=$!
     echo "$br_pid" > "$IAP2_RUN/bootrun.pid" 2>/dev/null || true
 
-    # Wait up to 8s for AP to come up
+    # Wait up to 22s for AP to come up (wl COUNTRY + saved/5GHz AP probing can take 10-20s)
     i=0
     ap_up=0
-    while [ $i -lt 8 ]; do
+    while [ $i -lt 22 ]; do
         if ap_is_actually_running; then ap_up=1; break; fi
+        kill -0 "$br_pid" 2>/dev/null || break
         sleep 1
         i=$((i + 1))
     done
@@ -766,13 +926,16 @@ cmd_carplay_live_off() {
 
 cmd_carplay_autostart_on() {
     if [ ! -x /rw_data/om/iap2/iap2_bridge.sh ]; then
-        printf '{"ok":false,"error":"not_installed","message":"Bundle ioniq6-carplay non installato."}\n'
+        printf '{"ok":false,"error":"not_installed","message":"Bundle addioCable non installato."}\n'
         return
     fi
     mkdir -p /rw_data/om/iap2 2>/dev/null
+    rm -f /rw_data/om/iap2/wiredboot "$IAP2_RUN/cpaac.off" 2>/dev/null || true
     printf '1\n' > /rw_data/om/iap2/autostart
     echo 0 > /rw_data/om/iap2/boot.trial
-    chsmack -a '*' /rw_data/om/iap2/autostart /rw_data/om/iap2/boot.trial 2>/dev/null || true
+    [ -f /rw_data/om/iap2/hudshim.trial ] && echo 0 > /rw_data/om/iap2/hudshim.trial
+    chsmack -a '_' /rw_data/om/iap2/autostart /rw_data/om/iap2/boot.trial 2>/dev/null || true
+    [ -f /rw_data/om/iap2/hudshim.trial ] && chsmack -a '_' /rw_data/om/iap2/hudshim.trial 2>/dev/null || true
     ensure_carplay_service_enabled
     sync 2>/dev/null || true
     printf '{"ok":true,"message":"Avvio automatico CarPlay al boot: ATTIVO."}\n'
@@ -784,6 +947,50 @@ cmd_carplay_autostart_off() {
     printf '{"ok":true,"message":"Avvio automatico CarPlay al boot: DISATTIVO."}\n'
 }
 
+cmd_carplay_hudshim_on() {
+    mkdir -p /rw_data/om/iap2 "$IAP2_RUN" 2>/dev/null || true
+    rm -f /rw_data/om/iap2/nohudshim "$IAP2_RUN/hudshim.off" 2>/dev/null || true
+    [ -f /rw_data/om/iap2/hudshim.trial ] && { echo 0 > /rw_data/om/iap2/hudshim.trial; chsmack -a '_' /rw_data/om/iap2/hudshim.trial 2>/dev/null || true; }
+    sync 2>/dev/null || true
+    log "carplay_hudshim_on: enabled (loaded=$(hudshim_is_loaded && echo 1 || echo 0))"
+    printf '{"ok":true,"hudshim_enabled":true,"message":"Filtro TBT Cluster/HUD attivato."}\n'
+}
+
+cmd_carplay_hudshim_off() {
+    mkdir -p /rw_data/om/iap2 "$IAP2_RUN" 2>/dev/null || true
+    printf '1\n' > /rw_data/om/iap2/nohudshim
+    : > "$IAP2_RUN/hudshim.off"
+    chmod 644 /rw_data/om/iap2/nohudshim "$IAP2_RUN/hudshim.off" 2>/dev/null || true
+    chsmack -a '_' /rw_data/om/iap2/nohudshim 2>/dev/null || true
+    chsmack -a '*' "$IAP2_RUN/hudshim.off" 2>/dev/null || true
+    rm -f /run/om_hud_own 2>/dev/null || true
+    sync 2>/dev/null || true
+    log "carplay_hudshim_off: live pass-through active + nohudshim set"
+    printf '{"ok":true,"hudshim_enabled":false,"message":"Filtro TBT Cluster/HUD disattivato (pass-through live)."}\n'
+}
+
+cmd_carplay_switch() {
+    addr=${IQ_EXTRA:-}
+    if [ -z "$addr" ]; then
+        printf '{"ok":false,"error":"empty_addr","message":"Indirizzo Bluetooth mancante."}\n'
+        return
+    fi
+    enc_addr=$(printf '%s' "$addr" | sed 's/:/%3A/g')
+    WGET=""
+    if [ -x "$BASE/bin/busybox" ]; then WGET="$BASE/bin/busybox wget"
+    elif command -v wget >/dev/null 2>&1; then WGET="wget"; fi
+    if [ -z "$WGET" ]; then
+        printf '{"ok":false,"error":"no_wget","message":"wget non disponibile per contattare iap2bt :7099."}\n'
+        return
+    fi
+    res=$($WGET -qO- -T 3 "http://127.0.0.1:7099/switch?addr=$enc_addr" 2>/dev/null || echo "")
+    if [ -n "$res" ]; then
+        log "carplay_switch: addr=$addr res=$res"
+        printf '{"ok":true,"message":"Switch CarPlay inviato a %s."}\n' "$(jesc "$addr")"
+    else
+        printf '{"ok":false,"error":"switch_failed","message":"iap2bt (:7099) non raggiungibile."}\n'
+    fi
+}
 cmd_ssh_enable() {
     DB=$(find_dropbear)
     if [ -z "$DB" ]; then
@@ -890,29 +1097,77 @@ cmd_ssh_disable() {
 parse_iw_scan() {
     # Note: BusyBox 1.24 awk crashes with SIGABRT on `getline < var` (frees argv stack ptr).
     # Feed saved SSIDs inline as __IQ_SAVED__\t<ssid> lines so awk opens ZERO files!
-    awk '
+    LC_ALL=C awk '
+        function hexv(c,    p) {
+            p = index("0123456789abcdef", tolower(c))
+            return p > 0 ? p - 1 : -1
+        }
+        function unesc(s,    out, i, n, c, c2, h1, h2) {
+            out = ""; i = 1; n = length(s)
+            while (i <= n) {
+                c = substr(s, i, 1)
+                if (c == "\\" && i < n) {
+                    c2 = substr(s, i + 1, 1)
+                    if (c2 == "x" && i + 3 <= n) {
+                        h1 = hexv(substr(s, i + 2, 1))
+                        h2 = hexv(substr(s, i + 3, 1))
+                        if (h1 >= 0 && h2 >= 0) {
+                            out = out sprintf("%c", h1 * 16 + h2)
+                            i += 4
+                            continue
+                        }
+                    } else if (c2 == "\\") { out = out "\\"; i += 2; continue }
+                    else if (c2 == "\"") { out = out "\""; i += 2; continue }
+                    else if (c2 == "t") { out = out "\t"; i += 2; continue }
+                }
+                out = out c
+                i++
+            }
+            return out
+        }
         BEGIN {
-            bssid=""; ssid=""; freq=0; sig=-99; sec="OPEN"
+            bssid=""; ssid=""; freq=0; sig=-99; has_rsn=0; has_wpa=0; has_psk=0; has_sae=0; has_priv=0
         }
         /^__IQ_SAVED__\t/ {
-            split($0, a, "\t")
-            if (a[2] != "") saved[a[2]] = 1
+            s = $0; sub(/^__IQ_SAVED__\t/, "", s)
+            if (s != "") saved[s] = 1
             next
         }
-        function flush_bss() {
+        function calc_sec() {
+            if (has_sae && (has_psk || has_wpa)) return "WPA2/WPA3"
+            if (has_sae) return "WPA3-SAE"
+            if (has_rsn) return "WPA2"
+            if (has_wpa) return "WPA"
+            if (has_priv) return "WEP"
+            return "OPEN"
+        }
+        function flush_bss(    sec, is5, cur5, pick) {
             if (ssid != "" && ssid !~ /^\\x00/) {
-                if (!(ssid in best_sig) || sig > best_sig[ssid]) {
-                    best_sig[ssid] = sig
-                    best_bssid[ssid] = bssid
-                    best_freq[ssid] = freq
-                    best_sec[ssid] = sec
+                ds = unesc(ssid)
+                sec = calc_sec()
+                if (freq >= 5000) seen5[ds] = 1
+                else if (freq >= 2400) seen24[ds] = 1
+                if (!(ds in best_sig)) {
+                    pick = 1
+                } else {
+                    is5 = (freq >= 5000) ? 1 : 0
+                    cur5 = (best_freq[ds] >= 5000) ? 1 : 0
+                    if (is5 && !cur5 && sig >= -72) pick = 1
+                    else if (!is5 && cur5 && best_sig[ds] >= -72) pick = 0
+                    else pick = (sig > best_sig[ds]) ? 1 : 0
+                }
+                if (pick) {
+                    best_sig[ds] = sig
+                    best_bssid[ds] = bssid
+                    best_freq[ds] = freq
+                    best_sec[ds] = sec
                 }
             }
         }
         /^BSS / {
             flush_bss()
             bssid = $2; sub(/\(.*/, "", bssid)
-            ssid=""; freq=0; sig=-99; sec="OPEN"
+            ssid=""; freq=0; sig=-99; has_rsn=0; has_wpa=0; has_psk=0; has_sae=0; has_priv=0
             next
         }
         /^[[:space:]]*freq:/ { freq = int($2); next }
@@ -922,10 +1177,15 @@ parse_iw_scan() {
             ssid = s
             next
         }
-        /RSN:/ { if (sec == "OPEN" || sec == "WEP" || sec == "WPA") sec = "WPA2"; next }
-        /SAE/ { sec = "WPA3"; next }
-        /WPA:/ { if (sec == "OPEN" || sec == "WEP") sec = "WPA"; next }
-        /Privacy/ { if (sec == "OPEN") sec = "WEP"; next }
+        /RSN:/ { has_rsn = 1; next }
+        /WPA:/ { has_wpa = 1; next }
+        /Authentication suites:/ {
+            if ($0 ~ /PSK/) has_psk = 1
+            if ($0 ~ /SAE/) has_sae = 1
+            next
+        }
+        /SAE/ { has_sae = 1; next }
+        /Privacy/ { has_priv = 1; next }
         END {
             flush_bss()
             n = 0
@@ -940,12 +1200,13 @@ parse_iw_scan() {
             printf "{\"ok\":true,\"ap_active\":false,\"networks\":["
             for (i = 1; i <= n; i++) {
                 s = idx[i]; sig = best_sig[s]; freq = best_freq[s]
-                chan = (freq >= 2412 && freq <= 2472) ? int((freq - 2407)/5) : (freq >= 5180 ? int((freq - 5000)/5) : 0)
+                chan = (freq >= 2412 && freq <= 2472) ? int((freq - 2407)/5) : (freq == 2484 ? 14 : (freq >= 5180 ? int((freq - 5000)/5) : 0))
                 bars = (sig >= -55) ? 4 : (sig >= -67 ? 3 : (sig >= -78 ? 2 : (sig >= -88 ? 1 : 0)))
-                es = s; gsub(/\\/, "\\\\", es); gsub(/"/, "\\\"", es)
+                bands = (seen24[s] && seen5[s]) ? "2.4 + 5 GHz" : (seen5[s] ? "5 GHz" : "2.4 GHz")
+                es = s; gsub(/\\/, "\\\\", es); gsub(/"/, "\\\"", es); gsub(/\t/, "\\t", es)
                 if (i > 1) printf ","
-                printf "{\"ssid\":\"%s\",\"bssid\":\"%s\",\"freq_mhz\":%d,\"channel\":%d,\"signal_dbm\":%d,\"signal_bars\":%d,\"security\":\"%s\",\"saved\":%s}",
-                    es, best_bssid[s], freq, chan, sig, bars, best_sec[s], (s in saved ? "true" : "false")
+                printf "{\"ssid\":\"%s\",\"bssid\":\"%s\",\"freq_mhz\":%d,\"channel\":%d,\"signal_dbm\":%d,\"signal_bars\":%d,\"security\":\"%s\",\"bands\":\"%s\",\"saved\":%s}",
+                    es, best_bssid[s], freq, chan, sig, bars, best_sec[s], bands, (s in saved ? "true" : "false")
             }
             printf "]}\n"
         }
@@ -953,25 +1214,67 @@ parse_iw_scan() {
 }
 
 parse_wpa_scan() {
-    awk -F '\t' '
+    LC_ALL=C awk -F '\t' '
+        function hexv(c,    p) {
+            p = index("0123456789abcdef", tolower(c))
+            return p > 0 ? p - 1 : -1
+        }
+        function unesc(s,    out, i, n, c, c2, h1, h2) {
+            out = ""; i = 1; n = length(s)
+            while (i <= n) {
+                c = substr(s, i, 1)
+                if (c == "\\" && i < n) {
+                    c2 = substr(s, i + 1, 1)
+                    if (c2 == "x" && i + 3 <= n) {
+                        h1 = hexv(substr(s, i + 2, 1))
+                        h2 = hexv(substr(s, i + 3, 1))
+                        if (h1 >= 0 && h2 >= 0) {
+                            out = out sprintf("%c", h1 * 16 + h2)
+                            i += 4
+                            continue
+                        }
+                    } else if (c2 == "\\") { out = out "\\"; i += 2; continue }
+                    else if (c2 == "\"") { out = out "\""; i += 2; continue }
+                    else if (c2 == "t") { out = out "\t"; i += 2; continue }
+                }
+                out = out c
+                i++
+            }
+            return out
+        }
         /^__IQ_SAVED__\t/ {
-            if ($2 != "") saved[$2] = 1
+            s = $0; sub(/^__IQ_SAVED__\t/, "", s)
+            if (s != "") saved[s] = 1
             next
         }
         /^bssid \/ / { next }
         {
-            bssid=$1; freq=int($2); sig=int($3); flags=$4; ssid=$5
-            if (ssid == "" || ssid ~ /^\\x00/) next
+            bssid=$1; freq=int($2); sig=int($3); flags=$4
+            raw_ssid = $0; sub(/^([^\t]*\t){4}/, "", raw_ssid)
+            if (raw_ssid == "" || raw_ssid ~ /^\\x00/) next
+            ds = unesc(raw_ssid)
             sec = "OPEN"
-            if (flags ~ /SAE/) sec = "WPA3"
+            if (flags ~ /SAE/ && flags ~ /PSK/) sec = "WPA2/WPA3"
+            else if (flags ~ /SAE/) sec = "WPA3-SAE"
             else if (flags ~ /WPA2|RSN/) sec = "WPA2"
             else if (flags ~ /WPA/) sec = "WPA"
             else if (flags ~ /WEP/) sec = "WEP"
-            if (!(ssid in best_sig) || sig > best_sig[ssid]) {
-                best_sig[ssid] = sig
-                best_bssid[ssid] = bssid
-                best_freq[ssid] = freq
-                best_sec[ssid] = sec
+            if (freq >= 5000) seen5[ds] = 1
+            else if (freq >= 2400) seen24[ds] = 1
+            if (!(ds in best_sig)) {
+                pick = 1
+            } else {
+                is5 = (freq >= 5000) ? 1 : 0
+                cur5 = (best_freq[ds] >= 5000) ? 1 : 0
+                if (is5 && !cur5 && sig >= -72) pick = 1
+                else if (!is5 && cur5 && best_sig[ds] >= -72) pick = 0
+                else pick = (sig > best_sig[ds]) ? 1 : 0
+            }
+            if (pick) {
+                best_sig[ds] = sig
+                best_bssid[ds] = bssid
+                best_freq[ds] = freq
+                best_sec[ds] = sec
             }
         }
         END {
@@ -987,12 +1290,13 @@ parse_wpa_scan() {
             printf "{\"ok\":true,\"ap_active\":false,\"networks\":["
             for (i = 1; i <= n; i++) {
                 s = idx[i]; sig = best_sig[s]; freq = best_freq[s]
-                chan = (freq >= 2412 && freq <= 2472) ? int((freq - 2407)/5) : (freq >= 5180 ? int((freq - 5000)/5) : 0)
+                chan = (freq >= 2412 && freq <= 2472) ? int((freq - 2407)/5) : (freq == 2484 ? 14 : (freq >= 5180 ? int((freq - 5000)/5) : 0))
                 bars = (sig >= -55) ? 4 : (sig >= -67 ? 3 : (sig >= -78 ? 2 : (sig >= -88 ? 1 : 0)))
-                es = s; gsub(/\\/, "\\\\", es); gsub(/"/, "\\\"", es)
+                bands = (seen24[s] && seen5[s]) ? "2.4 + 5 GHz" : (seen5[s] ? "5 GHz" : "2.4 GHz")
+                es = s; gsub(/\\/, "\\\\", es); gsub(/"/, "\\\"", es); gsub(/\t/, "\\t", es)
                 if (i > 1) printf ","
-                printf "{\"ssid\":\"%s\",\"bssid\":\"%s\",\"freq_mhz\":%d,\"channel\":%d,\"signal_dbm\":%d,\"signal_bars\":%d,\"security\":\"%s\",\"saved\":%s}",
-                    es, best_bssid[s], freq, chan, sig, bars, best_sec[s], (s in saved ? "true" : "false")
+                printf "{\"ssid\":\"%s\",\"bssid\":\"%s\",\"freq_mhz\":%d,\"channel\":%d,\"signal_dbm\":%d,\"signal_bars\":%d,\"security\":\"%s\",\"bands\":\"%s\",\"saved\":%s}",
+                    es, best_bssid[s], freq, chan, sig, bars, best_sec[s], bands, (s in saved ? "true" : "false")
             }
             printf "]}\n"
         }
@@ -1006,18 +1310,11 @@ emit_saved_prefix() {
 }
 
 cmd_wifi_scan() {
-    W=$(first_wl)
-    if [ -z "$W" ]; then
-        modprobe cfg80211 2>/dev/null || true
-        modprobe bcmdhd 2>/dev/null || true
-        sleep 1
-        W=$(first_wl)
-    fi
+    W=$(ensure_wifi_driver || echo "")
     if [ -z "$W" ]; then
         printf '{"ok":false,"error":"no_radio","ap_active":false,"message":"Nessuna scheda Wi-Fi rilevata su questa unita.","networks":[]}\n'
         return
     fi
-
     # Only report AP-blocked if an AP wpa_supplicant is ACTUALLY running (ignore stale bcmdhd type AP)
     if ap_is_actually_running; then
         printf '{"ok":true,"ap_active":true,"message":"wlan0 e occupato da CarPlay AP. Premi Spegni AP per cercare reti Wi-Fi.","networks":[]}\n'
@@ -1048,14 +1345,14 @@ cmd_wifi_scan() {
         return
     fi
 
-    # Attempt 2: wpa_cli scan (start a temporary station supplicant if none is running — forces bcmdhd STA scan!)
+    # Attempt 2: wpa_cli scan (NEVER kill an already-connected station supplicant!)
     cdir="$WPA_CTRL"
-    if [ -n "$(sta_wpa_pids)" ] && [ -e "$WPA_CTRL/$W" ]; then
+    _sta_now=$(sta_wpa_pids)
+    if [ -n "$_sta_now" ] && [ -e "$WPA_CTRL/$W" ]; then
         cdir="$WPA_CTRL"
-    elif [ -n "$(sta_wpa_pids)" ] && [ -e "/var/run/wpa_supplicant/$W" ]; then
+    elif [ -n "$_sta_now" ] && [ -e "/var/run/wpa_supplicant/$W" ]; then
         cdir="/var/run/wpa_supplicant"
-    else
-        for p in $(sta_wpa_pids); do kill "$p" 2>/dev/null || true; done
+    elif [ -z "$_sta_now" ]; then
         mkdir -p "$WPA_CTRL" 2>/dev/null
         rm -f "$WPA_CTRL/$W" 2>/dev/null || true
         printf 'ctrl_interface=%s\nupdate_config=1\n' "$WPA_CTRL" > /tmp/wpa_scan.conf
@@ -1064,7 +1361,6 @@ cmd_wifi_scan() {
         started_tmp=1
         sleep 1
     fi
-
     wres=""
     if [ -e "$cdir/$W" ]; then
         wpa_cli -p "$cdir" -i "$W" scan >/dev/null 2>&1 || true
@@ -1104,18 +1400,39 @@ cmd_wifi_connect() {
         printf '{"ok":false,"error":"empty_ssid","message":"Nome rete (SSID) mancante."}\n'
         return
     fi
+    ssid_bytes=$(printf '%s' "$ssid" | wc -c | tr -d ' ')
+    if [ "$ssid_bytes" -gt 32 ]; then
+        printf '{"ok":false,"error":"invalid_ssid","message":"Nome rete (SSID) troppo lungo (max 32 byte)."}\n'
+        return
+    fi
 
     if [ "$use_saved" = "1" ] && [ -z "$psk" ]; then
+        if ! saved_has "$ssid"; then
+            printf '{"ok":false,"error":"missing_psk","message":"Rete non salvata: inserisci la password."}\n'
+            return
+        fi
         psk=$(saved_get_psk "$ssid" || echo "")
+        ssec=$(saved_get_sec "$ssid" || echo "")
+        if [ -z "$psk" ] && [ "$ssec" != "OPEN" ]; then
+            printf '{"ok":false,"error":"missing_psk","message":"Password salvata mancante: inserisci la password."}\n'
+            return
+        fi
     fi
 
-    W=$(first_wl)
-    if [ -z "$W" ]; then
-        modprobe cfg80211 2>/dev/null || true
-        modprobe bcmdhd 2>/dev/null || true
-        sleep 1
-        W=$(first_wl)
+    # Validate PSK length BEFORE touching CarPlay AP!
+    if [ -n "$psk" ]; then
+        psk_len=${#psk}
+        if [ "$psk_len" -lt 8 ] || [ "$psk_len" -gt 64 ]; then
+            printf '{"ok":false,"error":"invalid_psk","message":"Password Wi-Fi non valida (minimo 8, massimo 63 caratteri)."}\n'
+            return
+        fi
+        if [ "$psk_len" -eq 64 ] && ! printf '%s' "$psk" | grep -qE '^[0-9a-fA-F]{64}$'; then
+            printf '{"ok":false,"error":"invalid_psk","message":"Password Wi-Fi non valida (max 63 caratteri oppure 64 cifre esadecimali)."}\n'
+            return
+        fi
     fi
+
+    W=$(ensure_wifi_driver || echo "")
     if [ -z "$W" ]; then
         printf '{"ok":false,"error":"no_radio","message":"Nessuna interfaccia Wi-Fi disponibile."}\n'
         return
@@ -1127,10 +1444,13 @@ cmd_wifi_connect() {
     fi
     trap 'release_wifi_lock' EXIT INT TERM
 
-    log "wifi_connect: ssid=[$ssid] psk_len=${#psk}"
+    ap_was_running=false
+    ap_is_actually_running && ap_was_running=true
+    log "wifi_connect: ssid=[$ssid] psk_len=${#psk} ap_was_running=$ap_was_running"
 
-    # Free wlan0 cleanly from CarPlay AP, ap_keeper, and OEM supplicantmanager (zero reboot!)
+    # Free wlan0 cleanly from CarPlay AP, ap_keeper, owner-access, and OEM supplicantmanager (zero reboot!)
     stop_carplay_ap_live
+    stop_udhcpc "$W"
     systemctl mask --runtime supplicantmanager.path supplicantmanager.service >/dev/null 2>&1 || true
     if pidof wpa_supplicant >/dev/null 2>&1; then
         pkill -f wpa_supplicant 2>/dev/null || true
@@ -1145,7 +1465,7 @@ cmd_wifi_connect() {
     ip link set "$W" up 2>/dev/null || true
     mkdir -p "$WPA_CTRL" 2>/dev/null
 
-    # Encode SSID as hex (immune to \, ", spaces, UTF-8 in wpa_supplicant v2.5)
+    # Encode SSID as hex (immune to \, ", spaces, UTF-8 / iPhone smart apostrophe in wpa_supplicant v2.5)
     ssid_hex=""
     if command -v od >/dev/null 2>&1; then
         ssid_hex=$(printf '%s' "$ssid" | od -An -tx1 2>/dev/null | tr -d ' \t\r\n')
@@ -1165,13 +1485,15 @@ cmd_wifi_connect() {
             psk_hex=$(wpa_passphrase "$ssid" "$psk" 2>/dev/null | sed -n 's/^[[:space:]]*psk=\([0-9a-fA-F]\{64\}\)$/\1/p' | sed -n '1p')
             [ -n "$psk_hex" ] && psk_line="psk=$psk_hex"
         fi
-        [ -n "$psk_line" ] || psk_line="psk=\"$psk\""
+        [ -n "$psk_line" ] || psk_line="psk=\"$(wesc "$psk")\""
         cat > /tmp/wpa.conf <<EOF
 ctrl_interface=$WPA_CTRL
 update_config=1
 network={
     $ssid_line
     $psk_line
+    key_mgmt=WPA-PSK
+    proto=RSN WPA
     scan_ssid=1
 }
 EOF
@@ -1191,22 +1513,43 @@ EOF
     chmod 600 /tmp/wpa.conf 2>/dev/null
 
     ok=0
+    nl_started=0
+    hs_fail=0
     for drv in nl80211 wext; do
+        # Only try legacy wext if nl80211 failed to open its control socket
+        if [ "$drv" = "wext" ] && [ "$nl_started" = "1" ]; then
+            break
+        fi
         rm -f "$WPA_CTRL/$W" 2>/dev/null || true
         wpa_supplicant -B -i "$W" -c /tmp/wpa.conf -D "$drv" >> "$LOG_FILE" 2>&1 || true
         sleep 1
-        # Fail fast if wpa_supplicant exited immediately instead of hanging 12s
         if [ ! -e "$WPA_CTRL/$W" ]; then
             log "wifi_connect: wpa_supplicant -D $drv did not create $WPA_CTRL/$W"
             pkill -f "wpa_supplicant.*$W" 2>/dev/null || true
             continue
         fi
+        [ "$drv" = "nl80211" ] && nl_started=1
         max_wait=12
         [ "$drv" = "wext" ] && max_wait=8
         i=0
+        saw_hs=0
+        hs_drops=0
         while [ $i -lt $max_wait ]; do
             st=$(wpa_cli -p "$WPA_CTRL" -i "$W" status 2>/dev/null | sed -n 's/^wpa_state=//p')
-            [ "$st" = "COMPLETED" ] && { ok=1; break; }
+            if [ "$st" = "COMPLETED" ]; then
+                ok=1
+                break
+            elif [ "$st" = "4WAY_HANDSHAKE" ] || [ "$st" = "GROUP_HANDSHAKE" ]; then
+                saw_hs=1
+            elif [ "$saw_hs" = "1" ] && [ "$st" = "DISCONNECTED" ]; then
+                hs_drops=$((hs_drops + 1))
+                saw_hs=0
+                if [ "$hs_drops" -ge 2 ]; then
+                    hs_fail=1
+                    log "wifi_connect: 4-way handshake failed twice for [$ssid] (wrong PSK)"
+                    break
+                fi
+            fi
             i=$((i + 1))
             sleep 1
         done
@@ -1214,33 +1557,45 @@ EOF
         pkill -f "wpa_supplicant.*$W" 2>/dev/null || true
         sleep 1
         rm -f "$WPA_CTRL/$W" 2>/dev/null || true
+        [ $hs_fail -eq 1 ] && break
     done
 
     if [ $ok -ne 1 ]; then
-        log "wifi_connect: association failed for [$ssid]"
-        printf '{"ok":false,"error":"assoc_failed","message":"Connessione a %s fallita (password errata o segnale assente)."}\n' "$(jesc "$ssid")"
+        log "wifi_connect: association failed for [$ssid] (hs_fail=$hs_fail)"
+        if [ "$hs_fail" = "1" ]; then
+            printf '{"ok":false,"error":"assoc_failed","ap_was_running":%s,"message":"Password errata per %s."}\n' "$ap_was_running" "$(jesc "$ssid")"
+        else
+            printf '{"ok":false,"error":"assoc_failed","ap_was_running":%s,"message":"Connessione a %s fallita (password errata, WPA3-only o segnale assente)."}\n' "$ap_was_running" "$(jesc "$ssid")"
+        fi
         return
     fi
 
     ip4=""
     DHCP_SCRIPT="$BASE/bin/udhcpc.script"
+    DHCP_PID="/run/udhcpc.$W.pid"
+    # Use background renewal (-b -R -p) so DHCP leases stay alive across long sessions
     if [ -x "$BASE/bin/busybox" ] && [ -x "$DHCP_SCRIPT" ]; then
-        "$BASE/bin/busybox" udhcpc -i "$W" -s "$DHCP_SCRIPT" -n -q -t 5 -T 2 >> "$LOG_FILE" 2>&1 || true
+        "$BASE/bin/busybox" udhcpc -i "$W" -s "$DHCP_SCRIPT" -b -R -p "$DHCP_PID" -t 5 -T 2 >> "$LOG_FILE" 2>&1 || true
         ip4=$(ip -o -4 addr show dev "$W" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | sed -n '1p')
     elif command -v udhcpc >/dev/null 2>&1; then
         if [ -x "$DHCP_SCRIPT" ]; then
-            udhcpc -i "$W" -s "$DHCP_SCRIPT" -n -q -t 5 -T 2 >> "$LOG_FILE" 2>&1 || true
+            udhcpc -i "$W" -s "$DHCP_SCRIPT" -b -R -p "$DHCP_PID" -t 5 -T 2 >> "$LOG_FILE" 2>&1 || true
         else
-            udhcpc -i "$W" -n -q -t 5 -T 2 >> "$LOG_FILE" 2>&1 || true
+            udhcpc -i "$W" -b -R -p "$DHCP_PID" -t 5 -T 2 >> "$LOG_FILE" 2>&1 || true
         fi
         ip4=$(ip -o -4 addr show dev "$W" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | sed -n '1p')
     fi
-    # Safe static fallback for home LAN if DHCP did not respond (mirrors lan.sh)
+    # Safe static fallback for home LAN if DHCP did not respond (reads ip=/gw= from wifi.txt if set)
     if [ -z "$ip4" ] && [ -f "$LAN_DIR/wifi.txt" ]; then
         lan_ssid=$(sed -n 's/^ssid=//p' "$LAN_DIR/wifi.txt" 2>/dev/null | tr -d '\r' | sed -n '1p')
         if [ -n "$lan_ssid" ] && [ "$ssid" = "$lan_ssid" ]; then
+            lan_ip=$(sed -n 's/^ip=//p' "$LAN_DIR/wifi.txt" 2>/dev/null | tr -d '\r' | sed -n '1p')
+            lan_gw=$(sed -n 's/^gw=//p' "$LAN_DIR/wifi.txt" 2>/dev/null | tr -d '\r' | sed -n '1p')
+            [ -n "$lan_ip" ] || lan_ip="192.168.68.150/24"
+            case "$lan_ip" in */*) ;; *) lan_ip="$lan_ip/24" ;; esac
             ip -4 addr flush dev "$W" 2>/dev/null || true
-            ip addr add 192.168.68.150/24 brd + dev "$W" 2>/dev/null || true
+            ip addr add "$lan_ip" brd + dev "$W" 2>/dev/null || true
+            [ -n "$lan_gw" ] && ip route replace default via "$lan_gw" dev "$W" metric 20 2>/dev/null || true
             ip link set "$W" up 2>/dev/null || true
             ip4=$(ip -o -4 addr show dev "$W" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p' | sed -n '1p')
             log "wifi_connect: static fallback for [$ssid] -> ip=[$ip4]"
@@ -1265,6 +1620,7 @@ cmd_wifi_disconnect() {
         return
     fi
     W=$(first_wl)
+    [ -n "$W" ] && stop_udhcpc "$W"
     _sta_p=$(sta_wpa_pids)
     if [ -n "$_sta_p" ]; then
         for p in $_sta_p; do kill "$p" 2>/dev/null || true; done
@@ -1272,6 +1628,7 @@ cmd_wifi_disconnect() {
         for p in $(sta_wpa_pids); do kill -9 "$p" 2>/dev/null || true; done
     fi
     [ -n "$W" ] && rm -f "$WPA_CTRL/$W" 2>/dev/null || true
+    [ -n "$W" ] && ip route del default dev "$W" 2>/dev/null || true
     [ -n "$W" ] && ip -4 addr flush dev "$W" 2>/dev/null || true
     log "wifi_disconnect: done"
     printf '{"ok":true,"message":"Wi-Fi disconnesso."}\n'
@@ -1301,6 +1658,9 @@ case "$ACTION" in
     carplay_live_off)      cmd_carplay_live_off ;;
     carplay_autostart_on)  cmd_carplay_autostart_on ;;
     carplay_autostart_off) cmd_carplay_autostart_off ;;
+    carplay_hudshim_on)    cmd_carplay_hudshim_on ;;
+    carplay_hudshim_off)   cmd_carplay_hudshim_off ;;
+    carplay_switch)        cmd_carplay_switch ;;
     ssh_enable)            cmd_ssh_enable ;;
     ssh_disable)           cmd_ssh_disable ;;
     wifi_scan)             cmd_wifi_scan ;;

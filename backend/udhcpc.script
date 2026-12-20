@@ -4,6 +4,7 @@
 
 case "${1:-}" in
     deconfig)
+        ip route del default dev "$interface" 2>/dev/null || true
         ip -4 addr flush dev "$interface" 2>/dev/null || true
         ip link set "$interface" up 2>/dev/null || true
         ;;
@@ -15,16 +16,28 @@ case "${1:-}" in
         if [ -n "${router:-}" ]; then
             ip route del default dev "$interface" 2>/dev/null || true
             for r in $router; do
-                ip route replace default via "$r" dev "$interface" 2>/dev/null && break
+                ip route replace default via "$r" dev "$interface" metric 20 2>/dev/null && break
             done
         fi
         if [ -n "${dns:-}" ]; then
-            : > /tmp/resolv.conf 2>/dev/null || true
-            for d in $dns; do
-                echo "nameserver $d" >> /tmp/resolv.conf 2>/dev/null || true
-            done
-            chmod 644 /tmp/resolv.conf 2>/dev/null || true
-            chsmack -a '_' /tmp/resolv.conf 2>/dev/null || true
+            _write_dns() {
+                _f=$1
+                : > "$_f" 2>/dev/null || return 0
+                for d in $dns; do
+                    echo "nameserver $d" >> "$_f" 2>/dev/null || true
+                done
+                chmod 644 "$_f" 2>/dev/null || true
+                chsmack -a '_' "$_f" 2>/dev/null || true
+            }
+            _write_dns /tmp/resolv.conf
+            if [ -L /etc/resolv.conf ]; then
+                _rt=$(readlink -f /etc/resolv.conf 2>/dev/null || readlink /etc/resolv.conf 2>/dev/null || echo "")
+                case "$_rt" in
+                    /tmp/*|/var/run/*|/run/*)
+                        [ "$_rt" != "/tmp/resolv.conf" ] && [ -d "$(dirname "$_rt")" ] && _write_dns "$_rt"
+                        ;;
+                esac
+            fi
         fi
         ;;
 esac

@@ -105,6 +105,9 @@ if [ -f "$usb_root/uninstall-ioniqapp" ]; then
     pkill -x AppHomeScreen 2>/dev/null || true
     mv "$usb_root/uninstall-ioniqapp" "$usb_root/uninstall-ioniqapp.done" 2>/dev/null || true
     log "uninstalled cleanly (AppHomeScreen reloaded, no reboot needed)"
+    if [ -f "$usb_root/payload.carplay.sh" ]; then
+        exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
+    fi
     exit 0
 fi
 
@@ -209,12 +212,13 @@ if [ "$DO_DEPLOY" = "1" ]; then
     fi
     chmod 755 /rw_data/ioniqapp/bin/*
     chmod 644 /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*
+    printf '0\n' > /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
+    chmod 644 /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
     if command -v chsmack >/dev/null 2>&1; then
-        for _p in /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*; do
+        for _p in /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home /rw_data/ioniqapp/boot_attempts /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*; do
             [ -e "$_p" ] && chsmack -a '_' "$_p" 2>/dev/null || true
         done
     fi
-
     # Seed sinon-busybox (for udhcpc/wget) into /rw_data/ioniqapp/bin/busybox if present on stick
     if [ ! -x /rw_data/ioniqapp/bin/busybox ] && [ -f "$usb_root/sinon-busybox" ]; then
         cp -f "$usb_root/sinon-busybox" /rw_data/ioniqapp/bin/busybox.new 2>/dev/null && \
@@ -274,6 +278,9 @@ if [ "$DO_DEPLOY" = "1" ]; then
     log "DONE: IONIQ Control installed & Home Screen reloaded (no reboot needed!)"
     cat /tmp/ioniqapp-boot.log >> "$LOG" 2>/dev/null || true
     "$BB" sync 2>/dev/null || sync 2>/dev/null || true
+    if [ -f "$usb_root/payload.carplay.sh" ]; then
+        exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
+    fi
     exit 0
 fi
 

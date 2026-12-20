@@ -6,8 +6,9 @@ STICK ?= /Volumes/IONIQ6
 HOST ?= sinon@192.168.68.150
 BUILD := build
 STAGE := $(BUILD)/release/ioniqapp
-
-.PHONY: all daemon termd icons qml release usb usb-uninstall update-ssh vm clean
+SILVERMONT_FLAGS := -mcpu=silvermont -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2
+OBJDUMP := $(shell command -v /opt/homebrew/opt/llvm/bin/llvm-objdump || command -v llvm-objdump || command -v objdump || true)
+.PHONY: all daemon termd check-abi icons qml release usb usb-uninstall update-ssh vm clean
 
 all: release
 
@@ -15,11 +16,23 @@ $(BUILD):
 	mkdir -p $(BUILD)
 
 daemon: $(BUILD)
-	zig cc -target x86_64-linux-musl -O2 -s -Wall -Wextra -static backend/ioniqappd.c -o $(BUILD)/ioniqappd
+	zig cc -target x86_64-linux-musl $(SILVERMONT_FLAGS) -O2 -s -Wall -Wextra -static backend/ioniqappd.c -o $(BUILD)/ioniqappd
 
 termd: $(BUILD)
-	zig cc -target x86_64-linux-musl -O2 -s -Wall -Wextra -static backend/ioniqtermd.c -o $(BUILD)/ioniqtermd
+	zig cc -target x86_64-linux-musl $(SILVERMONT_FLAGS) -O2 -s -Wall -Wextra -static backend/ioniqtermd.c -o $(BUILD)/ioniqtermd
 
+check-abi: daemon termd
+	@if [ -z "$(OBJDUMP)" ]; then \
+		echo "ERROR: llvm-objdump/objdump not found for Silvermont ABI check" >&2; exit 1; \
+	fi
+	@for bin in $(BUILD)/ioniqappd $(BUILD)/ioniqtermd; do \
+		bad=$$("$(OBJDUMP)" -d -M intel "$$bin" | grep -E '\b(ymm[0-9]+|zmm[0-9]+|v[a-z0-9]+pd|v[a-z0-9]+ps|v[a-z0-9]+sd|v[a-z0-9]+ss|vmov|vpxor|vpadd|vpbroadcast|vzeroupper|vfmadd|vfmsub|vfnmadd|andn|bextr|blsi|blsmsk|blsr|tzcnt|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|adcx|adox)\b' | head -n 10 || true); \
+		if [ -n "$$bad" ]; then \
+			echo "FAIL: Forbidden non-Silvermont ISA in $$bin:" >&2; \
+			echo "$$bad" >&2; exit 1; \
+		fi; \
+		echo "ABI OK (Silvermont clean): $$bin"; \
+	done
 icons: $(BUILD)
 	python3 ui/gen_icon.py $(BUILD)/icon_ioniq_control.png
 	python3 ui/gen_term_icon.py $(BUILD)/icon_ioniq_terminal.png
@@ -27,7 +40,7 @@ icons: $(BUILD)
 qml: $(BUILD)
 	python3 patch/patch_qml.py "$(QML_DIR)" "$(BUILD)/qml_patched" "$(STANDBY_QML_DIR)"
 
-release: daemon termd icons qml
+release: daemon termd check-abi icons qml
 	rm -rf $(STAGE)
 	mkdir -p $(STAGE)/bin $(STAGE)/ui $(STAGE)/qml $(STAGE)/systemd
 	cp $(BUILD)/ioniqappd $(STAGE)/bin/ioniqappd

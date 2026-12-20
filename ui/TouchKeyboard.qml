@@ -35,10 +35,22 @@ Rectangle {
     property bool showPassword: false
     property string confirmLabel: "Connetti"
     property bool allowEmpty: false
+    property int minLength: 0
+    property int maxLength: 63
+    property bool allowHex64: false
 
     property bool shifted: false
+    property bool capsLock: false
     property bool symbolMode: false
+    property bool revealLastChar: false
+    property real lastShiftTapMs: 0
 
+    Timer {
+        id: revealTimer
+        interval: 700
+        repeat: false
+        onTriggered: kbRoot.revealLastChar = false
+    }
     signal accepted(string value)
     signal cancelled()
     signal keyBeep()
@@ -64,18 +76,39 @@ Rectangle {
 
     function currentRows() {
         if (symbolMode) return rowsSymbols;
-        return shifted ? rowsUpper : rowsLower;
+        return (shifted || capsLock) ? rowsUpper : rowsLower;
+    }
+
+    function effectiveMaxLen() {
+        return allowHex64 ? 64 : maxLength;
+    }
+
+    function isValidInput() {
+        if (text.length === 0) return allowEmpty;
+        if (allowHex64 && text.length === 64) {
+            return /^[0-9a-fA-F]{64}$/.test(text);
+        }
+        return text.length >= minLength && text.length <= maxLength;
     }
 
     function appendChar(ch) {
         keyBeep();
-        if (text.length < 64) {
+        if (text.length < effectiveMaxLen()) {
             text = text + ch;
+            if (passwordMode && !showPassword) {
+                revealLastChar = true;
+                revealTimer.restart();
+            }
+            if (shifted && !capsLock && !symbolMode) {
+                shifted = false;
+            }
         }
     }
 
     function backspace() {
         keyBeep();
+        revealLastChar = false;
+        revealTimer.stop();
         if (text.length > 0) {
             text = text.substring(0, text.length - 1);
         }
@@ -83,11 +116,13 @@ Rectangle {
 
     function maskedText() {
         if (!passwordMode || showPassword) return text;
+        if (text.length === 0) return "";
         var out = "";
-        for (var i = 0; i < text.length; i++) out += "*";
+        var maskCount = revealLastChar ? (text.length - 1) : text.length;
+        for (var i = 0; i < maskCount; i++) out += "*";
+        if (revealLastChar) out += text.charAt(text.length - 1);
         return out;
     }
-
     MouseArea {
         anchors.fill: parent
         onClicked: {}
@@ -140,15 +175,27 @@ Rectangle {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
-                    anchors.right: parent.right
+                    anchors.right: lenBadge.left
                     anchors.leftMargin: 18
-                    anchors.rightMargin: 18
+                    anchors.rightMargin: 10
                     textFormat: Text.PlainText
                     text: kbRoot.text.length > 0 ? kbRoot.maskedText() : (kbRoot.passwordMode ? t("Inserisci password...", "Enter password...") : t("Inserisci nome rete (SSID)...", "Enter network name (SSID)..."))
                     color: kbRoot.text.length > 0 ? cText : cTextSub
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 30
                     elide: Text.ElideLeft
+                }
+                Text {
+                    id: lenBadge
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: 14
+                    text: (kbRoot.minLength > 0 && kbRoot.text.length > 0 && kbRoot.text.length < kbRoot.minLength)
+                          ? (kbRoot.text.length + "/" + kbRoot.minLength + "+")
+                          : (kbRoot.text.length + "/" + kbRoot.maxLength)
+                    color: (kbRoot.text.length > 0 && !kbRoot.isValidInput()) ? "#D97706" : cTextSub
+                    font.family: "HKMC_FONT_R"
+                    font.pixelSize: 20
                 }
             }
 
@@ -249,14 +296,14 @@ Rectangle {
                 width: 185
                 height: 76
                 radius: 10
-                color: shiftMa.pressed ? cKeyPressed : (kbRoot.shifted && !kbRoot.symbolMode ? cKeyPressed : cKeyFuncBg)
-                border.color: kbRoot.shifted && !kbRoot.symbolMode ? cAccent : cKeyBorder
-                border.width: kbRoot.shifted && !kbRoot.symbolMode ? 2 : 1
+                color: shiftMa.pressed ? cKeyPressed : ((kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? cKeyPressed : cKeyFuncBg)
+                border.color: (kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? cAccent : cKeyBorder
+                border.width: (kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? 2 : 1
                 Text {
                     anchors.centerIn: parent
-                    text: kbRoot.shifted ? t("Maiusc ON", "Shift ON") : t("Maiusc", "Shift")
-                    color: kbRoot.shifted && !kbRoot.symbolMode ? cAccent : cText
-                    font.family: "HKMC_FONT_R"
+                    text: kbRoot.capsLock ? "CAPS ON" : (kbRoot.shifted ? t("Maiusc 1x", "Shift 1x") : t("Maiusc", "Shift"))
+                    color: (kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? cAccent : cText
+                    font.family: kbRoot.capsLock ? "HKMC_FONT_B" : "HKMC_FONT_R"
                     font.pixelSize: 25
                 }
                 MouseArea {
@@ -265,7 +312,17 @@ Rectangle {
                     onClicked: {
                         keyBeep();
                         kbRoot.symbolMode = false;
-                        kbRoot.shifted = !kbRoot.shifted;
+                        var now = Date.now();
+                        if (kbRoot.capsLock) {
+                            kbRoot.capsLock = false;
+                            kbRoot.shifted = false;
+                        } else if (kbRoot.shifted && (now - kbRoot.lastShiftTapMs) < 450) {
+                            kbRoot.capsLock = true;
+                            kbRoot.shifted = true;
+                        } else {
+                            kbRoot.shifted = !kbRoot.shifted;
+                        }
+                        kbRoot.lastShiftTapMs = now;
                     }
                 }
             }
@@ -364,7 +421,7 @@ Rectangle {
                 width: 250
                 height: 76
                 radius: 10
-                property bool canOk: kbRoot.allowEmpty || kbRoot.text.length > 0
+                property bool canOk: kbRoot.isValidInput()
                 color: !canOk ? cKeyFuncBg : (okMa.pressed ? "#0089C2" : cAccent)
                 border.color: canOk ? cAccent : cKeyBorder
                 border.width: 1

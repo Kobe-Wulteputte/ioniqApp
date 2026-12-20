@@ -114,8 +114,10 @@ cp -f "$TMP/ioniqapp/ui/"* /rw_data/ioniqapp/ui/
 cp -f "$TMP/ioniqapp/qml/"* /rw_data/ioniqapp/qml/
 chmod 755 /rw_data/ioniqapp/bin/*
 chmod 644 /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*
+printf "0\n" > /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
+chmod 644 /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
 if command -v chsmack >/dev/null 2>&1; then
-    for _p in /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*; do
+    for _p in /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home /rw_data/ioniqapp/boot_attempts /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*; do
         [ -e "$_p" ] && chsmack -a "_" "$_p" 2>/dev/null || true
     done
 fi

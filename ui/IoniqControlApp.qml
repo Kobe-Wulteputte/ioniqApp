@@ -66,9 +66,14 @@ Rectangle {
     property bool cpShimLoaded: true
     property bool cpIap2bt: false
     property bool cpApActive: false
+    property bool cpStarting: false
+    property bool cpWiredboot: false
+    property bool cpHudshimLoaded: false
+    property bool cpHudshimActive: false
+    property bool cpHudshimEnabled: true
     property string cpApSsid: "IONIQ6-CarPlay"
     property bool cpRebootPending: false
-
+    property string cpEvSoc: ""
     property bool sshRunning: false
     property int sshPort: 2222
     property bool sshBinPresent: true
@@ -100,11 +105,15 @@ Rectangle {
 
     property int sysUptime: 0
     property string sysHostname: "Gen5W"
+    property string sysFwVersion: ""
+    property string sysCarType: ""
+    property string sysLcdType: ""
 
     property bool scanInProgress: false
     property bool scanApBlocked: false
     property bool showSavedOnly: false
-
+    property int savedVersion: 0
+    property var savedLookup: ({})
     property bool kbVisible: false
     property string kbFlow: ""
     property string pendingSsid: ""
@@ -149,9 +158,14 @@ Rectangle {
         return s + "s";
     }
 
+    function isNetworkSaved(ssid) {
+        var _v = savedVersion; // reactive dependency
+        return !!(ssid && savedLookup && savedLookup[ssid]);
+    }
+
     function wifiModeLabel() {
         if (!wifiHasRadio || wifiMode === "no_radio") return tr("Nessuna radio Wi-Fi", "No Wi-Fi radio");
-        if (wifiMode === "ap") return "CarPlay AP (5 GHz)";
+        if (wifiMode === "ap") return wifiFreq > 0 ? ("CarPlay AP (" + bandLabel(wifiFreq) + ")") : "CarPlay AP";
         if (wifiMode === "client") return tr("Client Wi-Fi", "Wi-Fi Client");
         return tr("Disconnesso", "Disconnected");
     }
@@ -282,8 +296,14 @@ Rectangle {
                 cpShimLoaded = (d.carplay.shim_loaded !== false);
                 cpIap2bt = !!d.carplay.iap2bt_running;
                 cpApActive = !!d.carplay.ap_active;
+                cpStarting = !!d.carplay.starting;
+                cpWiredboot = !!d.carplay.wiredboot;
+                cpHudshimLoaded = !!d.carplay.hudshim_loaded;
+                cpHudshimActive = !!d.carplay.hudshim_active;
+                cpHudshimEnabled = (d.carplay.hudshim_enabled !== false);
                 cpApSsid = d.carplay.ap_ssid || "IONIQ6-CarPlay";
                 cpRebootPending = !!d.carplay.reboot_pending;
+                cpEvSoc = d.carplay.ev_soc || "";
             }
             if (d.ssh) {
                 sshRunning = !!d.ssh.running;
@@ -316,6 +336,9 @@ Rectangle {
             if (d.system) {
                 sysUptime = d.system.uptime_s || 0;
                 sysHostname = d.system.hostname || "Gen5W";
+                sysFwVersion = d.system.fw_version || "";
+                sysCarType = d.system.car_type || "";
+                sysLcdType = d.system.lcd_type || "";
             }
         }, "status", 12000);
     }
@@ -375,6 +398,7 @@ Rectangle {
                         signal_dbm: n.signal_dbm || -90,
                         signal_bars: n.signal_bars || 0,
                         security: n.security || "WPA2",
+                        bands: n.bands || "",
                         saved: !!n.saved
                     });
                 }
@@ -393,16 +417,21 @@ Rectangle {
         apiRequest("GET", "/api/wifi/saved", null, function(err, d) {
             if (err || !d || !d.ok) return;
             savedModel.clear();
+            var map = {};
             if (d.networks && d.networks.length) {
                 for (var i = 0; i < d.networks.length; i++) {
                     var n = d.networks[i];
+                    var s = n.ssid || "";
+                    if (s) map[s] = true;
                     savedModel.append({
-                        ssid: n.ssid || "",
+                        ssid: s,
                         security: n.security || "WPA2",
                         has_psk: !!n.has_psk
                     });
                 }
             }
+            savedLookup = map;
+            savedVersion += 1;
         });
     }
 
@@ -418,7 +447,8 @@ Rectangle {
                 fetchSavedWifi();
                 if (d && d.ok) {
                     showToast(tr("Connesso a ", "Connected to ") + ssid + (d.ipv4 ? (" (" + d.ipv4 + ")") : ""), false);
-                    scanWifi();
+                } else if (d && useSaved && (d.error === "assoc_failed" || d.error === "missing_psk")) {
+                    openPasswordKeyboard(ssid);
                 }
             }
         );
@@ -432,9 +462,13 @@ Rectangle {
         touchKb.passwordMode = true;
         touchKb.showPassword = false;
         touchKb.allowEmpty = false;
+        touchKb.minLength = 8;
+        touchKb.maxLength = 63;
+        touchKb.allowHex64 = true;
         touchKb.confirmLabel = tr("Connetti", "Connect");
         touchKb.text = "";
         touchKb.shifted = false;
+        touchKb.capsLock = false;
         touchKb.symbolMode = false;
         kbVisible = true;
     }
@@ -447,13 +481,16 @@ Rectangle {
         touchKb.passwordMode = false;
         touchKb.showPassword = true;
         touchKb.allowEmpty = false;
+        touchKb.minLength = 1;
+        touchKb.maxLength = 32;
+        touchKb.allowHex64 = false;
         touchKb.confirmLabel = tr("Avanti", "Next");
         touchKb.text = "";
         touchKb.shifted = false;
+        touchKb.capsLock = false;
         touchKb.symbolMode = false;
         kbVisible = true;
     }
-
     Timer {
         id: pollTimer
         interval: 3500
@@ -751,9 +788,13 @@ Rectangle {
                         }
                         Text {
                             text: cpApActive
-                                  ? (tr("AP attivo (", "AP active (") + cpApSsid + tr(" · 5 GHz) — tocca per mettere in pausa", " · 5 GHz) — tap to pause"))
-                                  : tr("In pausa — tocca per avviare AP e iap2bt senza riavvio", "Paused — tap to resume AP & iap2bt without reboot")
-                            color: cTextSub
+                                  ? (tr("AP attivo (", "AP active (") + cpApSsid + (wifiFreq > 0 ? (" · " + bandLabel(wifiFreq)) : "") + tr(") — tocca per mettere in pausa", ") — tap to pause"))
+                                  : (cpStarting
+                                     ? tr("Avvio AP CarPlay in corso...", "Starting CarPlay AP...")
+                                     : (cpWiredboot
+                                        ? tr("Modalita wiredboot attiva — tocca per riattivare CarPlay Wireless", "Wiredboot mode active — tap to resume Wireless CarPlay")
+                                        : tr("In pausa — tocca per avviare AP e iap2bt senza riavvio", "Paused — tap to resume AP & iap2bt without reboot")))
+                            color: cpWiredboot ? cWarn : cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 22
                             elide: Text.ElideRight
@@ -969,7 +1010,9 @@ Rectangle {
                         }
                         Text {
                             text: sshRunning
-                                  ? ("ssh -p " + sshPort + " sinon@" + (wifiIpv4.length > 0 ? wifiIpv4 : (sshIp || "192.168.68.150")))
+                                  ? ((wifiIpv4.length > 0 || sshIp.length > 0)
+                                     ? ("ssh -p " + sshPort + " sinon@" + (wifiIpv4.length > 0 ? wifiIpv4 : sshIp))
+                                     : tr("SSH attivo (:2222) — collega Wi-Fi o avvia CarPlay AP per ottenere l'IP", "SSH running (:2222) — join Wi-Fi or start CarPlay AP for an IP"))
                                   : tr("Server SSH spento — funziona anche insieme a CarPlay AP", "SSH server stopped — also works alongside CarPlay AP")
                             color: sshRunning ? cAccent : cTextSub
                             font.family: sshRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
@@ -1083,11 +1126,10 @@ Rectangle {
                 x: 951; y: 0; width: 589; height: parent.height
 
                 Column {
-                    anchors.top: parent.top; anchors.topMargin: 28
+                    anchors.top: parent.top; anchors.topMargin: 22
                     anchors.left: parent.left; anchors.leftMargin: 36
                     anchors.right: parent.right; anchors.rightMargin: 36
-                    spacing: 18
-
+                    spacing: 14
                     Row {
                         width: parent.width
                         spacing: 20
@@ -1145,14 +1187,78 @@ Rectangle {
                     Text {
                         width: parent.width
                         text: tr(
-                            "Controlla CarPlay Wireless, SSH e Wi-Fi in tempo reale.\nSSH funziona anche con CarPlay AP attivo; metti in pausa CarPlay per collegarti ad altri Wi-Fi senza riavviare.",
-                            "Control Wireless CarPlay, SSH and Wi-Fi in real time.\nSSH works even while CarPlay AP is active; pause CarPlay to join another Wi-Fi network with no reboot."
+                            "SSH funziona anche con CarPlay AP attivo. Metti in pausa CarPlay per collegarti ad altri Wi-Fi senza riavvio.",
+                            "SSH works alongside CarPlay AP. Pause CarPlay to join another Wi-Fi network without rebooting."
                         )
                         color: cText
                         font.family: "HKMC_FONT_R"
-                        font.pixelSize: 23
-                        lineHeight: 1.25
+                        font.pixelSize: 21
+                        lineHeight: 1.2
                         wrapMode: Text.WordWrap
+                    }
+
+                    // addioCable Cluster/HUD TBT Filter quick status & live toggle
+                    Rectangle {
+                        visible: cpInstalled
+                        width: parent.width; height: 76; radius: 14
+                        color: cCardBg
+                        border.color: cpHudshimEnabled ? cAccent : cDividerStrong
+                        border.width: 1
+
+                        Column {
+                            anchors.left: parent.left; anchors.leftMargin: 18
+                            anchors.right: hudBtn.left; anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+                            Text {
+                                text: tr("Filtro TBT Cluster/HUD", "Cluster/HUD TBT Filter")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                            }
+                            Text {
+                                text: cpHudshimEnabled
+                                      ? (cpHudshimLoaded ? tr("Attivo (libhudshim caricato)", "Active (libhudshim loaded)") : tr("Abilitato al prossimo avvio", "Enabled on next boot"))
+                                      : tr("Pass-through (bussola stock)", "Pass-through (stock compass)")
+                                color: cTextSub
+                                font.family: "HKMC_FONT_R"; font.pixelSize: 19
+                                elide: Text.ElideRight; width: parent.width
+                            }
+                        }
+
+                        Rectangle {
+                            id: hudBtn
+                            anchors.right: parent.right; anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 112; height: 50; radius: 10
+                            color: hudMa.pressed ? cBtnPressed : (cpHudshimEnabled ? cAccent : cBtnBg)
+                            border.color: cpHudshimEnabled ? cAccent : cBtnBorder
+                            border.width: 1
+                            Text {
+                                anchors.centerIn: parent
+                                text: cpHudshimEnabled ? "ON" : "OFF"
+                                color: cpHudshimEnabled ? "#FFFFFF" : cText
+                                font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                            }
+                            MouseArea {
+                                id: hudMa; anchors.fill: parent
+                                onClicked: {
+                                    playBeep();
+                                    if (cpHudshimEnabled) {
+                                        runAction(
+                                            tr("Disattivazione filtro TBT...", "Disabling TBT filter..."),
+                                            "/api/carplay/hudshim-off", "", null,
+                                            tr("Filtro TBT Cluster/HUD disattivato (pass-through live).", "Cluster/HUD TBT filter disabled (live pass-through).")
+                                        );
+                                    } else {
+                                        runAction(
+                                            tr("Attivazione filtro TBT...", "Enabling TBT filter..."),
+                                            "/api/carplay/hudshim-on", "", null,
+                                            tr("Filtro TBT Cluster/HUD attivato.", "Cluster/HUD TBT filter enabled.")
+                                        );
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1494,6 +1600,7 @@ Rectangle {
                         width: wifiListView.width
                         height: 94
                         property bool isCurrent: (wifiMode === "client" && wifiSsid === model.ssid)
+                        property bool isSaved: appRoot.isNetworkSaved(model.ssid)
                         property int rowBars: model.signal_bars
                         color: isCurrent ? cRailActiveBg : "transparent"
 
@@ -1524,7 +1631,7 @@ Rectangle {
                                 clip: true
                                 spacing: 12
                                 Text {
-                                    width: Math.min(implicitWidth, parent.width - (netRow.isCurrent ? 150 : (model.saved ? 126 : 0)))
+                                    width: Math.min(implicitWidth, parent.width - (netRow.isCurrent ? 150 : (netRow.isSaved ? 126 : 0)))
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                     text: model.ssid
@@ -1540,7 +1647,7 @@ Rectangle {
                                     Text { anchors.centerIn: parent; text: tr("Connessa", "Connected"); color: cTeal; font.family: "HKMC_FONT_B"; font.pixelSize: 18 }
                                 }
                                 Rectangle {
-                                    visible: !netRow.isCurrent && model.saved
+                                    visible: !netRow.isCurrent && netRow.isSaved
                                     width: 108; height: 30; radius: 15
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: "transparent"; border.color: cAccent; border.width: 1
@@ -1548,8 +1655,8 @@ Rectangle {
                                 }
                             }
                             Text {
-                                text: bandLabel(model.freq_mhz) + " (ch " + model.channel + ")  ·  " + model.security + "  ·  " + model.signal_dbm + " dBm"
-                                color: cTextSub
+                                text: (model.bands ? model.bands : bandLabel(model.freq_mhz)) + " (ch " + model.channel + ")  ·  " + model.security + "  ·  " + model.signal_dbm + " dBm"
+                                color: model.security === "WPA3-SAE" ? cWarn : cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 22
                             }
@@ -1562,7 +1669,7 @@ Rectangle {
                             spacing: 12
 
                             Rectangle {
-                                visible: model.saved && !netRow.isCurrent
+                                visible: netRow.isSaved && !netRow.isCurrent
                                 width: 146; height: 58; radius: 12
                                 color: pwdMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: pwdMa.pressed ? cAccent : cBtnBorder
@@ -1577,22 +1684,29 @@ Rectangle {
                             Rectangle {
                                 width: 196; height: 58; radius: 12
                                 color: netRow.isCurrent
-                                       ? "transparent"
+                                       ? (connMa.pressed ? cBtnPressed : cBtnBg)
                                        : (connMa.pressed ? cBtnPressed : cBtnBg)
-                                border.color: netRow.isCurrent ? cTeal : cAccent
-                                border.width: netRow.isCurrent ? 2 : 1
+                                border.color: netRow.isCurrent ? cDanger : (model.security === "WPA3-SAE" ? cWarn : cAccent)
+                                border.width: 1
                                 Text {
                                     anchors.centerIn: parent
-                                    text: netRow.isCurrent ? tr("Connessa", "Connected") : (model.security === "OPEN" || model.saved ? tr("Connetti", "Connect") : tr("Connetti...", "Connect..."))
-                                    color: netRow.isCurrent ? cTeal : cAccent
+                                    text: netRow.isCurrent ? tr("Disconnetti", "Disconnect") : (model.security === "OPEN" || netRow.isSaved ? tr("Connetti", "Connect") : tr("Connetti...", "Connect..."))
+                                    color: netRow.isCurrent ? cDanger : (model.security === "WPA3-SAE" ? cWarn : cAccent)
                                     font.family: "HKMC_FONT_B"; font.pixelSize: 24
                                 }
                                 MouseArea {
                                     id: connMa; anchors.fill: parent
-                                    enabled: !netRow.isCurrent
                                     onClicked: {
                                         playBeep();
-                                        if (model.saved) {
+                                        if (netRow.isCurrent) {
+                                            runAction(
+                                                tr("Disconnessione Wi-Fi...", "Disconnecting Wi-Fi..."),
+                                                "/api/wifi/disconnect", "", null,
+                                                tr("Wi-Fi disconnesso.", "Wi-Fi disconnected.")
+                                            );
+                                        } else if (model.security === "WPA3-SAE") {
+                                            showToast(tr("WPA3-only non supportato da Gen5W. Su iPhone attiva 'Massima compatibilita' in Hotspot.", "WPA3-only is unsupported on Gen5W. On iPhone enable 'Maximize Compatibility' in Personal Hotspot."), true);
+                                        } else if (netRow.isSaved) {
                                             connectToNetwork(model.ssid, "", true);
                                         } else if (model.security === "OPEN") {
                                             connectToNetwork(model.ssid, "", false);
@@ -1868,7 +1982,7 @@ Rectangle {
                             font.pixelSize: 28
                         }
                         Text {
-                            text: "IONIQ Control v1.1  ·  Gen5W_L 260128  ·  Host: " + sysHostname
+                            text: "IONIQ Control v1.2  ·  " + (sysFwVersion ? sysFwVersion : "Gen5W_L") + "  ·  Host: " + sysHostname
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 23
@@ -1960,9 +2074,13 @@ Rectangle {
                     touchKb.passwordMode = true;
                     touchKb.showPassword = false;
                     touchKb.allowEmpty = true;
+                    touchKb.minLength = 8;
+                    touchKb.maxLength = 63;
+                    touchKb.allowHex64 = true;
                     touchKb.confirmLabel = tr("Connetti", "Connect");
                     touchKb.text = "";
                     touchKb.shifted = false;
+                    touchKb.capsLock = false;
                     touchKb.symbolMode = false;
                 } else if (kbFlow === "manual_psk") {
                     kbVisible = false;

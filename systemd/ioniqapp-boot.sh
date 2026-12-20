@@ -40,8 +40,12 @@ label_floor() {
     command -v chsmack >/dev/null 2>&1 || return 0
     for _p in "$@"; do
         [ -e "$_p" ] || continue
-        chsmack -a '_' "$_p" 2>/dev/null || chsmack -a '*' "$_p" 2>/dev/null || true
+        if ! chsmack -a '_' "$_p" 2>/dev/null; then
+            log "ERROR: chsmack -a '_' failed for $_p"
+            return 1
+        fi
     done
+    return 0
 }
 
 # Stage QML onto tmpfs (/run/ioniqapp/qml, fallback /tmp/ioniqapp-qml) before bind-mounting.
@@ -53,7 +57,7 @@ stage_qml_file() {
     chmod 755 "$(dirname "$dir")" "$dir" 2>/dev/null || true
     cp -f "$src" "$dir/$base_name" 2>> "$LOG" || return 1
     chmod 644 "$dir/$base_name" 2>/dev/null || true
-    label_floor "$(dirname "$dir")" "$dir" "$dir/$base_name"
+    label_floor "$(dirname "$dir")" "$dir" "$dir/$base_name" || return 1
     return 0
 }
 
@@ -76,9 +80,21 @@ safe_bind_qml() {
         fi
     fi
     if stage_qml_file "$src" "$name" "$STAGE"; then
-        mount --bind "$STAGE/$name" "$dst" 2>> "$LOG" && log "bound $name (via /run tmpfs)"
+        if mount --bind "$STAGE/$name" "$dst" 2>> "$LOG"; then
+            mount -o remount,ro,bind "$dst" 2>/dev/null || true
+            log "bound $name (via /run tmpfs, ro)"
+        else
+            log "ERROR $name: mount --bind from $STAGE failed"
+            return 1
+        fi
     elif stage_qml_file "$src" "$name" "$ALT_STAGE"; then
-        mount --bind "$ALT_STAGE/$name" "$dst" 2>> "$LOG" && log "bound $name (via /tmp tmpfs)"
+        if mount --bind "$ALT_STAGE/$name" "$dst" 2>> "$LOG"; then
+            mount -o remount,ro,bind "$dst" 2>/dev/null || true
+            log "bound $name (via /tmp tmpfs, ro)"
+        else
+            log "ERROR $name: mount --bind from $ALT_STAGE failed"
+            return 1
+        fi
     else
         log "ERROR $name: failed to stage onto tmpfs"
         return 1
@@ -114,7 +130,7 @@ do_start() {
     chmod 644 "$BASE/ui"/* "$BASE/qml"/* 2>/dev/null || true
     chmod 755 "$BASE/bin"/* 2>/dev/null || true
     label_floor "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" \
-        "$BASE/ui"/* "$BASE/qml"/* "$BASE/bin"/*
+        "$BASE/ui"/* "$BASE/qml"/* "$BASE/bin"/* || true
 
     STOCK_MENU_SHA=""
     STOCK_HOME_SHA=""
@@ -122,17 +138,37 @@ do_start() {
     STOCK_CONFIRM_SHA=""
     [ -f "$META" ] && . "$META"
 
-    # Bind Home Grid QML
-    safe_bind_qml "$SRC_MENU" "$DST_MENU" "$STOCK_MENU_SHA" "QMenuPageNoDrag.qml" || true
-    safe_bind_qml "$SRC_HOME" "$DST_HOME" "$STOCK_HOME_SHA" "QHMI_HomeScreenMain_Advanced.qml" || true
-
-    # Conditionally bind Auto-Confirm QML ONLY when enabled (/rw_data/ioniqapp/skip_confirm)
-    if [ -f "$BASE/skip_confirm" ]; then
-        do_bind_confirm
+    # Self-heal boot_attempts guard: if >= 2 consecutive boots failed to keep AppHomeScreen alive,
+    # skip QML bind-mounts so the unit boots cleanly to stock UI (daemons still start for recovery).
+    ATTEMPTS_FILE="$BASE/boot_attempts"
+    attempts=$(cat "$ATTEMPTS_FILE" 2>/dev/null || echo 0)
+    case "$attempts" in ''|*[!0-9]*) attempts=0 ;; esac
+    if [ "$attempts" -ge 2 ]; then
+        log "SELF-HEAL: boot_attempts=$attempts (>= 2) - skipping QML bind-mounts (stock UI preserved)"
     else
-        do_unbind_confirm
-    fi
+        printf '%s\n' "$((attempts + 1))" > "$ATTEMPTS_FILE" 2>/dev/null || true
+        chmod 644 "$ATTEMPTS_FILE" 2>/dev/null || true
+        label_floor "$ATTEMPTS_FILE" || true
+        sync 2>/dev/null || true
 
+        # Bind Home Grid QML
+        safe_bind_qml "$SRC_MENU" "$DST_MENU" "$STOCK_MENU_SHA" "QMenuPageNoDrag.qml" || true
+        safe_bind_qml "$SRC_HOME" "$DST_HOME" "$STOCK_HOME_SHA" "QHMI_HomeScreenMain_Advanced.qml" || true
+
+        # Conditionally bind Auto-Confirm QML ONLY when enabled (/rw_data/ioniqapp/skip_confirm)
+        if [ -f "$BASE/skip_confirm" ]; then
+            do_bind_confirm
+        else
+            do_unbind_confirm
+        fi
+
+        # Clear boot_attempts to 0 once AppHomeScreen stays alive for >35s
+        if command -v setsid >/dev/null 2>&1; then
+            setsid /bin/sh -c 'sleep 35; if pidof AppHomeScreen >/dev/null 2>&1; then printf "0\n" > "$1" 2>/dev/null && chsmack -a "_" "$1" 2>/dev/null || true; fi' _ "$ATTEMPTS_FILE" </dev/null >/dev/null 2>&1 &
+        else
+            ( sleep 35; if pidof AppHomeScreen >/dev/null 2>&1; then printf "0\n" > "$ATTEMPTS_FILE" 2>/dev/null && chsmack -a "_" "$ATTEMPTS_FILE" 2>/dev/null || true; fi ) </dev/null >/dev/null 2>&1 &
+        fi
+    fi
     # 1. Start ioniqappd (:8787)
     if [ ! -f "$PIDFILE" ] || ! kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
         pkill -x ioniqappd 2>/dev/null || true

@@ -75,7 +75,8 @@ else
     echo "USB stick armed on $V (deploy-ioniqapp live install/update + SHA256SUMS verified)."
 fi
 
-rm -f "$V/._deploy-ioniqapp" "$V/._deploy-ioniqapp-reboot" "$V/._payload.sh" 2>/dev/null || true
+dot_clean -m "$V" 2>/dev/null || true
+find "$V" -maxdepth 1 -name '._*' -delete 2>/dev/null || true
 sync
 echo "Next:"
 echo "  1. Eject $V safely and insert it into the car (ignition/accessory ON)."
