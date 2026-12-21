@@ -33,7 +33,7 @@ Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, o
 - **Physical Star (`★`) Button Remap** — Map the console `★` key (`com.lge.car.micom.can` `0x17`) to either launch **IONIQ Control** directly or toggle **Battery Pre-conditioning**.
 - **Bluelink Remote Climate — Auto-Heat Front Seats** — Automatically turns on Driver + Passenger heated seats (**Low / Med / High**, CAN `0x4A2`) when Bluelink remote climate starts in cold weather without seats requested, plus optional DLT remote-climate logging.
 - **SSH Access (Dropbear `:2222`) & Wi-Fi Manager** — One-tap Dropbear SSH, live `wlan0` telemetry, network scan, saved networks, static `udhcpc`, and full-width OOTB **Touch Keyboard**.
-- **Tools & Diagnostics** — In-app **Log Viewer + 1-Tap USB Export**, **CAN Bus Logger** (DLT `TX`/`RX`/`SIG`/`MCU` capture with 40 MB cap & quick/custom event markers), and **Run Script from USB** as root (auto-stages off `noexec` FAT sticks with native completion pop-up).
+- **Tools & Diagnostics** — In-app **Log Viewer + 1-Tap USB Export**, **CAN Bus Logger** (DLT `TX`/`RX`/`SIG`/`MCU` capture with 40 MB cap & quick/custom event markers), **Run Script from USB** as root (auto-stages off `noexec` FAT sticks with native completion pop-up), and **Custom Boot Logo & Splash Animation** (switch between built-in Hyundai/N/Genesis/Kia firmware `.mp4` presets or import a custom USB `.mp4` `< 50 MB`, staged on `tmpfs` and bind-mounted read-only onto `/app/bin/hyundaiENew.mp4` before `ApplicationLauncher` with zero `/` writes).
 - **Bilingual Settings (`Italiano` / `English`)** — Instant UI, keyboard, and system pop-up translation persisted in `/rw_data/ioniqapp/settings.conf`.
 
 ### 2. Terminal
@@ -77,31 +77,35 @@ Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, o
   </tr>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/wifi-scan.jpg" alt="Wi-Fi Scan" width="100%">
-      <p align="center"><sub><b>Wi-Fi Networks</b> — Live scan, saved networks, and manual SSID join</sub></p>
+      <img src="docs/screenshots/13_boot_logo.jpg" alt="Custom Boot Logo" width="100%">
+      <p align="center"><sub><b>Custom Boot Logo</b> — Built-in Hyundai/N/Genesis/Kia presets & custom USB `.mp4` (ro `tmpfs` bind-mount)</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/touch-keyboard.jpg" alt="OOTB Touch Keyboard" width="100%">
-      <p align="center"><sub><b>OOTB Touch Keyboard</b> — Full-width car-sized keys with Show/Hide password</sub></p>
+      <img src="docs/screenshots/wifi-scan.jpg" alt="Wi-Fi Scan" width="100%">
+      <p align="center"><sub><b>Wi-Fi Networks</b> — Live scan, saved networks, and manual SSID join</sub></p>
     </td>
   </tr>
   <tr>
     <td width="50%">
+      <img src="docs/screenshots/touch-keyboard.jpg" alt="OOTB Touch Keyboard" width="100%">
+      <p align="center"><sub><b>OOTB Touch Keyboard</b> — Full-width car-sized keys with Show/Hide password</sub></p>
+    </td>
+    <td width="50%">
       <img src="docs/screenshots/terminal.jpg" alt="Terminal App" width="100%">
       <p align="center"><sub><b>Standalone Terminal</b> — Real PTY shell with quick keys & live touch input</sub></p>
     </td>
+  </tr>
+  <tr>
     <td width="50%">
       <img src="docs/screenshots/settings.jpg" alt="Settings Tab" width="100%">
       <p align="center"><sub><b>Settings</b> — Persistent Italiano / English language switch & system info</sub></p>
     </td>
+    <td width="50%">
+      <img src="docs/screenshots/boot-direct-home.jpg" alt="Direct boot to Home screen" width="100%">
+      <p align="center"><sub><b>Auto-Confirm Boot</b> — Cold boot straight to Home with zero tap & zero flash</sub></p>
+    </td>
   </tr>
 </table>
-
-<details>
-<summary><b>Auto-Confirm Boot Result (Cold Boot → Direct Home, Zero Tap)</b></summary>
-<br>
-<img src="docs/screenshots/boot-direct-home.jpg" alt="Direct boot to Home screen" width="100%">
-</details>
 
 ---
 
@@ -259,6 +263,7 @@ See [AGENTS.md](AGENTS.md) for the `gen5w-vm` MCP workflow and visual/touch veri
 | `ioniqappd` | `POST` | `/api/canlog/start` / `stop` / `mark` | Start/stop DLT CAN bus capture or stamp a `MARK` event |
 | `ioniqappd` | `POST` | `/api/logs/export` / `delete` | Export logs to FAT/exFAT USB or delete a non-active log |
 | `ioniqappd` | `POST` | `/api/usb/run` | Stage & execute a selected USB script as root (`usb-run.log` + pop-up) |
+| `ioniqappd` | `POST` | `/api/bootlogo/set` / `restore` | Apply built-in or USB custom `.mp4` boot logo (`extra`/`preset=...`) or restore stock |
 | `ioniqappd` | `POST` | `/api/ssh/enable` / `disable` | Start/stop Dropbear SSH on port `2222` |
 | `ioniqappd` | `POST` | `/api/wifi/connect` | Connect to Wi-Fi (`ssid`, `psk`, `use_saved`) + DHCP |
 | `ioniqappd` | `POST` | `/api/wifi/disconnect` / `forget` | Disconnect client Wi-Fi or forget saved SSID |
@@ -292,4 +297,5 @@ See [AGENTS.md](AGENTS.md) for the `gen5w-vm` MCP workflow and visual/touch veri
   - Native `NotificationManager` system pop-ups (`NotifySystemPopupRequest`)
   - DLT-based CAN bus logger (`dlt-convert` + event markers), on-device log export to USB, and root USB script runner
 - **[paytondevs/gen5w-preconditioning](https://github.com/paytondevs/gen5w-preconditioning)** & **[tylerharvey/Ioniq5_CAN](https://github.com/tylerharvey/Ioniq5_CAN)** — Original E-GMP M-CAN battery pre-conditioning frame documentation.
+- **[LocalPaperAI/gen5w-n-studio](https://github.com/LocalPaperAI/gen5w-n-studio)** — Safe volatile custom boot logo / splash animation switching (`/app/bin/hyundaiENew.mp4` preset & USB `.mp4` bind-mount design, extended here with `tmpfs` staging for `dm-crypt` stability).
 - **addioCable-HyundaiCarplay (`ioniq6-carplay`)** & **[LIVI](https://github.com/f-io/LIVI)** — Wireless CarPlay bridge, `libcpaac.so` audio shim, and `libhudshim.so` cluster/HUD TBT filter.

@@ -257,6 +257,7 @@ static CtlResult run_ctl(const char *action, const char *ssid, const char *psk,
         else if (strcmp(action, "carplay_live_on") == 0) timeout_ms = 35000;
         else if (strcmp(action, "logs_export") == 0) timeout_ms = 45000;
         else if (strcmp(action, "usb_run") == 0) timeout_ms = 15000;
+        else if (strcmp(action, "bootlogo_set") == 0) timeout_ms = 45000;
     }
     int64_t deadline = monotonic_ms() + timeout_ms;
     char discard[1024];
@@ -581,6 +582,10 @@ static void handle_client(int cfd) {
         action = "usb_list"; requires_post = 0;
     } else if (strcmp(path, "/api/usb/run") == 0) {
         action = "usb_run";
+    } else if (strcmp(path, "/api/bootlogo/set") == 0) {
+        action = "bootlogo_set";
+    } else if (strcmp(path, "/api/bootlogo/restore") == 0) {
+        action = "bootlogo_restore";
     } else {
         send_json(cfd, 404, "Not Found", "{\"ok\":false,\"error\":\"not_found\"}");
         return;
@@ -603,6 +608,7 @@ static void handle_client(int cfd) {
     if (!extra[0]) get_param(params, "mode", extra, sizeof(extra));
     if (!extra[0]) get_param(params, "level", extra, sizeof(extra));
     if (!extra[0]) get_param(params, "text", extra, sizeof(extra));
+    if (!extra[0]) get_param(params, "preset", extra, sizeof(extra));
     get_param(params, "lang", lang, sizeof(lang));
 
     char *resp = calloc(1, MAX_RESP);

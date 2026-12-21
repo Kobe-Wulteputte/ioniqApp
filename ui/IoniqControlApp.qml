@@ -102,9 +102,24 @@ Rectangle {
     property string canLogFile: ""
     property int canLogLines: 0
     property real canLogSize: 0
+    property string bootLogoPreset: "stock"
+    property bool bootLogoMounted: false
+    property real bootLogoCachedBytes: 0
+    property string bootLogoUsbMp4: ""
+    property var bootLogoPresets: [
+        { id: "stock",      it: "Stock — Hyundai E New",  en: "Stock — Hyundai E New",  sub: "hyundaiENew.mp4" },
+        { id: "hyundaiN",   it: "Hyundai N",              en: "Hyundai N",              sub: "hyundaiN.mp4" },
+        { id: "hyundaiE",   it: "Hyundai E (Classico)",   en: "Hyundai E (Classic)",    sub: "hyundaiE.mp4" },
+        { id: "hyundaiNew", it: "Hyundai New",            en: "Hyundai New",            sub: "hyundaiNew.mp4" },
+        { id: "genesis",    it: "Genesis",                en: "Genesis",                sub: "genesis.mp4" },
+        { id: "genesisN",   it: "Genesis N",              en: "Genesis N",              sub: "genesisN.mp4" },
+        { id: "kiaN",       it: "Kia N",                  en: "Kia N",                  sub: "kiaN.mp4" },
+        { id: "kiaE",       it: "Kia EV",                 en: "Kia EV",                 sub: "kiaE.mp4" },
+        { id: "usb",        it: "Custom da USB (.mp4)",   en: "USB Custom (.mp4)",      sub: "/media/usb/*.mp4" }
+    ]
 
     // Tools & Logs sub-tab state
-    property int toolsSubTab: 0         // 0=Logs&Export, 1=CAN Logger, 2=Run from USB
+    property int toolsSubTab: 0         // 0=Logs&Export, 1=CAN Logger, 2=Run from USB, 3=Boot Logo
     property string selectedLogKey: ""
     property string selectedLogName: ""
     property string selectedLogContent: ""
@@ -357,6 +372,12 @@ Rectangle {
                 canLogFile = d.canlog.file || "";
                 canLogLines = d.canlog.lines || 0;
                 canLogSize = d.canlog.size_bytes || 0;
+            }
+            if (d.bootlogo) {
+                bootLogoPreset = d.bootlogo.preset || "stock";
+                bootLogoMounted = !!d.bootlogo.mounted;
+                bootLogoCachedBytes = d.bootlogo.cached_bytes || 0;
+                bootLogoUsbMp4 = d.bootlogo.usb_mp4 || "";
             }
             if (d.carplay) {
                 cpInstalled = !!d.carplay.installed;
@@ -698,6 +719,15 @@ Rectangle {
         if (m === "precond") return tr("Precondiz.", "Pre-cond.");
         return "Off";
     }
+
+    function bootLogoLabel(pid) {
+        for (var i = 0; i < bootLogoPresets.length; i++) {
+            if (bootLogoPresets[i].id === pid) {
+                return appLang === "en" ? bootLogoPresets[i].en : bootLogoPresets[i].it;
+            }
+        }
+        return pid || "Stock";
+    }
     Timer {
         id: pollTimer
         interval: 3500
@@ -855,7 +885,7 @@ Rectangle {
                     { title: tr("Veicolo & Comandi", "Vehicle & Controls"), sub: tr("Precond., sedili, barra", "Precond., seats, bar") },
                     { title: tr("Dettagli Wi-Fi", "Wi-Fi Details"), sub: tr("IP, segnale e canale", "IP, signal & channel") },
                     { title: tr("Reti Wi-Fi", "Wi-Fi Networks"), sub: tr("Cerca e connetti", "Scan & connect") },
-                    { title: tr("Strumenti & Log", "Tools & Logs"), sub: tr("Log, CAN e script USB", "Logs, CAN & USB run") },
+                    { title: tr("Strumenti & Log", "Tools & Logs"), sub: tr("Log, CAN, USB e Logo", "Logs, CAN, USB & Logo") },
                     { title: tr("Impostazioni", "Settings"), sub: tr("Lingua e info app", "Language & app info") }
                 ]
                 delegate: Rectangle {
@@ -909,7 +939,8 @@ Rectangle {
                             } else if (index === 4) {
                                 if (toolsSubTab === 0) fetchLogsList(true);
                                 else if (toolsSubTab === 1) refreshCanPreview();
-                                else { fetchUsbFiles(); refreshUsbRunOutput(); }
+                                else if (toolsSubTab === 2) { fetchUsbFiles(); refreshUsbRunOutput(); }
+                                else fetchStatus();
                             }
                         }
                     }
@@ -2646,12 +2677,13 @@ Rectangle {
 
                     Repeater {
                         model: [
-                            { title: tr("Log & Esporta USB", "Logs & USB Export") },
-                            { title: tr("Logger Bus CAN", "CAN Bus Logger") },
-                            { title: tr("Esegui da USB", "Run from USB") }
+                            { title: tr("Log & Esporta", "Logs & Export") },
+                            { title: tr("Logger CAN", "CAN Logger") },
+                            { title: tr("Esegui da USB", "Run from USB") },
+                            { title: tr("Logo Avvio", "Boot Logo") }
                         ]
                         delegate: Rectangle {
-                            width: 280; height: 50; radius: 12
+                            width: 244; height: 50; radius: 12
                             property bool active: appRoot.toolsSubTab === index
                             color: active ? cAccent : (tsMa.pressed ? cBtnPressed : cBtnBg)
                             border.color: active ? cAccent : cBtnBorder
@@ -2661,7 +2693,7 @@ Rectangle {
                                 text: modelData.title
                                 color: parent.active ? "#FFFFFF" : cText
                                 font.family: parent.active ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                font.pixelSize: 24
+                                font.pixelSize: 23
                             }
                             MouseArea {
                                 id: tsMa; anchors.fill: parent
@@ -2670,7 +2702,8 @@ Rectangle {
                                     appRoot.toolsSubTab = index;
                                     if (index === 0) fetchLogsList(true);
                                     else if (index === 1) { fetchStatus(); refreshCanPreview(); }
-                                    else { fetchUsbFiles(); refreshUsbRunOutput(); }
+                                    else if (index === 2) { fetchUsbFiles(); refreshUsbRunOutput(); }
+                                    else fetchStatus();
                                 }
                             }
                         }
@@ -3354,6 +3387,240 @@ Rectangle {
                                 color: cText
                                 font.family: monoFont.name.length ? monoFont.name : "monospace"
                                 font.pixelSize: 18
+                            }
+                        }
+                    }
+                }
+            }
+
+            // -----------------------------------------------------------------
+            // SUBTAB 3: CUSTOM BOOT LOGO / ANIMATION (from gen5w-n-studio)
+            // -----------------------------------------------------------------
+            Item {
+                visible: toolsSubTab === 3
+                x: 0; y: 68; width: parent.width; height: parent.height - 68
+
+                // Left OOTB Radio Preset List (x: 0..760)
+                ListView {
+                    id: bootLogoList
+                    x: 0; y: 0; width: 760; height: parent.height
+                    clip: true
+                    model: bootLogoPresets
+
+                    delegate: Rectangle {
+                        width: bootLogoList.width; height: 84
+                        property bool isUsbRow: modelData.id === "usb"
+                        property bool usbAvail: bootLogoUsbMp4.length > 0 || bootLogoCachedBytes > 0
+                        property bool sel: appRoot.bootLogoPreset === modelData.id
+                        color: blRowMa.pressed ? cRowPressed : (sel ? cRailActiveBg : "transparent")
+
+                        // Native Hyundai OEM Circular Radio Button
+                        Rectangle {
+                            id: blRadio
+                            anchors.left: parent.left; anchors.leftMargin: 32
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 36; height: 36; radius: 18
+                            color: "transparent"
+                            border.color: parent.sel ? cAccent : cBtnBorder
+                            border.width: parent.sel ? 3 : 2
+
+                            Rectangle {
+                                visible: parent.parent.sel
+                                anchors.centerIn: parent
+                                width: 18; height: 18; radius: 9
+                                color: cAccent
+                            }
+                        }
+
+                        Column {
+                            anchors.left: blRadio.right; anchors.leftMargin: 22
+                            anchors.right: parent.right; anchors.rightMargin: 24
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                text: appLang === "en" ? modelData.en : modelData.it
+                                color: parent.parent.sel ? cAccent : cTextStrong
+                                font.family: parent.parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                font.pixelSize: 27
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideMiddle
+                                textFormat: Text.PlainText
+                                text: parent.parent.isUsbRow
+                                      ? (bootLogoUsbMp4.length > 0
+                                         ? ("USB: " + bootLogoUsbMp4)
+                                         : (bootLogoCachedBytes > 0
+                                            ? (tr("In cache: custom_boot.mp4 (", "Cached: custom_boot.mp4 (") + formatBytes(bootLogoCachedBytes) + ")")
+                                            : tr("Inserisci USB con file .mp4 (< 50 MB)", "Insert USB stick with .mp4 (< 50 MB)")))
+                                      : modelData.sub
+                                color: (parent.parent.isUsbRow && parent.parent.usbAvail) ? cTeal : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 19
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 24
+                            height: 1; color: cDivider
+                        }
+
+                        MouseArea {
+                            id: blRowMa; anchors.fill: parent
+                            onClicked: {
+                                playBeep();
+                                runAction(
+                                    tr("Applicazione logo avvio...", "Applying boot logo..."),
+                                    "/api/bootlogo/set",
+                                    "extra=" + encodeURIComponent(modelData.id)
+                                );
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { x: 760; y: 0; width: 1; height: parent.height; color: cDividerStrong }
+
+                // Right Status Card & Actions (x: 761..1540)
+                Item {
+                    x: 761; y: 0; width: parent.width - 761; height: parent.height
+
+                    Column {
+                        anchors.top: parent.top; anchors.topMargin: 14
+                        anchors.left: parent.left; anchors.leftMargin: 32
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        spacing: 10
+
+                        Text {
+                            text: tr("Animazione & Logo di Avvio", "Boot Logo & Splash Animation")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_B"
+                            font.pixelSize: 27
+                        }
+
+                        Rectangle {
+                            width: parent.width; height: 188; radius: 14
+                            color: cCardBg
+                            border.color: cDividerStrong
+                            border.width: 1
+
+                            Column {
+                                anchors.fill: parent
+                                anchors.leftMargin: 20; anchors.rightMargin: 20
+                                anchors.topMargin: 12; anchors.bottomMargin: 12
+                                spacing: 9
+
+                                Repeater {
+                                    model: [
+                                        { k: tr("Preset attivo", "Active preset"), v: bootLogoLabel(bootLogoPreset), hi: bootLogoPreset !== "stock" },
+                                        { k: tr("Overlay bind-mount", "Bind-mount overlay"), v: bootLogoMounted ? (bootLogoPreset === "usb" ? tr("Attivo (ro, tmpfs)", "Active (ro, tmpfs)") : tr("Attivo (ro bind)", "Active (ro bind)")) : tr("Originale (stock)", "Factory stock"), hi: bootLogoMounted },
+                                        { k: tr("Video USB rilevato", "Detected USB .mp4"), v: bootLogoUsbMp4.length ? bootLogoUsbMp4.split("/").pop() : tr("Nessuno", "None"), hi: bootLogoUsbMp4.length > 0 },
+                                        { k: tr("Cache locale (.mp4)", "Cached custom .mp4"), v: bootLogoCachedBytes > 0 ? formatBytes(bootLogoCachedBytes) : tr("Vuota", "Empty"), hi: bootLogoCachedBytes > 0 }
+                                    ]
+                                    delegate: Row {
+                                        width: parent.width
+                                        Text {
+                                            width: parent.width * 0.48
+                                            text: modelData.k
+                                            color: cTextSub
+                                            font.family: "HKMC_FONT_R"; font.pixelSize: 21
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            width: parent.width * 0.52
+                                            horizontalAlignment: Text.AlignRight
+                                            textFormat: Text.PlainText
+                                            text: modelData.v
+                                            color: modelData.hi ? cAccent : cTextStrong
+                                            font.family: modelData.hi ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                            font.pixelSize: 21
+                                            elide: Text.ElideMiddle
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: tr(
+                                "Sovrascrive /app/bin/hyundaiENew.mp4 in sola lettura prima di ApplicationLauncher (zero scritture su '/'). I file .mp4 da USB vengono validati (header MP4, < 50 MB) e copiati su tmpfs.",
+                                "Overrides /app/bin/hyundaiENew.mp4 via read-only bind-mount before ApplicationLauncher (zero writes to '/'). Custom USB .mp4 files are header-validated (< 50 MB) and staged on tmpfs."
+                            )
+                            color: cText
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 18
+                            lineHeight: 1.2
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Row {
+                        anchors.left: parent.left; anchors.leftMargin: 32
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 22
+                        spacing: 12
+
+                        Rectangle {
+                            width: (parent.width - 24) * 0.44; height: 62; radius: 14
+                            color: blUsbMa.pressed ? "#0089C2" : cAccent
+                            Text {
+                                anchors.centerIn: parent
+                                text: tr("Importa .mp4 da USB", "Import USB .mp4")
+                                color: "#FFFFFF"
+                                font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                            }
+                            MouseArea {
+                                id: blUsbMa; anchors.fill: parent
+                                onClicked: {
+                                    playBeep();
+                                    runAction(
+                                        tr("Importazione video USB...", "Importing USB boot video..."),
+                                        "/api/bootlogo/set", "extra=usb"
+                                    );
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: (parent.width - 24) * 0.26; height: 62; radius: 14
+                            color: blRefMa.pressed ? cBtnPressed : cBtnBg
+                            border.color: cBtnBorder; border.width: 1
+                            Text {
+                                anchors.centerIn: parent
+                                text: tr("Cerca USB", "Scan USB")
+                                color: cText
+                                font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                            }
+                            MouseArea {
+                                id: blRefMa; anchors.fill: parent
+                                onClicked: { playBeep(); fetchStatus(); showToast(tr("Chiavetta USB scansionata.", "USB drive rescanned."), false); }
+                            }
+                        }
+
+                        Rectangle {
+                            width: (parent.width - 24) * 0.30; height: 62; radius: 14
+                            color: blResMa.pressed ? cBtnPressed : cBtnBg
+                            border.color: bootLogoPreset !== "stock" ? cDanger : cBtnBorder; border.width: 1
+                            Text {
+                                anchors.centerIn: parent
+                                text: tr("Ripristina Stock", "Restore Stock")
+                                color: bootLogoPreset !== "stock" ? cDanger : cText
+                                font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                            }
+                            MouseArea {
+                                id: blResMa; anchors.fill: parent
+                                onClicked: {
+                                    playBeep();
+                                    runAction(
+                                        tr("Ripristino animazione stock...", "Restoring factory animation..."),
+                                        "/api/bootlogo/restore", ""
+                                    );
+                                }
                             }
                         }
                     }

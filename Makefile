@@ -54,6 +54,7 @@ release: daemon termd check-abi icons qml
 	cp backend/ioniq-starkey.sh $(STAGE)/bin/ioniq-starkey.sh
 	cp backend/ioniq-rclimate.sh $(STAGE)/bin/ioniq-rclimate.sh
 	cp backend/ioniq-canlog.sh $(STAGE)/bin/ioniq-canlog.sh
+	cp backend/ioniq-bootlogo.sh $(STAGE)/bin/ioniq-bootlogo.sh
 	cp backend/udhcpc.script $(STAGE)/bin/udhcpc.script
 	cp systemd/ioniqapp-boot.sh $(STAGE)/bin/ioniqapp-boot.sh
 	chmod 755 $(STAGE)/bin/*

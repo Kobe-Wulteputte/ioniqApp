@@ -283,6 +283,7 @@ emit_tier12_status_json() {
     _h_sk=$(helper_path ioniq-starkey.sh)
     _h_rc=$(helper_path ioniq-rclimate.sh)
     _h_can=$(helper_path ioniq-canlog.sh)
+    _h_bl=$(helper_path ioniq-bootlogo.sh)
 
     pc_run=false; pc_el=0
     if [ -x "$_h_pc" ]; then
@@ -325,13 +326,23 @@ emit_tier12_status_json() {
         case "$can_size" in ''|*[!0-9]*) can_size=0 ;; esac
     fi
 
-    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","watcher":%s},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d}' \
+    bl_preset="stock"; bl_mnt=false; bl_cache=0; bl_usb=""
+    if [ -x "$_h_bl" ]; then
+        bl_preset=$(/bin/sh "$_h_bl" state 2>/dev/null || echo "stock")
+        [ "$(/bin/sh "$_h_bl" mounted 2>/dev/null)" = "1" ] && bl_mnt=true
+        bl_cache=$(/bin/sh "$_h_bl" cached_size 2>/dev/null || echo 0)
+        case "$bl_cache" in ''|*[!0-9]*) bl_cache=0 ;; esac
+        bl_usb=$(/bin/sh "$_h_bl" usb_find 2>/dev/null || echo "")
+    fi
+
+    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","watcher":%s},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
         "$pc_run" "$pc_el" \
         "$ota_en" "$ota_w" "$(jesc "$ota_cl")" "$(jesc "$ota_last")" \
         "$(jesc "$sk_mode")" "$sk_w" \
         "$(jesc "$rc_seats")" "$rc_log" "$rc_w" \
         "$sb_en" "$sb_bd" \
-        "$can_run" "$(jesc "$can_file")" "$can_lines" "$can_size"
+        "$can_run" "$(jesc "$can_file")" "$can_lines" "$can_size" \
+        "$(jesc "$bl_preset")" "$bl_mnt" "$bl_cache" "$(jesc "$bl_usb")"
 }
 
 run_bg() {
@@ -939,6 +950,57 @@ cmd_usb_run() {
     fi
 }
 
+cmd_bootlogo_set() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-bootlogo.sh)
+    _p=${IQ_EXTRA:-stock}
+    res=$(/bin/sh "$_h" apply "$_p" 2>/dev/null || echo "err:failed")
+    case "$res" in
+        ok:*)
+            _ap=${res#ok:}
+            if [ "$lang" = "en" ]; then
+                [ "$_ap" = "stock" ] && printf '{"ok":true,"preset":"stock","message":"Stock Hyundai boot animation restored."}\n' \
+                                     || printf '{"ok":true,"preset":"%s","message":"Boot logo set to %s (active on next boot)."}\n' "$(jesc "$_ap")" "$(jesc "$_ap")"
+            else
+                [ "$_ap" = "stock" ] && printf '{"ok":true,"preset":"stock","message":"Animazione di avvio Hyundai originale ripristinata."}\n' \
+                                     || printf '{"ok":true,"preset":"%s","message":"Logo avvio impostato su %s (attivo al prossimo riavvio)."}\n' "$(jesc "$_ap")" "$(jesc "$_ap")"
+            fi
+            ;;
+        err:no_usb_mp4)
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"no_usb_mp4","message":"No valid .mp4 (< 50 MB) found on USB and no cached custom video."}\n'
+            else
+                printf '{"ok":false,"error":"no_usb_mp4","message":"Nessun file .mp4 valido (< 50 MB) su USB e nessun video in cache."}\n'
+            fi
+            ;;
+        err:missing_preset)
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"missing_preset","message":"Preset video %s.mp4 not found in /app/bin."}\n' "$(jesc "$_p")"
+            else
+                printf '{"ok":false,"error":"missing_preset","message":"Video preset %s.mp4 non trovato in /app/bin."}\n' "$(jesc "$_p")"
+            fi
+            ;;
+        *)
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"apply_failed","message":"Failed to apply boot logo (%s)."}\n' "$(jesc "$res")"
+            else
+                printf '{"ok":false,"error":"apply_failed","message":"Impossibile applicare il logo di avvio (%s)."}\n' "$(jesc "$res")"
+            fi
+            ;;
+    esac
+}
+
+cmd_bootlogo_restore() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-bootlogo.sh)
+    /bin/sh "$_h" restore >/dev/null 2>&1 || true
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"preset":"stock","message":"Restored factory Hyundai boot animation."}\n'
+    else
+        printf '{"ok":true,"preset":"stock","message":"Animazione di avvio Hyundai di fabbrica ripristinata."}\n'
+    fi
+}
+
 # ============================================================================
 # MOCK MODE (for VM visual/touch testing where no physical BCM4359 radio exists)
 # ============================================================================
@@ -1158,6 +1220,8 @@ run_mock() {
         logs_delete)       cmd_logs_delete ;;
         usb_list)          cmd_usb_list ;;
         usb_run)           cmd_usb_run ;;
+        bootlogo_set)      cmd_bootlogo_set ;;
+        bootlogo_restore)  cmd_bootlogo_restore ;;
         *)
             printf '{"ok":false,"error":"unknown_action"}\n'
             ;;
@@ -2402,5 +2466,7 @@ case "$ACTION" in
     logs_delete)           cmd_logs_delete ;;
     usb_list)              cmd_usb_list ;;
     usb_run)               cmd_usb_run ;;
+    bootlogo_set)          cmd_bootlogo_set ;;
+    bootlogo_restore)      cmd_bootlogo_restore ;;
     *)                     printf '{"ok":false,"error":"unknown_action"}\n' ;;
 esac

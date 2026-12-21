@@ -186,6 +186,12 @@ do_start() {
             do_unbind_statusbar
         fi
 
+        # Apply saved Custom Boot Logo / Animation BEFORE ApplicationLauncher starts ApplicationManager
+        [ -f "$BASE/mock" ] && export IONIQAPP_MOCK=1
+        if [ -x "$BASE/bin/ioniq-bootlogo.sh" ]; then
+            /bin/sh "$BASE/bin/ioniq-bootlogo.sh" boot_apply >> "$LOG" 2>&1 || true
+        fi
+
         # Clear boot_attempts to 0 once AppHomeScreen stays alive for >35s
         if command -v setsid >/dev/null 2>&1; then
             setsid /bin/sh -c 'sleep 35; if pidof AppHomeScreen >/dev/null 2>&1; then printf "0\n" > "$1" 2>/dev/null && chsmack -a "_" "$1" 2>/dev/null || true; fi' _ "$ATTEMPTS_FILE" </dev/null >/dev/null 2>&1 &
@@ -261,6 +267,7 @@ do_stop() {
 
     while is_mounted "$DST_HOME"; do umount -l "$DST_HOME" 2>/dev/null || break; done
     while is_mounted "$DST_MENU"; do umount -l "$DST_MENU" 2>/dev/null || break; done
+    while is_mounted /app/bin/hyundaiENew.mp4; do umount -l /app/bin/hyundaiENew.mp4 2>/dev/null || break; done
     do_unbind_confirm
     do_unbind_statusbar
     log "stopped ioniqapp"

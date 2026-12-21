@@ -91,10 +91,11 @@ if [ -f "$usb_root/uninstall-ioniqapp" ]; then
         /app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml \
         /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
         /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
-        /app/share/Statusbar/qml_eco3.0/main.qml; do
+        /app/share/Statusbar/qml_eco3.0/main.qml \
+        /app/bin/hyundaiENew.mp4; do
         while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
     done
-    rm -rf /run/ioniqapp /tmp/ioniqapp-qml 2>/dev/null || true
+    rm -rf /run/ioniqapp /tmp/ioniqapp-qml /tmp/ioniqapp-boot.mp4 2>/dev/null || true
     if [ -f /etc/systemd/system/ioniqapp.service ] || [ -L /etc/systemd/system/multi-user.target.wants/ioniqapp.service ]; then
         mount -o remount,rw / 2>/dev/null || true
         rm -f /etc/systemd/system/multi-user.target.wants/ioniqapp.service /etc/systemd/system/ioniqapp.service
