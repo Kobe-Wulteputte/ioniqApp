@@ -239,12 +239,26 @@ See [AGENTS.md](AGENTS.md) for the `gen5w-vm` MCP workflow and visual/touch veri
 | Service | Method | Endpoint | Purpose |
 | :--- | :---: | :--- | :--- |
 | `ioniqappd` | `GET` | `/health` | Daemon health check |
-| `ioniqappd` | `GET` | `/api/status` | Full live state (CarPlay, SSH, Wi-Fi, Auto-Confirm, settings, uptime) |
+| `ioniqappd` | `GET` | `/api/status` | Full live state (CarPlay, SSH, Wi-Fi, Auto-Confirm, OTA, Pre-cond., Remote Climate, `★`, Status Bar, CAN, uptime) |
+| `ioniqappd` | `GET` | `/api/starkey/poll` | Zero-fork C poll of `/run/ioniqapp/starkey.n` for `★` → IONIQ Control launch |
 | `ioniqappd` | `GET` | `/api/wifi/scan` | Scan nearby Wi-Fi networks (`iw` + `wpa_cli` fallback) |
 | `ioniqappd` | `GET` | `/api/wifi/saved` | List saved Wi-Fi networks |
+| `ioniqappd` | `GET` | `/api/logs/list` / `read` | List or read (last 24 KB) allowlisted system, app, CAN, and CarPlay logs |
+| `ioniqappd` | `GET` | `/api/usb/list` | List `.sh` scripts on mounted USB drives |
 | `ioniqappd` | `POST` | `/api/carplay/live-on` / `live-off` | Start or pause Wireless CarPlay AP live (zero reboot) |
 | `ioniqappd` | `POST` | `/api/carplay/autostart-on` / `autostart-off` | Toggle `om-iap2-boot.service` autostart on boot |
+| `ioniqappd` | `POST` | `/api/carplay/hudshim-on` / `hudshim-off` | Toggle `libhudshim.so` cluster/HUD TBT filter |
+| `ioniqappd` | `POST` | `/api/carplay/front` | Bring CarPlay (`AppProjection`, app 110) to foreground via AppManager D-Bus |
 | `ioniqappd` | `POST` | `/api/confirm/enable` / `disable` | Toggle Auto-Confirm boot disclaimer (live bind/unbind) |
+| `ioniqappd` | `POST` | `/api/ota/enable` / `disable` | Toggle `AppDMClient` offline OTA guard (keeps Bluelink & SOS working) |
+| `ioniqappd` | `POST` | `/api/precond/start` / `stop` / `toggle` | Start, stop, or toggle manual battery pre-conditioning (`0x4ED`/`0x0C7`) |
+| `ioniqappd` | `POST` | `/api/rclimate/seats` / `log` | Set Bluelink remote climate front seat heat (`off`\|`6`\|`7`\|`8`) & DLT log |
+| `ioniqappd` | `POST` | `/api/starkey/mode` | Set physical `★` button mode (`off`\|`control`\|`precond`) |
+| `ioniqappd` | `POST` | `/api/statusbar/enable` / `disable` | Bind or unbind top Status Bar quick-action icons |
+| `ioniqappd` | `POST` | `/api/popup/test` | Send a native Hyundai `NotificationManager` toast notification |
+| `ioniqappd` | `POST` | `/api/canlog/start` / `stop` / `mark` | Start/stop DLT CAN bus capture or stamp a `MARK` event |
+| `ioniqappd` | `POST` | `/api/logs/export` / `delete` | Export logs to FAT/exFAT USB or delete a non-active log |
+| `ioniqappd` | `POST` | `/api/usb/run` | Stage & execute a selected USB script as root (`usb-run.log` + pop-up) |
 | `ioniqappd` | `POST` | `/api/ssh/enable` / `disable` | Start/stop Dropbear SSH on port `2222` |
 | `ioniqappd` | `POST` | `/api/wifi/connect` | Connect to Wi-Fi (`ssid`, `psk`, `use_saved`) + DHCP |
 | `ioniqappd` | `POST` | `/api/wifi/disconnect` / `forget` | Disconnect client Wi-Fi or forget saved SSID |
@@ -264,3 +278,18 @@ See [AGENTS.md](AGENTS.md) for the `gen5w-vm` MCP workflow and visual/touch veri
 
 - **iPhone Personal Hotspot**: Stock `wpa_supplicant v2.5` + `bcmdhd` requires WPA2 / 2.4 GHz compatibility — enable **Settings → Personal Hotspot → Maximize Compatibility** on iOS.
 - **USB Diagnostics**: Place a non-empty `diag-ioniqapp` file at the USB root to dump `/tmp/ioniqapp-boot.log`, `/tmp/ioniqapp.log`, `/proc/mounts`, Smack audit entries, and recent `AppStandbyClock` DLT traces to `IONIQAPP-DIAG.log` without modifying `/rw_data/ioniqapp`.
+
+---
+
+## Credits & Acknowledgments
+
+- **cloudpapi (`ioniq5-mods`)** — Huge thanks for sharing the Gen5W_L research, D-Bus/micom UART reverse engineering, and original mod implementations adapted into v2.0:
+  - Manual battery pre-conditioning over micom UART (`0x4ED` / `0x0C7`)
+  - `AppDMClient` offline OTA update blocker (preserving Bluelink & SOS)
+  - Persistent `Statusbar/qml_eco3.0/main.qml` quick-action buttons (CarPlay & Battery Pre-conditioning)
+  - Physical Star (`★`) button D-Bus listener (`NotifyKeyFrontPannelEvent`)
+  - Bluelink remote climate auto-heated front seats (`0x4A2` via `TmsRemoteApp` DLT watch)
+  - Native `NotificationManager` system pop-ups (`NotifySystemPopupRequest`)
+  - DLT-based CAN bus logger (`dlt-convert` + event markers), on-device log export to USB, and root USB script runner
+- **[paytondevs/gen5w-preconditioning](https://github.com/paytondevs/gen5w-preconditioning)** & **[tylerharvey/Ioniq5_CAN](https://github.com/tylerharvey/Ioniq5_CAN)** — Original E-GMP M-CAN battery pre-conditioning frame documentation.
+- **addioCable-HyundaiCarplay (`ioniq6-carplay`)** & **[LIVI](https://github.com/f-io/LIVI)** — Wireless CarPlay bridge, `libcpaac.so` audio shim, and `libhudshim.so` cluster/HUD TBT filter.
