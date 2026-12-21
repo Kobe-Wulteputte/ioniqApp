@@ -31,7 +31,7 @@
 #define DEFAULT_PORT 8787
 #define DEFAULT_CTL  "/rw_data/ioniqapp/bin/ioniqapp-ctl.sh"
 #define MAX_REQ      8192
-#define MAX_RESP     65536
+#define MAX_RESP     131072
 #define MAX_FIELD    512
 #define MAX_WORKERS  8
 
@@ -255,6 +255,8 @@ static CtlResult run_ctl(const char *action, const char *ssid, const char *psk,
         if (strcmp(action, "wifi_connect") == 0) timeout_ms = 45000;
         else if (strcmp(action, "wifi_scan") == 0) timeout_ms = 20000;
         else if (strcmp(action, "carplay_live_on") == 0) timeout_ms = 35000;
+        else if (strcmp(action, "logs_export") == 0) timeout_ms = 45000;
+        else if (strcmp(action, "usb_run") == 0) timeout_ms = 15000;
     }
     int64_t deadline = monotonic_ms() + timeout_ms;
     char discard[1024];
@@ -475,6 +477,24 @@ static void handle_client(int cfd) {
         return;
     }
 
+    /* Fast zero-fork C handler for HomeScreen Star-button polling (reads tmpfs counter directly) */
+    if (strcmp(path, "/api/starkey/poll") == 0) {
+        if (!is_get) {
+            send_json(cfd, 405, "Method Not Allowed", "{\"ok\":false,\"error\":\"method_not_allowed\"}");
+            return;
+        }
+        long cnt = 0, ts = 0;
+        FILE *sf = fopen("/run/ioniqapp/starkey.n", "r");
+        if (sf) {
+            if (fscanf(sf, "%ld %ld", &cnt, &ts) < 1) { cnt = 0; ts = 0; }
+            fclose(sf);
+        }
+        char sbuf[128];
+        snprintf(sbuf, sizeof(sbuf), "{\"ok\":true,\"count\":%ld,\"ts\":%ld}", cnt, ts);
+        send_json(cfd, 200, "OK", sbuf);
+        return;
+    }
+
     const char *action = NULL;
     int requires_post = 1;
     if (strcmp(path, "/api/status") == 0) {
@@ -519,6 +539,48 @@ static void handle_client(int cfd) {
         action = "confirm_enable";
     } else if (strcmp(path, "/api/confirm/disable") == 0) {
         action = "confirm_disable";
+    } else if (strcmp(path, "/api/carplay/front") == 0) {
+        action = "carplay_front";
+    } else if (strcmp(path, "/api/precond/start") == 0) {
+        action = "precond_start";
+    } else if (strcmp(path, "/api/precond/stop") == 0) {
+        action = "precond_stop";
+    } else if (strcmp(path, "/api/precond/toggle") == 0) {
+        action = "precond_toggle";
+    } else if (strcmp(path, "/api/ota/enable") == 0) {
+        action = "ota_enable";
+    } else if (strcmp(path, "/api/ota/disable") == 0) {
+        action = "ota_disable";
+    } else if (strcmp(path, "/api/starkey/mode") == 0) {
+        action = "starkey_mode";
+    } else if (strcmp(path, "/api/rclimate/seats") == 0) {
+        action = "rclimate_seats";
+    } else if (strcmp(path, "/api/rclimate/log") == 0) {
+        action = "rclimate_log";
+    } else if (strcmp(path, "/api/statusbar/enable") == 0) {
+        action = "statusbar_enable";
+    } else if (strcmp(path, "/api/statusbar/disable") == 0) {
+        action = "statusbar_disable";
+    } else if (strcmp(path, "/api/popup/test") == 0) {
+        action = "popup_test";
+    } else if (strcmp(path, "/api/canlog/start") == 0) {
+        action = "canlog_start";
+    } else if (strcmp(path, "/api/canlog/stop") == 0) {
+        action = "canlog_stop";
+    } else if (strcmp(path, "/api/canlog/mark") == 0) {
+        action = "canlog_mark";
+    } else if (strcmp(path, "/api/logs/list") == 0) {
+        action = "logs_list"; requires_post = 0;
+    } else if (strcmp(path, "/api/logs/read") == 0) {
+        action = "logs_read"; requires_post = 0;
+    } else if (strcmp(path, "/api/logs/export") == 0) {
+        action = "logs_export";
+    } else if (strcmp(path, "/api/logs/delete") == 0) {
+        action = "logs_delete";
+    } else if (strcmp(path, "/api/usb/list") == 0) {
+        action = "usb_list"; requires_post = 0;
+    } else if (strcmp(path, "/api/usb/run") == 0) {
+        action = "usb_run";
     } else {
         send_json(cfd, 404, "Not Found", "{\"ok\":false,\"error\":\"not_found\"}");
         return;
@@ -531,12 +593,16 @@ static void handle_client(int cfd) {
 
     const char *params = requires_post ? (req + header_end) : query;
 
-    char ssid[MAX_FIELD], psk[MAX_FIELD], use_saved[32], extra[128], lang[16];
+    char ssid[MAX_FIELD], psk[MAX_FIELD], use_saved[32], extra[MAX_FIELD], lang[16];
     get_param(params, "ssid", ssid, sizeof(ssid));
     get_param(params, "psk", psk, sizeof(psk));
     get_param(params, "use_saved", use_saved, sizeof(use_saved));
     get_param(params, "extra", extra, sizeof(extra));
     if (!extra[0]) get_param(params, "addr", extra, sizeof(extra));
+    if (!extra[0]) get_param(params, "path", extra, sizeof(extra));
+    if (!extra[0]) get_param(params, "mode", extra, sizeof(extra));
+    if (!extra[0]) get_param(params, "level", extra, sizeof(extra));
+    if (!extra[0]) get_param(params, "text", extra, sizeof(extra));
     get_param(params, "lang", lang, sizeof(lang));
 
     char *resp = calloc(1, MAX_RESP);

@@ -52,7 +52,7 @@ Rectangle {
     signal closeRequested()
 
     property string apiBase: "http://127.0.0.1:8787"
-    property int currentTab: 0          // 0=CarPlay & SSH, 1=Wi-Fi Details, 2=Wi-Fi Networks, 3=Settings
+    property int currentTab: 0          // 0=CarPlay&SSH, 1=Vehicle, 2=Wi-Fi Details, 3=Wi-Fi Networks, 4=Tools&Logs, 5=Settings
     property bool backendOnline: false
     property bool mockMode: false
     property bool busy: false
@@ -82,6 +82,42 @@ Rectangle {
 
     property bool confirmSkipEnabled: false
     property bool confirmSkipBound: false
+
+    // Tier 1 + Tier 2 vehicle, OTA, star key, remote climate, statusbar, CAN & logs state
+    property bool precondRunning: false
+    property int precondElapsed: 0
+    property int precondMax: 1800
+    property bool otaEnabled: false
+    property bool otaWatcher: false
+    property string otaClientState: "unknown"
+    property string otaLastCheck: "none"
+    property string starKeyMode: "off"
+    property bool starKeyWatcher: false
+    property string rcSeats: "off"
+    property bool rcLogEnabled: false
+    property bool rcWatcher: false
+    property bool statusBarEnabled: true
+    property bool statusBarBound: false
+    property bool canLogRunning: false
+    property string canLogFile: ""
+    property int canLogLines: 0
+    property real canLogSize: 0
+
+    // Tools & Logs sub-tab state
+    property int toolsSubTab: 0         // 0=Logs&Export, 1=CAN Logger, 2=Run from USB
+    property string selectedLogKey: ""
+    property string selectedLogName: ""
+    property string selectedLogContent: ""
+    property bool selectedLogTruncated: false
+    property bool logLoading: false
+    property string canPreviewText: ""
+    property string selectedUsbPath: ""
+    property string selectedUsbName: ""
+    property string selectedUsbMount: ""
+    property real selectedUsbSize: 0
+    property string usbRunOutput: ""
+
+    FontLoader { id: monoFont; source: "file:///usr/share/fonts/ttf/LiberationMono-Regular.ttf" }
 
     property bool wifiHasRadio: true
     property string wifiIface: "wlan0"
@@ -121,6 +157,8 @@ Rectangle {
 
     ListModel { id: scanModel }
     ListModel { id: savedModel }
+    ListModel { id: logsModel }
+    ListModel { id: usbFilesModel }
 
     // Block clicks from falling through to Home grid underneath
     MouseArea {
@@ -289,6 +327,36 @@ Rectangle {
             if (d.confirm) {
                 confirmSkipEnabled = !!d.confirm.skip_enabled;
                 confirmSkipBound = !!d.confirm.bound;
+            }
+            if (d.precond) {
+                precondRunning = !!d.precond.running;
+                precondElapsed = d.precond.elapsed_s || 0;
+                precondMax = d.precond.max_s || 1800;
+            }
+            if (d.ota) {
+                otaEnabled = !!d.ota.enabled;
+                otaWatcher = !!d.ota.watcher;
+                otaClientState = d.ota.client_state || "unknown";
+                otaLastCheck = d.ota.last_check || "none";
+            }
+            if (d.starkey) {
+                starKeyMode = d.starkey.mode || "off";
+                starKeyWatcher = !!d.starkey.watcher;
+            }
+            if (d.rclimate) {
+                rcSeats = d.rclimate.seats || "off";
+                rcLogEnabled = !!d.rclimate.log_enabled;
+                rcWatcher = !!d.rclimate.watcher;
+            }
+            if (d.statusbar) {
+                statusBarEnabled = (d.statusbar.enabled !== false);
+                statusBarBound = !!d.statusbar.bound;
+            }
+            if (d.canlog) {
+                canLogRunning = !!d.canlog.running;
+                canLogFile = d.canlog.file || "";
+                canLogLines = d.canlog.lines || 0;
+                canLogSize = d.canlog.size_bytes || 0;
             }
             if (d.carplay) {
                 cpInstalled = !!d.carplay.installed;
@@ -466,6 +534,7 @@ Rectangle {
         touchKb.maxLength = 63;
         touchKb.allowHex64 = true;
         touchKb.confirmLabel = tr("Connetti", "Connect");
+        touchKb.placeholderText = "";
         touchKb.text = "";
         touchKb.shifted = false;
         touchKb.capsLock = false;
@@ -485,11 +554,149 @@ Rectangle {
         touchKb.maxLength = 32;
         touchKb.allowHex64 = false;
         touchKb.confirmLabel = tr("Avanti", "Next");
+        touchKb.placeholderText = "";
         touchKb.text = "";
         touchKb.shifted = false;
         touchKb.capsLock = false;
         touchKb.symbolMode = false;
         kbVisible = true;
+    }
+
+    function openCanMarkerKeyboard() {
+        kbFlow = "can_marker";
+        touchKb.title = tr("Marker bus CAN", "CAN Bus Marker");
+        touchKb.subtitle = tr("Inserisci un'etichetta breve da salvare nel log CAN", "Enter a short label to stamp into the active CAN log");
+        touchKb.passwordMode = false;
+        touchKb.showPassword = true;
+        touchKb.allowEmpty = false;
+        touchKb.minLength = 1;
+        touchKb.maxLength = 60;
+        touchKb.allowHex64 = false;
+        touchKb.confirmLabel = tr("Salva", "Stamp");
+        touchKb.placeholderText = tr("Inserisci testo marker...", "Enter marker label...");
+        touchKb.text = "";
+        touchKb.shifted = false;
+        touchKb.capsLock = false;
+        touchKb.symbolMode = false;
+        kbVisible = true;
+    }
+
+    function fetchLogsList(autoSelectFirst) {
+        apiRequest("GET", "/api/logs/list", null, function(err, d) {
+            if (err || !d || !d.ok) return;
+            logsModel.clear();
+            var keepFound = false;
+            if (d.files && d.files.length) {
+                for (var i = 0; i < d.files.length; i++) {
+                    var f = d.files[i];
+                    if (f.key === selectedLogKey) keepFound = true;
+                    logsModel.append({
+                        key: f.key || "",
+                        name: f.name || "",
+                        group: f.group || "app",
+                        size: f.size || 0
+                    });
+                }
+            }
+            if (keepFound && selectedLogKey.length > 0) {
+                readLogFile(selectedLogKey, selectedLogName);
+            } else if (autoSelectFirst && logsModel.count > 0) {
+                var first = logsModel.get(0);
+                readLogFile(first.key, first.name);
+            } else if (!keepFound) {
+                selectedLogKey = "";
+                selectedLogName = "";
+                selectedLogContent = "";
+                selectedLogTruncated = false;
+            }
+        });
+    }
+
+    function readLogFile(key, name) {
+        if (!key) return;
+        selectedLogKey = key;
+        selectedLogName = name || key;
+        logLoading = true;
+        apiRequest("GET", "/api/logs/read?extra=" + encodeURIComponent(key), null, function(err, d) {
+            logLoading = false;
+            if (err || !d || !d.ok) {
+                selectedLogContent = tr("Impossibile leggere il file di log.", "Unable to read log file.");
+                selectedLogTruncated = false;
+                return;
+            }
+            selectedLogContent = d.content || tr("(file vuoto)", "(empty file)");
+            selectedLogTruncated = !!d.truncated;
+        });
+    }
+
+    function refreshCanPreview() {
+        apiRequest("GET", "/api/logs/read?extra=" + encodeURIComponent("app/can-log.log"), null, function(err, d) {
+            if (err || !d || !d.ok) {
+                canPreviewText = tr(
+                    "Nessun log CAN presente.\nAttiva il logger CAN a sinistra per iniziare la cattura dal trace DLT.",
+                    "No CAN log yet.\nTurn on CAN logging on the left to start capturing from the DLT trace."
+                );
+                return;
+            }
+            canPreviewText = d.content || "";
+        });
+    }
+
+    function fetchUsbFiles() {
+        apiRequest("GET", "/api/usb/list", null, function(err, d) {
+            if (err || !d || !d.ok) return;
+            usbFilesModel.clear();
+            var keepFound = false;
+            if (d.files && d.files.length) {
+                for (var i = 0; i < d.files.length; i++) {
+                    var f = d.files[i];
+                    if (f.path === selectedUsbPath) keepFound = true;
+                    usbFilesModel.append({
+                        path: f.path || "",
+                        name: f.name || "",
+                        mount: f.mount || "",
+                        size: f.size || 0
+                    });
+                }
+            }
+            if (!keepFound) {
+                if (usbFilesModel.count > 0) {
+                    var f0 = usbFilesModel.get(0);
+                    selectedUsbPath = f0.path;
+                    selectedUsbName = f0.name;
+                    selectedUsbMount = f0.mount;
+                    selectedUsbSize = f0.size;
+                } else {
+                    selectedUsbPath = "";
+                    selectedUsbName = "";
+                    selectedUsbMount = "";
+                    selectedUsbSize = 0;
+                }
+            }
+        });
+    }
+
+    function refreshUsbRunOutput() {
+        apiRequest("GET", "/api/logs/read?extra=" + encodeURIComponent("app/usb-run.log"), null, function(err, d) {
+            if (err || !d || !d.ok) {
+                usbRunOutput = tr("Nessun output recente (esegui uno script da USB).", "No recent run output (execute a script from USB).");
+                return;
+            }
+            usbRunOutput = d.content || "";
+        });
+    }
+
+    function seatLevelLabel(lvl) {
+        if (lvl === "6") return tr("Basso", "Low");
+        if (lvl === "7") return tr("Medio", "Med");
+        if (lvl === "8") return tr("Alto", "High");
+        return "Off";
+    }
+
+    function starModeLabel(m) {
+        if (m === "control") return "IONIQ Control";
+        if (m === "precond") return tr("Precondiz.", "Pre-cond.");
+        return "Off";
     }
     Timer {
         id: pollTimer
@@ -630,7 +837,7 @@ Rectangle {
     }
 
     // =========================================================================
-    // LEFT CATEGORY MENU (x: 0..380, y: 180..720) — 4 OOTB Hyundai Tabs
+    // LEFT CATEGORY MENU (x: 0..380, y: 180..720) — 6 OOTB Hyundai Tabs
     // =========================================================================
     Rectangle {
         id: leftRail
@@ -644,28 +851,30 @@ Rectangle {
 
             Repeater {
                 model: [
-                    { title: "CarPlay & SSH", sub: tr("Connessioni wireless", "Wireless & remote access") },
+                    { title: "CarPlay & SSH", sub: tr("Connessioni, OTA e boot", "Wireless, OTA & boot") },
+                    { title: tr("Veicolo & Comandi", "Vehicle & Controls"), sub: tr("Precond., sedili, barra", "Precond., seats, bar") },
                     { title: tr("Dettagli Wi-Fi", "Wi-Fi Details"), sub: tr("IP, segnale e canale", "IP, signal & channel") },
                     { title: tr("Reti Wi-Fi", "Wi-Fi Networks"), sub: tr("Cerca e connetti", "Scan & connect") },
+                    { title: tr("Strumenti & Log", "Tools & Logs"), sub: tr("Log, CAN e script USB", "Logs, CAN & USB run") },
                     { title: tr("Impostazioni", "Settings"), sub: tr("Lingua e info app", "Language & app info") }
                 ]
                 delegate: Rectangle {
                     width: 378
-                    height: 112
+                    height: 80
                     property bool active: appRoot.currentTab === index
                     color: tabMa.pressed ? cRowPressed : (active ? cRailActiveBg : "transparent")
 
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
-                        anchors.left: parent.left; anchors.leftMargin: 32
-                        anchors.right: parent.right; anchors.rightMargin: 20
-                        spacing: 3
+                        anchors.left: parent.left; anchors.leftMargin: 30
+                        anchors.right: parent.right; anchors.rightMargin: 18
+                        spacing: 2
 
                         Text {
                             text: modelData.title
                             color: parent.parent.active ? cAccent : cText
                             font.family: parent.parent.active ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                            font.pixelSize: 33
+                            font.pixelSize: 28
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -674,7 +883,7 @@ Rectangle {
                             color: parent.parent.active ? cAccent : cTextSub
                             opacity: parent.parent.active ? 0.85 : 1.0
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 21
+                            font.pixelSize: 19
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -694,9 +903,13 @@ Rectangle {
                             playBeep();
                             appRoot.currentTab = index;
                             fetchStatus();
-                            if (index === 2) {
+                            if (index === 3) {
                                 fetchSavedWifi();
                                 if (scanModel.count === 0) scanWifi();
+                            } else if (index === 4) {
+                                if (toolsSubTab === 0) fetchLogsList(true);
+                                else if (toolsSubTab === 1) refreshCanPreview();
+                                else { fetchUsbFiles(); refreshUsbRunOutput(); }
                             }
                         }
                     }
@@ -705,12 +918,12 @@ Rectangle {
         }
 
         Text {
-            anchors.left: parent.left; anchors.leftMargin: 32
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+            anchors.left: parent.left; anchors.leftMargin: 30
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 18
             text: (mockMode ? "VM Mock · " : "Gen5W_L · ") + "Uptime " + formatUptime(sysUptime)
             color: cTextSub
             font.family: "HKMC_FONT_R"
-            font.pixelSize: 21
+            font.pixelSize: 20
         }
 
         Rectangle {
@@ -760,18 +973,26 @@ Rectangle {
         }
 
         // =====================================================================
-        // TAB 0: CARPLAY & SSH
+        // TAB 0: CARPLAY & SSH (plus Auto-Confirm & OTA Guard)
         // =====================================================================
         Item {
             visible: appRoot.currentTab === 0
             anchors.fill: parent
 
-            Column {
+            Flickable {
                 x: 0; y: 0; width: 950; height: parent.height
+                contentWidth: width
+                contentHeight: tab0Col.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                Column {
+                    id: tab0Col
+                    width: 950
 
                 // Row 1: CarPlay Wireless (Live Toggle)
                 Rectangle {
-                    width: parent.width; height: 108
+                    width: parent.width; height: 90
                     color: rowCpMa.pressed ? cRowPressed : "transparent"
 
                     Column {
@@ -849,7 +1070,7 @@ Rectangle {
 
                 // Row 2: CarPlay Autostart at boot
                 Rectangle {
-                    width: parent.width; height: 106
+                    width: parent.width; height: 90
                     color: rowBootMa.pressed ? cRowPressed : "transparent"
 
                     Column {
@@ -921,7 +1142,7 @@ Rectangle {
 
                 // Row 3: Auto-Confirm Safety Disclaimer on boot
                 Rectangle {
-                    width: parent.width; height: 106
+                    width: parent.width; height: 90
                     color: rowConfMa.pressed ? cRowPressed : "transparent"
 
                     Column {
@@ -991,9 +1212,81 @@ Rectangle {
                     }
                 }
 
-                // Row 4: SSH Access
+                // Row 4: Block OTA Updates (keeps Bluelink & SOS working)
                 Rectangle {
-                    width: parent.width; height: 108
+                    width: parent.width; height: 90
+                    color: rowOtaMa.pressed ? cRowPressed : "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: otaSwitch.left; anchors.rightMargin: 24
+                        spacing: 3
+
+                        Text {
+                            text: tr("Blocca aggiornamenti OTA", "Block OTA Updates")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            text: otaEnabled
+                                  ? (tr("Blocco attivo (client: ", "Blocked (client: ") + otaClientState + tr(") — Bluelink e SOS invariati", ") — Bluelink & SOS unaffected"))
+                                  : tr("Consenti OTA — Bluelink non viene mai toccato", "OTA allowed — Bluelink & SOS are never touched")
+                            color: otaEnabled ? cTeal : cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 20
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Rectangle {
+                        id: otaSwitch
+                        anchors.right: parent.right; anchors.rightMargin: 36
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 104; height: 50; radius: 25
+                        color: otaEnabled ? cAccent : cSwitchOff
+
+                        Rectangle {
+                            width: 40; height: 40; radius: 20
+                            y: 5
+                            x: otaEnabled ? 59 : 5
+                            color: "#FFFFFF"
+                            Behavior on x { NumberAnimation { duration: 150 } }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
+                    }
+
+                    MouseArea {
+                        id: rowOtaMa; anchors.fill: parent
+                        onClicked: {
+                            playBeep();
+                            if (otaEnabled) {
+                                runAction(
+                                    tr("Disattivazione blocco OTA...", "Disabling OTA block..."),
+                                    "/api/ota/disable", "", null,
+                                    tr("Blocco OTA disattivato.", "OTA guard disabled.")
+                                );
+                            } else {
+                                runAction(
+                                    tr("Attivazione blocco OTA...", "Enabling OTA block..."),
+                                    "/api/ota/enable", "", null,
+                                    tr("Aggiornamenti OTA bloccati (Bluelink e SOS restano attivi).", "OTA updates blocked (Bluelink & SOS unaffected).")
+                                );
+                            }
+                        }
+                    }
+                }
+
+                // Row 5: SSH Access
+                Rectangle {
+                    width: parent.width; height: 90
                     color: rowSshMa.pressed ? cRowPressed : "transparent"
 
                     Column {
@@ -1065,9 +1358,9 @@ Rectangle {
                     }
                 }
 
-                // Row 5: Quick link to Wi-Fi Networks
+                // Row 6: Quick link to Wi-Fi Networks
                 Rectangle {
-                    width: parent.width; height: 108
+                    width: parent.width; height: 90
                     color: rowWifiMa.pressed ? cRowPressed : "transparent"
 
                     Column {
@@ -1108,11 +1401,12 @@ Rectangle {
                         id: rowWifiMa; anchors.fill: parent
                         onClicked: {
                             playBeep();
-                            appRoot.currentTab = 2;
+                            appRoot.currentTab = 3;
                             fetchSavedWifi();
                             scanWifi();
                         }
                     }
+                }
                 }
             }
 
@@ -1282,7 +1576,7 @@ Rectangle {
                         }
                         MouseArea {
                             id: detQMa; anchors.fill: parent
-                            onClicked: { playBeep(); appRoot.currentTab = 1; fetchStatus(); }
+                            onClicked: { playBeep(); appRoot.currentTab = 2; fetchStatus(); }
                         }
                     }
 
@@ -1308,10 +1602,514 @@ Rectangle {
         }
 
         // =====================================================================
-        // TAB 1: WI-FI DETAILS
+        // TAB 1: VEHICLE & CONTROLS (Pre-conditioning, Remote Seats, Star, Status Bar)
         // =====================================================================
         Item {
             visible: appRoot.currentTab === 1
+            anchors.fill: parent
+
+            Flickable {
+                x: 0; y: 0; width: 950; height: parent.height
+                contentWidth: width
+                contentHeight: tab1Col.height
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                Column {
+                    id: tab1Col
+                    width: 950
+
+                    // Row 1: Manual Battery Pre-conditioning
+                    Rectangle {
+                        width: parent.width; height: 112
+                        color: rowPcMa.pressed ? cRowPressed : "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: pcSwitch.left; anchors.rightMargin: 24
+                            spacing: 4
+
+                            Text {
+                                text: tr("Precondizionamento batteria manuale", "Manual Battery Pre-conditioning")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 31
+                            }
+                            Text {
+                                text: precondRunning
+                                      ? (tr("ATTIVO · ", "ACTIVE · ") + Math.floor(precondElapsed / 60) + " / " + Math.floor(precondMax / 60) + tr(" min — invio frame CAN 0x4ED/0x0C7", " min — sending CAN 0x4ED/0x0C7"))
+                                      : tr("Spento — avvia riscaldamento batteria senza destinazione navigatore", "Off — trigger battery heating without setting a nav charger")
+                                color: precondRunning ? cWarn : cTextSub
+                                font.family: precondRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                font.pixelSize: 21
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Rectangle {
+                            id: pcSwitch
+                            anchors.right: parent.right; anchors.rightMargin: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 104; height: 50; radius: 25
+                            color: precondRunning ? cWarn : cSwitchOff
+
+                            Rectangle {
+                                width: 40; height: 40; radius: 20
+                                y: 5
+                                x: precondRunning ? 59 : 5
+                                color: "#FFFFFF"
+                                Behavior on x { NumberAnimation { duration: 150 } }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+
+                        MouseArea {
+                            id: rowPcMa; anchors.fill: parent
+                            onClicked: {
+                                playBeep();
+                                if (precondRunning) {
+                                    runAction(
+                                        tr("Arresto precondizionamento...", "Stopping pre-conditioning..."),
+                                        "/api/precond/stop", "", null,
+                                        tr("Precondizionamento batteria arrestato.", "Battery pre-conditioning stopped.")
+                                    );
+                                } else {
+                                    runAction(
+                                        tr("Avvio precondizionamento...", "Requesting pre-conditioning..."),
+                                        "/api/precond/start", "", null,
+                                        tr("Precondizionamento richiesto (avvio in ~1 min se < 21 C).", "Pre-conditioning requested (starts in ~1 min if < 21 C).")
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 2: Bluelink Remote Climate — Auto-Heat Front Seats
+                    Rectangle {
+                        width: parent.width; height: 112
+                        color: "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: rcSegRow.left; anchors.rightMargin: 16
+                            spacing: 4
+
+                            Text {
+                                text: tr("Clima remoto: sedili anteriori", "Remote Climate: Front Seats")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 30
+                            }
+                            Text {
+                                text: rcSeats !== "off"
+                                      ? (tr("Accende sedili (livello ", "Auto-heats front seats (level ") + seatLevelLabel(rcSeats) + tr(") con Bluelink a freddo", ") on cold Bluelink start"))
+                                      : tr("Off — lascia invariato il clima remoto Bluelink", "Off — leave Bluelink remote climate stock")
+                                color: rcSeats !== "off" ? cAccent : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 20
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Row {
+                            id: rcSegRow
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { val: "off", label: "Off" },
+                                    { val: "6",   label: tr("Basso", "Low") },
+                                    { val: "7",   label: tr("Medio", "Med") },
+                                    { val: "8",   label: tr("Alto", "High") }
+                                ]
+                                delegate: Rectangle {
+                                    width: 84; height: 56; radius: 12
+                                    property bool sel: appRoot.rcSeats === modelData.val
+                                    color: sel ? cAccent : (rcLvlMa.pressed ? cBtnPressed : cBtnBg)
+                                    border.color: sel ? cAccent : cBtnBorder
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: parent.sel ? "#FFFFFF" : cText
+                                        font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                        font.pixelSize: 22
+                                    }
+                                    MouseArea {
+                                        id: rcLvlMa; anchors.fill: parent
+                                        onClicked: {
+                                            playBeep();
+                                            runAction(
+                                                tr("Aggiornamento sedili clima remoto...", "Updating remote seat heating..."),
+                                                "/api/rclimate/seats", "extra=" + modelData.val
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+                    }
+
+                    // Row 3: Remote Climate DLT Logging Toggle
+                    Rectangle {
+                        width: parent.width; height: 92
+                        color: rowRcLogMa.pressed ? cRowPressed : "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: rcLogSwitch.left; anchors.rightMargin: 24
+                            spacing: 3
+
+                            Text {
+                                text: tr("Log clima remoto Bluelink", "Bluelink Remote Climate Log")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 29
+                            }
+                            Text {
+                                text: rcLogEnabled
+                                      ? tr("Attivo — registra richieste TmsRemoteApp e frame 0x4A2 in remote-climate.log", "Active — logs TmsRemoteApp requests & 0x4A2 frames in remote-climate.log")
+                                      : tr("Spento — attiva per diagnosticare avvii clima remoto da Bluelink", "Off — enable to inspect Bluelink remote climate events")
+                                color: cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 20
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Rectangle {
+                            id: rcLogSwitch
+                            anchors.right: parent.right; anchors.rightMargin: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 104; height: 50; radius: 25
+                            color: rcLogEnabled ? cAccent : cSwitchOff
+
+                            Rectangle {
+                                width: 40; height: 40; radius: 20
+                                y: 5
+                                x: rcLogEnabled ? 59 : 5
+                                color: "#FFFFFF"
+                                Behavior on x { NumberAnimation { duration: 150 } }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+
+                        MouseArea {
+                            id: rowRcLogMa; anchors.fill: parent
+                            onClicked: {
+                                playBeep();
+                                runAction(
+                                    tr("Aggiornamento log clima remoto...", "Updating remote climate log..."),
+                                    "/api/rclimate/log", "extra=" + (rcLogEnabled ? "off" : "on")
+                                );
+                            }
+                        }
+                    }
+
+                    // Row 4: Physical Star Button Remap
+                    Rectangle {
+                        width: parent.width; height: 112
+                        color: "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: starSegRow.left; anchors.rightMargin: 16
+                            spacing: 4
+
+                            Text {
+                                text: tr("Tasto fisico Stella (★)", "Physical Star (★) Button")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 30
+                            }
+                            Text {
+                                text: starKeyMode === "control"
+                                      ? tr("Apre IONIQ Control (imposta ★ su Home nelle Impostazioni auto)", "Opens IONIQ Control (set ★ to Home in car Settings)")
+                                      : (starKeyMode === "precond"
+                                         ? tr("Avvia / ferma precondizionamento batteria con notifica nativa", "Toggles battery pre-conditioning with native pop-up")
+                                         : tr("Off — solo azione configurata nelle impostazioni Hyundai", "Off — stock Hyundai setting only"))
+                                color: starKeyMode !== "off" ? cAccent : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 20
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Row {
+                            id: starSegRow
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { val: "off",     label: "Off",      w: 84 },
+                                    { val: "control", label: "App",      w: 108 },
+                                    { val: "precond", label: tr("Precond.", "Pre-cond."), w: 132 }
+                                ]
+                                delegate: Rectangle {
+                                    width: modelData.w; height: 56; radius: 12
+                                    property bool sel: appRoot.starKeyMode === modelData.val
+                                    color: sel ? cAccent : (starMa.pressed ? cBtnPressed : cBtnBg)
+                                    border.color: sel ? cAccent : cBtnBorder
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: parent.sel ? "#FFFFFF" : cText
+                                        font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                        font.pixelSize: 22
+                                    }
+                                    MouseArea {
+                                        id: starMa; anchors.fill: parent
+                                        onClicked: {
+                                            playBeep();
+                                            runAction(
+                                                tr("Configurazione tasto Stella...", "Configuring Star button..."),
+                                                "/api/starkey/mode", "extra=" + modelData.val
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+                    }
+
+                    // Row 5: Top Status Bar Quick-Action Buttons
+                    Rectangle {
+                        width: parent.width; height: 112
+                        color: rowSbMa.pressed ? cRowPressed : "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: sbSwitch.left; anchors.rightMargin: 24
+                            spacing: 4
+
+                            Text {
+                                text: tr("Pulsanti rapidi barra di stato", "Status Bar Quick Buttons")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 30
+                            }
+                            Text {
+                                text: statusBarEnabled
+                                      ? (statusBarBound
+                                         ? tr("Attivo — icone CarPlay e Batteria visibili nella barra superiore", "Active — CarPlay & Battery icons bound in top status bar")
+                                         : tr("Abilitato — visibile al prossimo avvio o ricarica schermata", "Enabled — active on next app launch or reboot"))
+                                      : tr("Disattivo — barra di stato Hyundai originale", "Disabled — stock Hyundai status bar")
+                                color: statusBarEnabled ? cAccent : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 20
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Rectangle {
+                            id: sbSwitch
+                            anchors.right: parent.right; anchors.rightMargin: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 104; height: 50; radius: 25
+                            color: statusBarEnabled ? cAccent : cSwitchOff
+
+                            Rectangle {
+                                width: 40; height: 40; radius: 20
+                                y: 5
+                                x: statusBarEnabled ? 59 : 5
+                                color: "#FFFFFF"
+                                Behavior on x { NumberAnimation { duration: 150 } }
+                            }
+                        }
+
+                        MouseArea {
+                            id: rowSbMa; anchors.fill: parent
+                            onClicked: {
+                                playBeep();
+                                if (statusBarEnabled) {
+                                    runAction(
+                                        tr("Ripristino barra originale...", "Restoring stock status bar..."),
+                                        "/api/statusbar/disable", ""
+                                    );
+                                } else {
+                                    runAction(
+                                        tr("Attivazione pulsanti barra...", "Enabling status bar buttons..."),
+                                        "/api/statusbar/enable", ""
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                x: 950; y: 0; width: 1; height: parent.height
+                color: cDivider
+            }
+
+            // Right Contextual Info & Quick Actions Panel
+            Item {
+                x: 951; y: 0; width: 589; height: parent.height
+
+                Column {
+                    anchors.top: parent.top; anchors.topMargin: 18
+                    anchors.left: parent.left; anchors.leftMargin: 32
+                    anchors.right: parent.right; anchors.rightMargin: 32
+                    spacing: 12
+
+                    Text {
+                        text: tr("Stato servizi veicolo", "Vehicle Services Status")
+                        color: cTextStrong
+                        font.family: "HKMC_FONT_B"
+                        font.pixelSize: 26
+                    }
+
+                    Rectangle {
+                        width: parent.width; height: 238; radius: 14
+                        color: cCardBg
+                        border.color: cDividerStrong
+                        border.width: 1
+
+                        Column {
+                            anchors.fill: parent
+                            anchors.leftMargin: 18; anchors.rightMargin: 18
+                            anchors.topMargin: 14; anchors.bottomMargin: 14
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { k: tr("Precondizionamento", "Pre-conditioning"), v: precondRunning ? (tr("ATTIVO (", "ACTIVE (") + Math.floor(precondElapsed / 60) + "m)") : tr("Spento", "Off"), hi: precondRunning },
+                                    { k: tr("Sedili clima remoto", "Remote seat heat"), v: seatLevelLabel(rcSeats), hi: rcSeats !== "off" },
+                                    { k: tr("Tasto Stella (★)", "Star (★) button"), v: starModeLabel(starKeyMode), hi: starKeyMode !== "off" },
+                                    { k: tr("Barra di stato", "Status bar icons"), v: statusBarBound ? tr("Montata (tmpfs)", "Bound (tmpfs)") : (statusBarEnabled ? tr("Armata", "Armed") : "Off"), hi: statusBarBound },
+                                    { k: tr("Blocco OTA", "OTA guard"), v: otaEnabled ? (tr("ATTIVO (", "ON (") + otaClientState + ")") : "Off", hi: otaEnabled }
+                                ]
+                                delegate: Row {
+                                    width: parent.width
+                                    Text {
+                                        width: parent.width * 0.54
+                                        text: modelData.k
+                                        color: cTextSub
+                                        font.family: "HKMC_FONT_R"; font.pixelSize: 21
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        width: parent.width * 0.46
+                                        horizontalAlignment: Text.AlignRight
+                                        text: modelData.v
+                                        color: modelData.hi ? cAccent : cTextStrong
+                                        font.family: modelData.hi ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                        font.pixelSize: 21
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: tr(
+                            "Il precondizionamento invia i frame CAN 0x4ED/0x0C7 al micom (auto-stop 30 min). Richiede condizionamento batteria attivo nelle impostazioni EV e batteria < ~21 C.",
+                            "Manual pre-conditioning sends CAN 0x4ED/0x0C7 frames (auto-stops after 30 min). Requires Battery conditioning mode ON in EV settings and pack < ~21 C."
+                        )
+                        color: cText
+                        font.family: "HKMC_FONT_R"
+                        font.pixelSize: 19
+                        lineHeight: 1.18
+                        wrapMode: Text.WordWrap
+                    }
+                }
+
+                Row {
+                    anchors.left: parent.left; anchors.leftMargin: 32
+                    anchors.right: parent.right; anchors.rightMargin: 32
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 22
+                    spacing: 14
+
+                    Rectangle {
+                        width: (parent.width - 14) / 2; height: 64; radius: 14
+                        color: cpFrontMa.pressed ? cBtnPressed : cBtnBg
+                        border.color: cpFrontMa.pressed ? cAccent : cBtnBorder
+                        border.width: 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: tr("Apri CarPlay", "Open CarPlay")
+                            color: cpFrontMa.pressed ? cAccent : cText
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 25
+                        }
+                        MouseArea {
+                            id: cpFrontMa; anchors.fill: parent
+                            onClicked: {
+                                playBeep();
+                                runAction(tr("Apertura CarPlay...", "Switching to CarPlay..."), "/api/carplay/front", "");
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: (parent.width - 14) / 2; height: 64; radius: 14
+                        color: popTestMa.pressed ? cBtnPressed : cBtnBg
+                        border.color: popTestMa.pressed ? cAccent : cBtnBorder
+                        border.width: 1
+                        Text {
+                            anchors.centerIn: parent
+                            text: tr("Test Notifica", "Test Pop-up")
+                            color: popTestMa.pressed ? cAccent : cText
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 25
+                        }
+                        MouseArea {
+                            id: popTestMa; anchors.fill: parent
+                            onClicked: {
+                                playBeep();
+                                runAction(tr("Invio notifica...", "Sending pop-up..."), "/api/popup/test", "");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB 2: WI-FI DETAILS
+        // =====================================================================
+        Item {
+            visible: appRoot.currentTab === 2
             anchors.fill: parent
 
             Column {
@@ -1442,10 +2240,10 @@ Rectangle {
         }
 
         // =====================================================================
-        // TAB 2: WI-FI NETWORKS
+        // TAB 3: WI-FI NETWORKS
         // =====================================================================
         Item {
-            visible: appRoot.currentTab === 2
+            visible: appRoot.currentTab === 3
             anchors.fill: parent
 
             Column {
@@ -1830,10 +2628,744 @@ Rectangle {
         }
 
         // =====================================================================
-        // TAB 3: SETTINGS (OOTB Hyundai Language Radio List + App Info)
+        // TAB 4: TOOLS & LOGS (Log Viewer + USB Export, CAN Logger, Run from USB)
         // =====================================================================
         Item {
-            visible: appRoot.currentTab === 3
+            visible: appRoot.currentTab === 4
+            anchors.fill: parent
+
+            // Top OOTB Segmented Sub-Tab Bar (y: 0..68)
+            Item {
+                id: toolsTopBar
+                x: 0; y: 0; width: parent.width; height: 68
+
+                Row {
+                    anchors.left: parent.left; anchors.leftMargin: 32
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 12
+
+                    Repeater {
+                        model: [
+                            { title: tr("Log & Esporta USB", "Logs & USB Export") },
+                            { title: tr("Logger Bus CAN", "CAN Bus Logger") },
+                            { title: tr("Esegui da USB", "Run from USB") }
+                        ]
+                        delegate: Rectangle {
+                            width: 280; height: 50; radius: 12
+                            property bool active: appRoot.toolsSubTab === index
+                            color: active ? cAccent : (tsMa.pressed ? cBtnPressed : cBtnBg)
+                            border.color: active ? cAccent : cBtnBorder
+                            border.width: 1
+                            Text {
+                                anchors.centerIn: parent
+                                text: modelData.title
+                                color: parent.active ? "#FFFFFF" : cText
+                                font.family: parent.active ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                font.pixelSize: 24
+                            }
+                            MouseArea {
+                                id: tsMa; anchors.fill: parent
+                                onClicked: {
+                                    playBeep();
+                                    appRoot.toolsSubTab = index;
+                                    if (index === 0) fetchLogsList(true);
+                                    else if (index === 1) { fetchStatus(); refreshCanPreview(); }
+                                    else { fetchUsbFiles(); refreshUsbRunOutput(); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right live CAN indicator pill when recording
+                Rectangle {
+                    visible: canLogRunning
+                    anchors.right: parent.right; anchors.rightMargin: 32
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 220; height: 42; radius: 21
+                    color: cCardBg
+                    border.color: cDanger; border.width: 1
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 10
+                        Rectangle { width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter; color: cDanger }
+                        Text {
+                            text: "CAN REC · " + canLogLines
+                            color: cDanger
+                            font.family: "HKMC_FONT_B"; font.pixelSize: 21
+                        }
+                    }
+                }
+
+                Rectangle {
+                    anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                    height: 1; color: cDividerStrong
+                }
+            }
+
+            // -----------------------------------------------------------------
+            // SUBTAB 0: LOG VIEWER & USB EXPORT
+            // -----------------------------------------------------------------
+            Item {
+                visible: toolsSubTab === 0
+                x: 0; y: 68; width: parent.width; height: parent.height - 68
+
+                // Left File List (x: 0..490)
+                Item {
+                    x: 0; y: 0; width: 490; height: parent.height
+
+                    ListView {
+                        id: logsListView
+                        anchors.fill: parent
+                        clip: true
+                        model: logsModel
+
+                        delegate: Rectangle {
+                            width: logsListView.width; height: 74
+                            property bool sel: appRoot.selectedLogKey === model.key
+                            color: logItemMa.pressed ? cRowPressed : (sel ? cRailActiveBg : "transparent")
+
+                            Column {
+                                anchors.left: parent.left; anchors.leftMargin: 24
+                                anchors.right: logSizeTxt.left; anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 2
+
+                                Text {
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                    text: model.name
+                                    color: parent.parent.sel ? cAccent : cTextStrong
+                                    font.family: parent.parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 23
+                                }
+                                Text {
+                                    text: model.group.toUpperCase()
+                                    color: cTextSub
+                                    font.family: "HKMC_FONT_R"
+                                    font.pixelSize: 17
+                                }
+                            }
+
+                            Text {
+                                id: logSizeTxt
+                                anchors.right: parent.right; anchors.rightMargin: 18
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: formatBytes(model.size)
+                                color: cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 19
+                            }
+
+                            Rectangle {
+                                anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                                height: 1; color: cDivider
+                            }
+
+                            MouseArea {
+                                id: logItemMa; anchors.fill: parent
+                                onClicked: {
+                                    playBeep();
+                                    readLogFile(model.key, model.name);
+                                }
+                            }
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            visible: logsModel.count === 0
+                            text: tr("Nessun log trovato.", "No logs found.")
+                            color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 24
+                        }
+                    }
+                }
+
+                Rectangle { x: 490; y: 0; width: 1; height: parent.height; color: cDividerStrong }
+
+                // Right Log Reader & Actions (x: 491..1540)
+                Item {
+                    x: 491; y: 0; width: parent.width - 491; height: parent.height
+
+                    // Action Bar
+                    Item {
+                        id: logActBar
+                        x: 0; y: 0; width: parent.width; height: 70
+
+                        Text {
+                            anchors.left: parent.left; anchors.leftMargin: 24
+                            anchors.right: logBtnsRow.left; anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: selectedLogName.length ? (selectedLogName + (selectedLogTruncated ? tr(" (ultimi 24 KB)", " (last 24 KB)") : "")) : tr("Seleziona un file di log", "Select a log file")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                        }
+
+                        Row {
+                            id: logBtnsRow
+                            anchors.right: parent.right; anchors.rightMargin: 24
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 10
+
+                            Rectangle {
+                                width: 132; height: 48; radius: 10
+                                color: logRefMa.pressed ? cBtnPressed : cBtnBg
+                                border.color: cBtnBorder; border.width: 1
+                                Text { anchors.centerIn: parent; text: tr("Aggiorna", "Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                                MouseArea {
+                                    id: logRefMa; anchors.fill: parent
+                                    onClicked: { playBeep(); fetchLogsList(true); }
+                                }
+                            }
+
+                            Rectangle {
+                                visible: selectedLogKey.length > 0
+                                width: 130; height: 48; radius: 10
+                                color: logDelMa.pressed ? cBtnPressed : cBtnBg
+                                border.color: cBtnBorder; border.width: 1
+                                Text { anchors.centerIn: parent; text: tr("Elimina", "Delete"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                                MouseArea {
+                                    id: logDelMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Eliminazione file...", "Deleting file..."),
+                                            "/api/logs/delete", "extra=" + encodeURIComponent(selectedLogKey),
+                                            function() { fetchLogsList(true); }
+                                        );
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 218; height: 48; radius: 10
+                                color: logExpMa.pressed ? "#0089C2" : cAccent
+                                Text { anchors.centerIn: parent; text: tr("Esporta tutto su USB", "Export All to USB"); color: "#FFFFFF"; font.family: "HKMC_FONT_B"; font.pixelSize: 21 }
+                                MouseArea {
+                                    id: logExpMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Esportazione log su USB...", "Exporting logs to USB..."),
+                                            "/api/logs/export", ""
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Monospace Log Viewer Box
+                    Rectangle {
+                        x: 24; y: 74; width: parent.width - 48; height: parent.height - 94; radius: 12
+                        color: cCardBg
+                        border.color: cDividerStrong
+                        border.width: 1
+                        clip: true
+
+                        Flickable {
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            contentWidth: width
+                            contentHeight: logTextBody.height
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+
+                            Text {
+                                id: logTextBody
+                                width: parent.width
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WrapAnywhere
+                                text: logLoading ? tr("Caricamento...", "Loading...") : selectedLogContent
+                                color: cText
+                                font.family: monoFont.name.length ? monoFont.name : "monospace"
+                                font.pixelSize: 18
+                            }
+                        }
+                    }
+                }
+            }
+
+            // -----------------------------------------------------------------
+            // SUBTAB 1: CAN BUS LOGGER + EVENT MARKERS
+            // -----------------------------------------------------------------
+            Item {
+                visible: toolsSubTab === 1
+                x: 0; y: 68; width: parent.width; height: parent.height - 68
+
+                // Left Controls (x: 0..640)
+                Column {
+                    x: 0; y: 0; width: 640; height: parent.height
+
+                    // Toggle Row
+                    Rectangle {
+                        width: parent.width; height: 100
+                        color: canTogMa.pressed ? cRowPressed : "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 32
+                            anchors.right: canSwitch.left; anchors.rightMargin: 20
+                            spacing: 4
+
+                            Text {
+                                text: tr("Registrazione bus CAN", "CAN Bus Logging")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"; font.pixelSize: 30
+                            }
+                            Text {
+                                text: canLogRunning
+                                      ? (canLogFile + " · " + canLogLines + tr(" righe (", " lines (") + formatBytes(canLogSize) + ")")
+                                      : tr("Spento — cattura TX/RX/SIG dal trace DLT (max 40 MB)", "Off — captures TX/RX/SIG from DLT trace (40 MB cap)")
+                                color: canLogRunning ? cDanger : cTextSub
+                                font.family: canLogRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                font.pixelSize: 20
+                                elide: Text.ElideRight; width: parent.width
+                            }
+                        }
+
+                        Rectangle {
+                            id: canSwitch
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 104; height: 50; radius: 25
+                            color: canLogRunning ? cDanger : cSwitchOff
+
+                            Rectangle {
+                                width: 40; height: 40; radius: 20
+                                y: 5
+                                x: canLogRunning ? 59 : 5
+                                color: "#FFFFFF"
+                                Behavior on x { NumberAnimation { duration: 150 } }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+
+                        MouseArea {
+                            id: canTogMa; anchors.fill: parent
+                            onClicked: {
+                                playBeep();
+                                if (canLogRunning) {
+                                    runAction(
+                                        tr("Arresto logger CAN...", "Stopping CAN logger..."),
+                                        "/api/canlog/stop", "",
+                                        function() { refreshCanPreview(); }
+                                    );
+                                } else {
+                                    runAction(
+                                        tr("Avvio logger CAN...", "Starting CAN logger..."),
+                                        "/api/canlog/start", "",
+                                        function() { refreshCanPreview(); }
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    // Event Markers Section
+                    Item {
+                        width: parent.width; height: 278
+
+                        Column {
+                            anchors.fill: parent
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            anchors.topMargin: 16
+                            spacing: 11
+
+                            Text {
+                                text: tr("Inserisci marker evento (MARK)", "Drop Event Marker (MARK)")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                            }
+
+                            Grid {
+                                columns: 2
+                                spacing: 11
+                                width: parent.width
+
+                                Repeater {
+                                    model: ["Test", "Climate", "Lights", "Gear"]
+                                    delegate: Rectangle {
+                                        width: (parent.width - 11) / 2; height: 54; radius: 12
+                                        color: mkMa.pressed ? cBtnPressed : cBtnBg
+                                        border.color: canLogRunning ? cAccent : cBtnBorder
+                                        border.width: 1
+                                        opacity: canLogRunning ? 1.0 : 0.55
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "MARK: " + modelData
+                                            color: canLogRunning ? cAccent : cTextSub
+                                            font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                                        }
+                                        MouseArea {
+                                            id: mkMa; anchors.fill: parent
+                                            enabled: canLogRunning
+                                            onClicked: {
+                                                playBeep();
+                                                runAction(
+                                                    tr("Salvataggio marker...", "Stamping marker..."),
+                                                    "/api/canlog/mark", "extra=" + encodeURIComponent(modelData),
+                                                    function() { refreshCanPreview(); }
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: parent.width; height: 54; radius: 12
+                                color: mkCustMa.pressed ? cBtnPressed : cBtnBg
+                                border.color: canLogRunning ? cAccent : cBtnBorder
+                                border.width: 1
+                                opacity: canLogRunning ? 1.0 : 0.55
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: tr("+ Marker personalizzato (tastiera)", "+ Custom Marker (Keyboard)")
+                                    color: canLogRunning ? cTextStrong : cTextSub
+                                    font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                                }
+                                MouseArea {
+                                    id: mkCustMa; anchors.fill: parent
+                                    enabled: canLogRunning
+                                    onClicked: { playBeep(); openCanMarkerKeyboard(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Export Button
+                    Item {
+                        width: parent.width; height: 84
+                        Rectangle {
+                            anchors.left: parent.left; anchors.leftMargin: 32
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 58; radius: 14
+                            color: canExpMa.pressed ? "#0089C2" : cAccent
+                            Text {
+                                anchors.centerIn: parent
+                                text: tr("Esporta catture CAN e log su USB", "Export CAN Captures & Logs to USB")
+                                color: "#FFFFFF"
+                                font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                            }
+                            MouseArea {
+                                id: canExpMa; anchors.fill: parent
+                                onClicked: {
+                                    playBeep();
+                                    runAction(tr("Esportazione su USB...", "Exporting to USB..."), "/api/logs/export", "");
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { x: 640; y: 0; width: 1; height: parent.height; color: cDividerStrong }
+
+                // Right Live CAN Preview
+                Item {
+                    x: 641; y: 0; width: parent.width - 641; height: parent.height
+
+                    Item {
+                        x: 0; y: 0; width: parent.width; height: 66
+                        Text {
+                            anchors.left: parent.left; anchors.leftMargin: 24
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: tr("Anteprima live (can-log.log)", "Live Preview (can-log.log)")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                        }
+                        Rectangle {
+                            anchors.right: parent.right; anchors.rightMargin: 24
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 150; height: 46; radius: 10
+                            color: canRefMa.pressed ? cBtnPressed : cBtnBg
+                            border.color: cBtnBorder; border.width: 1
+                            Text { anchors.centerIn: parent; text: tr("Aggiorna", "Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                            MouseArea {
+                                id: canRefMa; anchors.fill: parent
+                                onClicked: { playBeep(); fetchStatus(); refreshCanPreview(); }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: 24; y: 70; width: parent.width - 48; height: parent.height - 90; radius: 12
+                        color: cCardBg
+                        border.color: cDividerStrong
+                        border.width: 1
+                        clip: true
+
+                        Flickable {
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            contentWidth: width
+                            contentHeight: canPrevTxt.height
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+
+                            Text {
+                                id: canPrevTxt
+                                width: parent.width
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WrapAnywhere
+                                text: canPreviewText
+                                color: cText
+                                font.family: monoFont.name.length ? monoFont.name : "monospace"
+                                font.pixelSize: 18
+                            }
+                        }
+                    }
+                }
+            }
+
+            // -----------------------------------------------------------------
+            // SUBTAB 2: RUN SCRIPT FROM USB
+            // -----------------------------------------------------------------
+            Item {
+                visible: toolsSubTab === 2
+                x: 0; y: 68; width: parent.width; height: parent.height - 68
+
+                // Left USB Script List (x: 0..560)
+                Item {
+                    x: 0; y: 0; width: 560; height: parent.height
+
+                    Item {
+                        id: usbHdr
+                        x: 0; y: 0; width: parent.width; height: 68
+                        Text {
+                            anchors.left: parent.left; anchors.leftMargin: 28
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: tr("Script su chiavetta USB", "Scripts on USB Stick")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                        }
+                        Rectangle {
+                            anchors.right: parent.right; anchors.rightMargin: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 150; height: 46; radius: 10
+                            color: usbScanMa.pressed ? cBtnPressed : cBtnBg
+                            border.color: cBtnBorder; border.width: 1
+                            Text { anchors.centerIn: parent; text: tr("Cerca USB", "Rescan USB"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+                            MouseArea {
+                                id: usbScanMa; anchors.fill: parent
+                                onClicked: { playBeep(); fetchUsbFiles(); showToast(tr("Chiavette USB aggiornate.", "USB drives rescanned."), false); }
+                            }
+                        }
+                        Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: cDivider }
+                    }
+
+                    ListView {
+                        id: usbListView
+                        x: 0; y: 68; width: parent.width; height: parent.height - 68
+                        clip: true
+                        model: usbFilesModel
+
+                        delegate: Rectangle {
+                            width: usbListView.width; height: 82
+                            property bool sel: appRoot.selectedUsbPath === model.path
+                            color: usbRowMa.pressed ? cRowPressed : (sel ? cRailActiveBg : "transparent")
+
+                            Column {
+                                anchors.left: parent.left; anchors.leftMargin: 28
+                                anchors.right: usbSzTxt.left; anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 3
+
+                                Text {
+                                    width: parent.width
+                                    elide: Text.ElideRight
+                                    textFormat: Text.PlainText
+                                    text: model.name
+                                    color: parent.parent.sel ? cAccent : cTextStrong
+                                    font.family: parent.parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 25
+                                }
+                                Text {
+                                    width: parent.width
+                                    elide: Text.ElideMiddle
+                                    textFormat: Text.PlainText
+                                    text: model.mount
+                                    color: cTextSub
+                                    font.family: "HKMC_FONT_R"; font.pixelSize: 18
+                                }
+                            }
+
+                            Text {
+                                id: usbSzTxt
+                                anchors.right: parent.right; anchors.rightMargin: 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: formatBytes(model.size)
+                                color: cTextSub
+                                font.family: "HKMC_FONT_R"; font.pixelSize: 19
+                            }
+
+                            Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: cDivider }
+
+                            MouseArea {
+                                id: usbRowMa; anchors.fill: parent
+                                onClicked: {
+                                    playBeep();
+                                    selectedUsbPath = model.path;
+                                    selectedUsbName = model.name;
+                                    selectedUsbMount = model.mount;
+                                    selectedUsbSize = model.size;
+                                }
+                            }
+                        }
+
+                        Text {
+                            anchors.centerIn: parent
+                            width: parent.width - 48
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            visible: usbFilesModel.count === 0
+                            text: tr("Nessuno script .sh trovato su /media/usb.\nInserisci una chiavetta USB e premi 'Cerca USB'.", "No .sh scripts found on /media/usb.\nInsert a USB stick and tap 'Rescan USB'.")
+                            color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 23
+                        }
+                    }
+                }
+
+                Rectangle { x: 560; y: 0; width: 1; height: parent.height; color: cDividerStrong }
+
+                // Right Execution & Output Pane (x: 561..1540)
+                Item {
+                    x: 561; y: 0; width: parent.width - 561; height: parent.height
+
+                    // Selected File Action Card
+                    Rectangle {
+                        id: usbRunCard
+                        x: 24; y: 18; width: parent.width - 48; height: 108; radius: 14
+                        color: cCardBg
+                        border.color: cDividerStrong
+                        border.width: 1
+
+                        Column {
+                            anchors.left: parent.left; anchors.leftMargin: 20
+                            anchors.right: usbExecBtn.left; anchors.rightMargin: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: selectedUsbName.length ? selectedUsbName : tr("Nessuno script selezionato", "No script selected")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_B"; font.pixelSize: 25
+                            }
+                            Text {
+                                width: parent.width
+                                elide: Text.ElideMiddle
+                                textFormat: Text.PlainText
+                                text: selectedUsbPath.length ? (selectedUsbPath + "  (" + formatBytes(selectedUsbSize) + ")") : tr("Copiato in /rw_data/ioniqapp/run (aggira noexec FAT) ed eseguito come root", "Copied to /rw_data/ioniqapp/run (bypasses FAT noexec) and executed as root")
+                                color: cTextSub
+                                font.family: "HKMC_FONT_R"; font.pixelSize: 19
+                            }
+                        }
+
+                        Rectangle {
+                            id: usbExecBtn
+                            anchors.right: parent.right; anchors.rightMargin: 18
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 240; height: 64; radius: 12
+                            color: selectedUsbPath.length ? (usbExecMa.pressed ? "#0089C2" : cAccent) : cSwitchOff
+                            Text {
+                                anchors.centerIn: parent
+                                text: tr("Esegui come root", "Run as root")
+                                color: "#FFFFFF"
+                                font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                            }
+                            MouseArea {
+                                id: usbExecMa; anchors.fill: parent
+                                enabled: selectedUsbPath.length > 0
+                                onClicked: {
+                                    playBeep();
+                                    runAction(
+                                        tr("Avvio script USB...", "Starting USB script..."),
+                                        "/api/usb/run", "extra=" + encodeURIComponent(selectedUsbPath),
+                                        function() { usbOutRefreshTimer.restart(); }
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    Timer {
+                        id: usbOutRefreshTimer
+                        interval: 1500
+                        repeat: false
+                        onTriggered: refreshUsbRunOutput()
+                    }
+
+                    Item {
+                        x: 24; y: 134; width: parent.width - 48; height: 46
+                        Text {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: tr("Output ultima esecuzione (usb-run.log)", "Last Execution Output (usb-run.log)")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                        }
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 150; height: 40; radius: 10
+                            color: usbOutRefMa.pressed ? cBtnPressed : cBtnBg
+                            border.color: cBtnBorder; border.width: 1
+                            Text { anchors.centerIn: parent; text: tr("Aggiorna", "Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+                            MouseArea {
+                                id: usbOutRefMa; anchors.fill: parent
+                                onClicked: { playBeep(); refreshUsbRunOutput(); }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: 24; y: 188; width: parent.width - 48; height: parent.height - 208; radius: 12
+                        color: cCardBg
+                        border.color: cDividerStrong
+                        border.width: 1
+                        clip: true
+
+                        Flickable {
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            contentWidth: width
+                            contentHeight: usbOutTxt.height
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+
+                            Text {
+                                id: usbOutTxt
+                                width: parent.width
+                                textFormat: Text.PlainText
+                                wrapMode: Text.WrapAnywhere
+                                text: usbRunOutput
+                                color: cText
+                                font.family: monoFont.name.length ? monoFont.name : "monospace"
+                                font.pixelSize: 18
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // TAB 5: SETTINGS (OOTB Hyundai Language Radio List + App Info)
+        // =====================================================================
+        Item {
+            visible: appRoot.currentTab === 5
             anchors.fill: parent
 
             // Left Settings Column (x: 0..950)
@@ -1982,7 +3514,7 @@ Rectangle {
                             font.pixelSize: 28
                         }
                         Text {
-                            text: "IONIQ Control v1.2  ·  " + (sysFwVersion ? sysFwVersion : "Gen5W_L") + "  ·  Host: " + sysHostname
+                            text: "IONIQ Control v2.0  ·  " + (sysFwVersion ? sysFwVersion : "Gen5W_L") + "  ·  Host: " + sysHostname
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 23
@@ -2085,6 +3617,14 @@ Rectangle {
                 } else if (kbFlow === "manual_psk") {
                     kbVisible = false;
                     connectToNetwork(pendingSsid, value, false);
+                } else if (kbFlow === "can_marker") {
+                    kbVisible = false;
+                    runAction(
+                        tr("Salvataggio marker...", "Stamping marker..."),
+                        "/api/canlog/mark",
+                        "extra=" + encodeURIComponent(value),
+                        function() { refreshCanPreview(); }
+                    );
                 }
             }
         }

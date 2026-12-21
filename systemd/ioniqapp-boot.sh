@@ -17,11 +17,13 @@ DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
 DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
 DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
 DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
+DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
 
 SRC_MENU="$BASE/qml/QMenuPageNoDrag.qml"
 SRC_HOME="$BASE/qml/QHMI_HomeScreenMain_Advanced.qml"
 SRC_CPROF="$BASE/qml/Screen_AppStandbyClock_Confirm_Profile.qml"
 SRC_CSIMP="$BASE/qml/Screen_AppStandbyClock_Confirm.qml"
+SRC_SBAR="$BASE/qml/Statusbar_main.qml"
 META="$BASE/qml/qml_stock.sha256"
 
 log() {
@@ -118,24 +120,39 @@ do_unbind_confirm() {
     return 0
 }
 
+do_bind_statusbar() {
+    STOCK_STATUSBAR_SHA=""
+    [ -f "$META" ] && . "$META"
+    label_floor "$BASE/qml" "$META" "$SRC_SBAR"
+    safe_bind_qml "$SRC_SBAR" "$DST_SBAR" "$STOCK_STATUSBAR_SHA" "Statusbar_main.qml"
+    return 0
+}
+
+do_unbind_statusbar() {
+    while is_mounted "$DST_SBAR"; do umount -l "$DST_SBAR" 2>/dev/null || break; done
+    log "unbound Statusbar QML (if mounted)"
+    return 0
+}
+
 do_start() {
     if [ -f "$BASE/disabled" ]; then
         log "disabled marker present - skipping"
         return 0
     fi
 
-    mkdir -p "$BASE/home" 2>/dev/null || true
+    mkdir -p "$BASE/home" "$BASE/logs" "$BASE/logs/can" /run/ioniqapp 2>/dev/null || true
     rm -rf /tmp/ioniqapp-wifi.lock 2>/dev/null || true
-    chmod 755 "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" 2>/dev/null || true
+    chmod 755 "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" "$BASE/logs" "$BASE/logs/can" /run/ioniqapp 2>/dev/null || true
     chmod 644 "$BASE/ui"/* "$BASE/qml"/* 2>/dev/null || true
     chmod 755 "$BASE/bin"/* 2>/dev/null || true
-    label_floor "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" \
+    label_floor "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" "$BASE/logs" "$BASE/logs/can" /run/ioniqapp \
         "$BASE/ui"/* "$BASE/qml"/* "$BASE/bin"/* || true
 
     STOCK_MENU_SHA=""
     STOCK_HOME_SHA=""
     STOCK_CONFIRM_PROFILE_SHA=""
     STOCK_CONFIRM_SHA=""
+    STOCK_STATUSBAR_SHA=""
     [ -f "$META" ] && . "$META"
 
     # Self-heal boot_attempts guard: if >= 2 consecutive boots failed to keep AppHomeScreen alive,
@@ -160,6 +177,13 @@ do_start() {
             do_bind_confirm
         else
             do_unbind_confirm
+        fi
+
+        # Conditionally bind Statusbar Quick-Action QML (enabled by default unless no_statusbar exists)
+        if [ ! -f "$BASE/no_statusbar" ] && [ -f "$SRC_SBAR" ]; then
+            do_bind_statusbar || true
+        else
+            do_unbind_statusbar
         fi
 
         # Clear boot_attempts to 0 once AppHomeScreen stays alive for >35s
@@ -196,6 +220,12 @@ do_start() {
             log "started ioniqtermd pid=$!"
         fi
     fi
+
+    # 3. Start persistent Tier 1 background watchers if armed
+    [ -f "$BASE/mock" ] && export IONIQAPP_MOCK=1
+    [ -x "$BASE/bin/ioniq-ota.sh" ] && /bin/sh "$BASE/bin/ioniq-ota.sh" restart >/dev/null 2>&1 || true
+    [ -x "$BASE/bin/ioniq-starkey.sh" ] && /bin/sh "$BASE/bin/ioniq-starkey.sh" restart >/dev/null 2>&1 || true
+    [ -x "$BASE/bin/ioniq-rclimate.sh" ] && /bin/sh "$BASE/bin/ioniq-rclimate.sh" restart >/dev/null 2>&1 || true
     return 0
 }
 
@@ -220,18 +250,30 @@ do_stop() {
     pkill -9 -x ioniqappd 2>/dev/null || true
     pkill -9 -x ioniqtermd 2>/dev/null || true
 
+    # Stop Tier 1/2 background watchers & active sessions cleanly
+    for _pf in /run/ioniqapp/ota.pgid /run/ioniqapp/starkey.pgid /run/ioniqapp/rclimate.pgid /run/ioniqapp/precond.pid /run/ioniqapp/canlog.pid; do
+        if [ -f "$_pf" ]; then
+            _p=$(cat "$_pf" 2>/dev/null || echo "")
+            [ -n "$_p" ] && { kill -TERM "-$_p" 2>/dev/null || kill "$_p" 2>/dev/null || true; }
+            rm -f "$_pf" 2>/dev/null || true
+        fi
+    done
+
     while is_mounted "$DST_HOME"; do umount -l "$DST_HOME" 2>/dev/null || break; done
     while is_mounted "$DST_MENU"; do umount -l "$DST_MENU" 2>/dev/null || break; done
     do_unbind_confirm
+    do_unbind_statusbar
     log "stopped ioniqapp"
     return 0
 }
 
 case "${1:-start}" in
-    start)          do_start ;;
-    stop)           do_stop ;;
-    restart)        do_stop; sleep 1; do_start ;;
-    bind-confirm)   do_bind_confirm ;;
-    unbind-confirm) do_unbind_confirm ;;
-    *)              echo "Usage: $0 {start|stop|restart|bind-confirm|unbind-confirm}" >&2; exit 2 ;;
+    start)            do_start ;;
+    stop)             do_stop ;;
+    restart)          do_stop; sleep 1; do_start ;;
+    bind-confirm)     do_bind_confirm ;;
+    unbind-confirm)   do_unbind_confirm ;;
+    bind-statusbar)   do_bind_statusbar ;;
+    unbind-statusbar) do_unbind_statusbar ;;
+    *)                echo "Usage: $0 {start|stop|restart|bind-confirm|unbind-confirm|bind-statusbar|unbind-statusbar}" >&2; exit 2 ;;
 esac

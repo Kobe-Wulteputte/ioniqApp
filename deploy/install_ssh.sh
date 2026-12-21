@@ -31,7 +31,8 @@ for _m in \
     /app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
     /app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml \
     /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
-    /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml; do
+    /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
+    /app/share/Statusbar/qml_eco3.0/main.qml; do
     while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
 done
 rm -rf /run/ioniqapp /tmp/ioniqapp-qml 2>/dev/null || true
@@ -67,20 +68,22 @@ if command -v sha256sum >/dev/null 2>&1 && [ -f "$TMP/ioniqapp/SHA256SUMS" ]; th
     ( cd "$TMP/ioniqapp" && sha256sum -c SHA256SUMS )
 fi
 
-# Preflight: verify all 4 stock QML hashes before replacing /rw_data/ioniqapp
+# Preflight: verify all 5 stock QML hashes before replacing /rw_data/ioniqapp
 if [ -f "$TMP/ioniqapp/qml/qml_stock.sha256" ]; then
     STOCK_MENU_SHA=""
     STOCK_HOME_SHA=""
     STOCK_CONFIRM_PROFILE_SHA=""
     STOCK_CONFIRM_SHA=""
+    STOCK_STATUSBAR_SHA=""
     . "$TMP/ioniqapp/qml/qml_stock.sha256"
     DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
     DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
     DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
     DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
+    DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
     WAS_INSTALLED=0
     [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && WAS_INSTALLED=1
-    for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP"; do
+    for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP" "$DST_SBAR"; do
         while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
     done
     PF_OK=1
@@ -91,6 +94,9 @@ if [ -f "$TMP/ioniqapp/qml/qml_stock.sha256" ]; then
     fi
     if [ -f "$DST_CSIMP" ]; then
         [ -n "$STOCK_CONFIRM_SHA" ] && [ "$(sha256sum "$DST_CSIMP" | awk "{print \$1}")" = "$STOCK_CONFIRM_SHA" ] || { echo "REFUSED: Confirm.qml sha mismatch" >&2; PF_OK=0; }
+    fi
+    if [ -f "$DST_SBAR" ] && [ -n "$STOCK_STATUSBAR_SHA" ]; then
+        [ "$(sha256sum "$DST_SBAR" | awk "{print \$1}")" = "$STOCK_STATUSBAR_SHA" ] || { echo "REFUSED: Statusbar/main.qml sha mismatch" >&2; PF_OK=0; }
     fi
     if [ "$PF_OK" != "1" ]; then
         [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true

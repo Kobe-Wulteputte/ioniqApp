@@ -24,12 +24,17 @@
 
 Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, official `HKMC_FONT_R` / `HKMC_FONT_B` typography, automatic **Day / Night** theme switching (`AppHomeModel.dayLightSuffix`), and OEM haptic beep feedback:
 
-### 1. IONIQ Control
-- **Wireless CarPlay (Live, Zero-Reboot)** — Pause/resume `ioniq6-carplay` (`ap_keeper`, 5 GHz AP, `iap2bt`) on the fly without rebooting while keeping the `libcpaac.so` audio shim loaded, plus independent boot autostart control.
-- **Auto-Confirm Safety Disclaimer** — Automatically dismisses the boot safety/profile confirmation screen (`AppStandbyClock`) with zero visual flash, while preserving PIN-protected profiles, Valet Mode, First-Run Setup, active calls, and manual **Change User** switching from Settings.
-- **SSH Access (Dropbear `:2222`)** — One-tap start/stop with automatic `/tmp/passwd`, `/tmp/shadow`, `authorized_keys`, and `iptables` setup, displaying the ready-to-copy `ssh -p 2222 sinon@<ip>` command.
-- **Wi-Fi Inspector & Client Manager** — Live `wlan0` telemetry (AP vs Client mode, SSID, IPv4/IPv6, gateway, band/channel, signal dBm + bars, security, BSSID/MAC, RX/TX), nearby network scan, saved networks, DHCP via static BusyBox `udhcpc`, and a full-width OOTB **Touch Keyboard** (`QWERTY` + Shift + Symbols + Show/Hide password).
-- **Bilingual Settings (`Italiano` / `English`)** — Instant UI + keyboard translation persisted in `/rw_data/ioniqapp/settings.conf`.
+### 1. IONIQ Control (`v2.0`)
+- **Wireless CarPlay (Live, Zero-Reboot)** — Pause/resume `ioniq6-carplay` (`ap_keeper`, 5 GHz AP, `iap2bt`) on the fly without rebooting while keeping the `libcpaac.so` audio shim loaded, plus Cluster/HUD TBT filter and boot autostart controls.
+- **Auto-Confirm Safety Disclaimer** — Automatically dismisses the boot safety/profile confirmation screen (`AppStandbyClock`) with zero visual flash, while preserving PIN-protected profiles, Valet Mode, First-Run Setup, active calls, and manual **Change User** switching.
+- **Block OTA Updates (Keep Bluelink & SOS)** — Sets `AppDMClient` offline over session D-Bus (`setOFFlineMode(1)`) with a persistent 10 s watcher so Hyundai cannot push an OTA that wipes root/mods — Bluelink, modem, eCall/SOS, and USB updates stay untouched.
+- **Manual Battery Pre-conditioning** — Trigger or cancel E-GMP battery heating on demand via native nav-to-charger CAN frames (`0x4ED` / `0x0C7` to `/dev/ttyS1`, 30 min auto-stop) without entering a charger in stock Navigation.
+- **Top Status Bar Quick-Action Buttons** — Native Day/Night `ColorOverlay` **CarPlay** & **Battery Pre-conditioning** shortcuts bound into `Statusbar/qml_eco3.0/main.qml` via `tmpfs`, visible across all apps with native Hyundai system toast notifications (`NotificationManager`).
+- **Physical Star (`★`) Button Remap** — Map the console `★` key (`com.lge.car.micom.can` `0x17`) to either launch **IONIQ Control** directly or toggle **Battery Pre-conditioning**.
+- **Bluelink Remote Climate — Auto-Heat Front Seats** — Automatically turns on Driver + Passenger heated seats (**Low / Med / High**, CAN `0x4A2`) when Bluelink remote climate starts in cold weather without seats requested, plus optional DLT remote-climate logging.
+- **SSH Access (Dropbear `:2222`) & Wi-Fi Manager** — One-tap Dropbear SSH, live `wlan0` telemetry, network scan, saved networks, static `udhcpc`, and full-width OOTB **Touch Keyboard**.
+- **Tools & Diagnostics** — In-app **Log Viewer + 1-Tap USB Export**, **CAN Bus Logger** (DLT `TX`/`RX`/`SIG`/`MCU` capture with 40 MB cap & quick/custom event markers), and **Run Script from USB** as root (auto-stages off `noexec` FAT sticks with native completion pop-up).
+- **Bilingual Settings (`Italiano` / `English`)** — Instant UI, keyboard, and system pop-up translation persisted in `/rw_data/ioniqapp/settings.conf`.
 
 ### 2. Terminal
 - **Real Linux PTY + VT100/ANSI TrueColor** — Interactive `bash` shell running via `forkpty()`, rendering 16/256/24-bit colors and alt-screen TUIs with `Liberation Mono`.
@@ -46,8 +51,28 @@ Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, o
       <p align="center"><sub><b>Home Grid Integration</b> — Native transparent teal-cyan tiles alongside stock Hyundai apps</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/control-day.jpg" alt="IONIQ Control Day Theme" width="100%">
-      <p align="center"><sub><b>Automatic Day / Night Theme</b> — Adapts live with the head unit theme</sub></p>
+      <img src="docs/screenshots/02_carplay_ssh.jpg" alt="CarPlay, OTA Guard & SSH" width="100%">
+      <p align="center"><sub><b>CarPlay, OTA Guard & SSH</b> — Live CarPlay toggle, OTA Blocker, Auto-Confirm & Status Bar shortcuts</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/09_vehicle_controls.jpg" alt="Vehicle & Controls" width="100%">
+      <p align="center"><sub><b>Vehicle & Controls</b> — Manual Battery Pre-conditioning, Remote Climate Seats, ★ Button & Status Bar</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/10_logs_viewer.jpg" alt="Logs & USB Export" width="100%">
+      <p align="center"><sub><b>Logs & USB Export</b> — Monospace log viewer & 1-tap export to FAT/exFAT USB</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/screenshots/11_can_logger.jpg" alt="CAN Bus Logger" width="100%">
+      <p align="center"><sub><b>CAN Bus Logger</b> — Live DLT CAN capture with quick & custom keyboard event markers</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/screenshots/12_run_usb.jpg" alt="Run Script from USB" width="100%">
+      <p align="center"><sub><b>Run from USB</b> — Execute `.sh` scripts off USB as root with live output & native pop-ups</sub></p>
     </td>
   </tr>
   <tr>

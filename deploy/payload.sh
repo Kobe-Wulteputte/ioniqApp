@@ -90,7 +90,8 @@ if [ -f "$usb_root/uninstall-ioniqapp" ]; then
         /app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
         /app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml \
         /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
-        /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml; do
+        /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
+        /app/share/Statusbar/qml_eco3.0/main.qml; do
         while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
     done
     rm -rf /run/ioniqapp /tmp/ioniqapp-qml 2>/dev/null || true
@@ -137,20 +138,22 @@ if [ "$DO_DEPLOY" = "1" ]; then
         log "ioniqapp/SHA256SUMS verified OK"
     fi
 
-    # Preflight: verify ALL 4 stock QML hashes match before modifying /rw_data/ioniqapp
+    # Preflight: verify ALL 5 stock QML hashes match before modifying /rw_data/ioniqapp
     if [ -f "$usb_root/ioniqapp/qml/qml_stock.sha256" ]; then
         STOCK_MENU_SHA=""
         STOCK_HOME_SHA=""
         STOCK_CONFIRM_PROFILE_SHA=""
         STOCK_CONFIRM_SHA=""
+        STOCK_STATUSBAR_SHA=""
         . "$usb_root/ioniqapp/qml/qml_stock.sha256"
         DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
         DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
         DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
         DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
+        DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
         WAS_INSTALLED=0
         [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && WAS_INSTALLED=1
-        for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP"; do
+        for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP" "$DST_SBAR"; do
             while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
         done
         PREFLIGHT_OK=1
@@ -158,6 +161,7 @@ if [ "$DO_DEPLOY" = "1" ]; then
         cur_home=$(sha256sum "$DST_HOME" 2>/dev/null | awk '{print $1}')
         cur_cprof=$(sha256sum "$DST_CPROF" 2>/dev/null | awk '{print $1}')
         cur_csimp=$(sha256sum "$DST_CSIMP" 2>/dev/null | awk '{print $1}')
+        cur_sbar=$(sha256sum "$DST_SBAR" 2>/dev/null | awk '{print $1}')
         if [ -z "$STOCK_MENU_SHA" ] || [ "$cur_menu" != "$STOCK_MENU_SHA" ]; then
             log "REFUSED: QMenuPageNoDrag.qml sha mismatch ($cur_menu != $STOCK_MENU_SHA)"
             PREFLIGHT_OK=0
@@ -174,12 +178,16 @@ if [ "$DO_DEPLOY" = "1" ]; then
             log "REFUSED: Confirm.qml sha mismatch ($cur_csimp != $STOCK_CONFIRM_SHA)"
             PREFLIGHT_OK=0
         fi
+        if [ -f "$DST_SBAR" ] && [ -n "$STOCK_STATUSBAR_SHA" ] && [ "$cur_sbar" != "$STOCK_STATUSBAR_SHA" ]; then
+            log "REFUSED: Statusbar/main.qml sha mismatch ($cur_sbar != $STOCK_STATUSBAR_SHA)"
+            PREFLIGHT_OK=0
+        fi
         if [ "$PREFLIGHT_OK" != "1" ]; then
             # Restore existing install mounts if we unmounted them during preflight
             [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true
             exit 1
         fi
-        log "preflight QML stock SHA verified OK (all 4 files)"
+        log "preflight QML stock SHA verified OK (all 5 files)"
     fi
 
     # Stop previous daemons cleanly (waits for exit + SIGKILL) before replacing files
@@ -188,7 +196,8 @@ if [ "$DO_DEPLOY" = "1" ]; then
         /app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
         /app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml \
         /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
-        /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml; do
+        /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
+        /app/share/Statusbar/qml_eco3.0/main.qml; do
         while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
     done
 

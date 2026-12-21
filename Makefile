@@ -2,6 +2,7 @@
 ROOTFS ?= $(HOME)/dev/ioniq6/hu-rootfs
 QML_DIR ?= $(ROOTFS)/app/share/AppHomeScreen/qml_eco3.0
 STANDBY_QML_DIR ?= $(ROOTFS)/app/share/AppStandbyClock/qml_eco3.0
+STATUSBAR_QML_DIR ?= $(ROOTFS)/app/share/Statusbar/qml_eco3.0
 STICK ?= /Volumes/IONIQ6
 HOST ?= sinon@192.168.68.150
 BUILD := build
@@ -36,9 +37,10 @@ check-abi: daemon termd
 icons: $(BUILD)
 	python3 ui/gen_icon.py $(BUILD)/icon_ioniq_control.png
 	python3 ui/gen_term_icon.py $(BUILD)/icon_ioniq_terminal.png
+	python3 ui/gen_bar_icons.py $(BUILD)/bar_precond.png $(BUILD)/bar_carplay.png
 
 qml: $(BUILD)
-	python3 patch/patch_qml.py "$(QML_DIR)" "$(BUILD)/qml_patched" "$(STANDBY_QML_DIR)"
+	python3 patch/patch_qml.py "$(QML_DIR)" "$(BUILD)/qml_patched" "$(STANDBY_QML_DIR)" "$(STATUSBAR_QML_DIR)"
 
 release: daemon termd check-abi icons qml
 	rm -rf $(STAGE)
@@ -46,6 +48,12 @@ release: daemon termd check-abi icons qml
 	cp $(BUILD)/ioniqappd $(STAGE)/bin/ioniqappd
 	cp $(BUILD)/ioniqtermd $(STAGE)/bin/ioniqtermd
 	cp backend/ioniqapp-ctl.sh $(STAGE)/bin/ioniqapp-ctl.sh
+	cp backend/ioniq-popup.sh $(STAGE)/bin/ioniq-popup.sh
+	cp backend/ioniq-precond.sh $(STAGE)/bin/ioniq-precond.sh
+	cp backend/ioniq-ota.sh $(STAGE)/bin/ioniq-ota.sh
+	cp backend/ioniq-starkey.sh $(STAGE)/bin/ioniq-starkey.sh
+	cp backend/ioniq-rclimate.sh $(STAGE)/bin/ioniq-rclimate.sh
+	cp backend/ioniq-canlog.sh $(STAGE)/bin/ioniq-canlog.sh
 	cp backend/udhcpc.script $(STAGE)/bin/udhcpc.script
 	cp systemd/ioniqapp-boot.sh $(STAGE)/bin/ioniqapp-boot.sh
 	chmod 755 $(STAGE)/bin/*
@@ -54,10 +62,13 @@ release: daemon termd check-abi icons qml
 	cp ui/TouchKeyboard.qml $(STAGE)/ui/
 	cp $(BUILD)/icon_ioniq_control.png $(STAGE)/ui/
 	cp $(BUILD)/icon_ioniq_terminal.png $(STAGE)/ui/
+	cp $(BUILD)/bar_precond.png $(STAGE)/ui/
+	cp $(BUILD)/bar_carplay.png $(STAGE)/ui/
 	cp $(BUILD)/qml_patched/QMenuPageNoDrag.qml $(STAGE)/qml/
 	cp $(BUILD)/qml_patched/QHMI_HomeScreenMain_Advanced.qml $(STAGE)/qml/
 	cp $(BUILD)/qml_patched/Screen_AppStandbyClock_Confirm_Profile.qml $(STAGE)/qml/
 	cp $(BUILD)/qml_patched/Screen_AppStandbyClock_Confirm.qml $(STAGE)/qml/
+	cp $(BUILD)/qml_patched/Statusbar_main.qml $(STAGE)/qml/
 	cp $(BUILD)/qml_patched/qml_stock.sha256 $(STAGE)/qml/
 	cp systemd/ioniqapp.service $(STAGE)/systemd/
 	( cd $(STAGE) && find bin ui qml systemd -type f | sort | xargs shasum -a 256 > SHA256SUMS )
@@ -76,4 +87,4 @@ vm: daemon termd icons
 	./deploy/deploy_vm.sh --mock
 
 clean:
-	rm -rf $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/icon_*.png $(BUILD)/qml_patched $(BUILD)/release
+	rm -rf $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/icon_*.png $(BUILD)/bar_*.png $(BUILD)/qml_patched $(BUILD)/release

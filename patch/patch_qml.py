@@ -151,7 +151,12 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
     src = replace_exact(
         src,
         "QRootScreen {\n",
-        "QRootScreen {\n    property bool ioniqControlOpen: false\n    property bool ioniqTerminalOpen: false\n",
+        (
+            "QRootScreen {\n"
+            "    property bool ioniqControlOpen: false\n"
+            "    property bool ioniqTerminalOpen: false\n"
+            "    property int ioniqStarLastCount: -1\n"
+        ),
         1,
         "QHMI_HomeScreenMain_Advanced.QRootScreen",
     )
@@ -230,6 +235,45 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
         target: ioniqTerminalLoader.item
         ignoreUnknownSignals: true
         onCloseRequested: ioniqTerminalOpen = false
+    }}
+
+    function ioniqCheckStarKey() {{
+        var xhr = new XMLHttpRequest()
+        xhr.open("GET", "http://127.0.0.1:8787/api/starkey/poll", true)
+        xhr.onreadystatechange = function() {{
+            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return
+            try {{
+                var d = JSON.parse(xhr.responseText)
+                if (!d || !d.ok) return
+                var cnt = parseInt(d.count, 10)
+                var ts = parseInt(d.ts, 10)
+                if (isNaN(cnt)) return
+                var nowS = Math.floor(Date.now() / 1000)
+                if (ioniqStarLastCount === -1) {{
+                    ioniqStarLastCount = cnt
+                    if (cnt > 0 && ts > 0 && Math.abs(nowS - ts) <= 4) {{
+                        ioniqTerminalOpen = false
+                        ioniqControlOpen = true
+                    }}
+                }} else if (cnt !== ioniqStarLastCount) {{
+                    ioniqStarLastCount = cnt
+                    if (cnt > 0) {{
+                        ioniqTerminalOpen = false
+                        ioniqControlOpen = true
+                    }}
+                }}
+            }} catch (e) {{}}
+        }}
+        try {{ xhr.send(null) }} catch (e) {{}}
+    }}
+
+    Timer {{
+        id: ioniqStarTimer
+        interval: 650
+        repeat: true
+        triggeredOnStart: true
+        running: !ioniqControlOpen && !ioniqTerminalOpen && !(typeof AppHomeModel !== "undefined" && AppHomeModel.isAtOtherApp)
+        onTriggered: ioniqCheckStarKey()
     }}
 }}
 """
@@ -585,10 +629,101 @@ def patch_confirm_simple(src):
     return src[:idx] + auto_block
 
 
+def patch_statusbar(src, ui_base="file:///rw_data/ioniqapp/ui"):
+    """Inject native Day/Night ColorOverlay quick-action buttons into Statusbar/qml_eco3.0/main.qml:
+      - Battery Pre-conditioning toggle (right of date)
+      - Apple CarPlay quick-switch (left of clock, or beside battery when voice button is shown)
+    """
+    for anchor in (
+        "id: rightList",
+        "id:                     date",
+        "id: voiceBTN",
+        "leftMargin:         ST_DEVICE_WIDTH !== 1920 ? 788 : 1116",
+    ):
+        if src.count(anchor) != 1:
+            raise RuntimeError(f"Statusbar anchor mismatch: {anchor!r} found {src.count(anchor)}x")
+
+    idx = src.rstrip().rfind("}")
+    if idx == -1:
+        raise RuntimeError("No closing brace in Statusbar/qml_eco3.0/main.qml")
+
+    def bar_btn(name, x_expr, img_name, path, body):
+        return f"""
+    // MOD ioniqapp statusbar button: {name}
+    Item {{
+        id: iqBar{name}
+        visible: ST_DEVICE_WIDTH === 1920
+        width: 84
+        height: SttBar_ConstantModel.STATUS_BAR_HEIGHT
+        x: {x_expr}
+        y: 0
+        z: 50
+        property bool busy: false
+
+        Image {{
+            id: iqBar{name}Icon
+            anchors.centerIn: parent
+            source: "{ui_base}/{img_name}"
+            visible: false
+        }}
+
+        ColorOverlay {{
+            anchors.fill: iqBar{name}Icon
+            source: iqBar{name}Icon
+            opacity: iqBar{name}.busy ? 0.45 : 1.0
+            color: iqBar{name}Area.pressed
+                   ? (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayPress : SttBar_ConstantModel.TextColorEco3NightPress)
+                   : (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayNormal : SttBar_ConstantModel.TextColorEco3NightNormal)
+        }}
+
+        MouseArea {{
+            id: iqBar{name}Area
+            anchors.fill: parent
+            onClicked: {{
+                if (iqBar{name}.busy) return
+                iqBar{name}.busy = true
+                iqBar{name}Busy.restart()
+                var xhr = new XMLHttpRequest()
+                try {{
+                    xhr.open("POST", "http://127.0.0.1:8787{path}", true)
+                    xhr.setRequestHeader("Content-Type", "application/x-www-form-urlencoded")
+                    xhr.send("{body}")
+                }} catch (e) {{}}
+            }}
+        }}
+
+        Timer {{
+            id: iqBar{name}Busy
+            interval: 2500
+            repeat: false
+            onTriggered: iqBar{name}.busy = false
+        }}
+    }}
+"""
+
+    bar_qml = (
+        bar_btn(
+            "Precond",
+            "Math.min(date.x + date.paintedWidth + 100 - width / 2, rightList.x - width - 8)",
+            "bar_precond.png",
+            "/api/precond/toggle",
+            "extra=bar",
+        )
+        + bar_btn(
+            "Carplay",
+            "voiceBTN.visible ? Math.min(iqBarPrecond.x + width, rightList.x - width - 8) : 660 - width / 2",
+            "bar_carplay.png",
+            "/api/carplay/front",
+            "",
+        )
+    )
+    return src[:idx] + bar_qml + src[idx:]
+
+
 def main():
     if len(sys.argv) < 3:
         print(
-            f"Usage: {sys.argv[0]} <AppHomeScreen_qml_eco3.0_dir> <out_dir> [AppStandbyClock_qml_eco3.0_dir] [ui_base_url]",
+            f"Usage: {sys.argv[0]} <AppHomeScreen_qml_eco3.0_dir> <out_dir> [AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url]",
             file=sys.stderr,
         )
         sys.exit(2)
@@ -596,7 +731,8 @@ def main():
     qml_dir = sys.argv[1]
     out_dir = sys.argv[2]
     standby_dir = sys.argv[3] if len(sys.argv) >= 4 and sys.argv[3] else ""
-    ui_base = sys.argv[4] if len(sys.argv) >= 5 else "file:///rw_data/ioniqapp/ui"
+    statusbar_dir = sys.argv[4] if len(sys.argv) >= 5 and sys.argv[4] else ""
+    ui_base = sys.argv[5] if len(sys.argv) >= 6 else "file:///rw_data/ioniqapp/ui"
 
     f_menu = os.path.join(qml_dir, "component", "QMenuPageNoDrag.qml")
     f_home = os.path.join(qml_dir, "HomeScreen", "QHMI_HomeScreenMain_Advanced.qml")
@@ -644,6 +780,18 @@ def main():
         meta_lines.append(f"STOCK_CONFIRM_SHA={cs_sha}")
         print("  Screen_AppStandbyClock_Confirm_Profile.qml stock sha:", cp_sha[:16])
         print("  Screen_AppStandbyClock_Confirm.qml stock sha:", cs_sha[:16])
+
+    if statusbar_dir:
+        f_sb = os.path.join(statusbar_dir, "main.qml")
+        if not os.path.isfile(f_sb):
+            raise FileNotFoundError(f"Missing firmware Statusbar QML file: {f_sb}")
+        sb_sha = sha256_file(f_sb)
+        with open(f_sb, "r", encoding="utf-8") as f:
+            sb_patched = patch_statusbar(f.read(), ui_base=ui_base)
+        with open(os.path.join(out_dir, "Statusbar_main.qml"), "w", encoding="utf-8") as f:
+            f.write(sb_patched)
+        meta_lines.append(f"STOCK_STATUSBAR_SHA={sb_sha}")
+        print("  Statusbar/main.qml stock sha:", sb_sha[:16])
 
     with open(os.path.join(out_dir, "qml_stock.sha256"), "w", encoding="utf-8") as f:
         f.write("\n".join(meta_lines) + "\n")

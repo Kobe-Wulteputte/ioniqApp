@@ -1,0 +1,231 @@
+#!/bin/sh
+# ioniq-canlog.sh - One-tap CAN/MCU logger from rotating DLT offline trace (/log_data/dltlog).
+# Captures TX (micommanager writes), RX (QCANControllerListener), SIG (onCAN_data_received),
+# raw MCU< / MCU>, and MARK timestamps into /rw_data/ioniqapp/logs/can/can-<ts>.txt (40 MB cap).
+# Usage: ioniq-canlog.sh {on|off|state|mark <text>|file|lines|size|keeper}
+set -u
+
+PATH=/usr/sbin:/sbin:/usr/bin:/bin:$PATH
+export PATH
+
+BASE=${IONIQAPP_BASE:-/rw_data/ioniqapp}
+LOGDIR="$BASE/logs"
+CANDIR="$LOGDIR/can"
+RUNDIR=/run/ioniqapp
+DLT=${IONIQAPP_DLTDIR:-/log_data/dltlog}
+mkdir -p "$CANDIR" "$RUNDIR" 2>/dev/null || { LOGDIR=/tmp; CANDIR=/tmp; RUNDIR=/tmp; }
+chsmack -a '_' "$LOGDIR" "$CANDIR" 2>/dev/null || true
+
+VIEW="$LOGDIR/can-log.log"
+PIDF="$RUNDIR/canlog.pid"
+CUR="$RUNDIR/canlog.cur"
+IDX="$RUNDIR/canlog.idx"
+MAXF="$RUNDIR/canlog.max"
+SUMF="$RUNDIR/canlog.sum"
+CAP_BYTES=41943040
+
+is_running() {
+    [ -f "$PIDF" ] || return 1
+    _p=$(cat "$PIDF" 2>/dev/null || echo "")
+    [ -n "$_p" ] && kill -0 "$_p" 2>/dev/null && grep -q 'ioniq-canlog' "/proc/$_p/cmdline" 2>/dev/null
+}
+
+file_size() {
+    wc -c < "$1" 2>/dev/null | tr -d ' ' || echo 0
+}
+
+do_pass() {
+    if [ "${IONIQAPP_MOCK:-0}" = "1" ] || ! command -v dlt-convert >/dev/null 2>&1 || ! ls "$DLT"/*.dlt >/dev/null 2>&1; then
+        if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
+            _ts=$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)
+            printf '%s  RX   0x2FC  00 00 00 00 00 00 00 94\n' "$_ts" >> "$CAP" 2>/dev/null || true
+            printf '%s  RX   0x036  00 00 00 00 00 00 00 00\n' "$_ts" >> "$CAP" 2>/dev/null || true
+            printf '%s  SIG  BMS_SoC=74.0%% Gear=P\n' "$_ts" >> "$CAP" 2>/dev/null || true
+        fi
+        return 0
+    fi
+    _cur=$(cat "$IDX" 2>/dev/null || echo "")
+    set -- $_cur
+    lf=${1:-}; li=${2:--1}
+    files=""
+    if [ -n "$lf" ]; then
+        files=$(ls "$DLT"/*.dlt 2>/dev/null | IQ_L="$lf" awk '{n=$0; sub(/.*\//,"",n); if (n >= ENVIRON["IQ_L"]) print}')
+    fi
+    [ -n "$files" ] || files=$(ls "$DLT"/*.dlt 2>/dev/null | tail -n 2)
+    for f in $files; do
+        k=${f##*/}
+        last=-1
+        [ "$k" = "$lf" ] && last=$li
+        dlt-convert -a "$f" 2>/dev/null | IQ_LAST="$last" IQ_MAXF="$MAXF" awk '
+            function nz(h) { sub(/^0+/, "", h); return (h == "") ? "0" : h }
+            function after(s, key,    i) { i = index(s, key); return i ? substr(s, i + length(key)) : "" }
+            BEGIN { l = ENVIRON["IQ_LAST"] + 0; m = l }
+            $1 ~ /^[0-9]+$/ && $2 ~ /^20[0-9][0-9]\// {
+                if ($1 + 0 <= l) next
+                if ($1 + 0 > m) m = $1 + 0
+                t = $3
+                if (index($0, "WRITE Data(")) {
+                    s = after(after($0, "WRITE Data("), ") "); sub(/\].*/, "", s); n = split(s, b, " ")
+                    if (n >= 15 && b[1] == "aa" && b[2] == "04" && b[4] == "0b") {
+                        d = b[8]; for (j = 9; j <= 15; j++) d = d " " b[j]
+                        print t "  TX   0x" nz(b[5] b[6]) "  " d
+                    } else print t "  MCU> " s
+                } else if (index($0, "READ Data(")) {
+                    s = after(after($0, "READ Data("), ") "); sub(/\].*/, "", s); print t "  MCU< " s
+                } else if (index($0, "debugCANFrame")) {
+                    s = after($0, "CAN ID: "); sub(/"\].*/, "", s)
+                    id = s; sub(/,.*/, "", id); dd = after(s, "Data: "); sub(/ +$/, "", dd)
+                    print t "  RX   " id "  " dd
+                } else if (index($0, "onCAN_data_received")) {
+                    s = after(after(after($0, "onCAN_data_received"), "]["), "] "); sub(/\]$/, "", s)
+                    print t "  SIG  " s
+                }
+            }
+            END { print m > ENVIRON["IQ_MAXF"] }
+        ' >> "$CAP" 2>/dev/null || true
+        printf '%s %s\n' "$k" "$(cat "$MAXF" 2>/dev/null || echo -1)" > "$IDX"
+    done
+}
+
+write_view() {
+    _state=$1
+    _sum=${2:-}
+    _lines=$(wc -l < "$CAP" 2>/dev/null | tr -d ' ' || echo 0)
+    {
+        echo "==== CAN Bus Logger: $_state ===="
+        echo "Capture: can/${CAP##*/} ($_lines lines)"
+        echo "Legend: TX=HU sent, RX=received, SIG=decoded, MARK=manual/app marker"
+        [ -n "$_sum" ] && [ -f "$_sum" ] && cat "$_sum"
+        echo "---- Latest 50 TX / RX / SIG / MARK lines ----"
+        grep -v -e ' MCU< ' -e ' MCU> ' "$CAP" 2>/dev/null | grep -v '^#' | tail -n 50
+    } > "$VIEW.n" 2>/dev/null && mv -f "$VIEW.n" "$VIEW" 2>/dev/null || true
+    chsmack -a '_' "$VIEW" "$CAP" 2>/dev/null || true
+}
+
+build_summary() {
+    awk '
+        $1 !~ /^[0-9][0-9]:/ { next }
+        $2 == "TX" || $2 == "RX" { c[$2 "_" $3]++ }
+        { n[$2]++ }
+        END {
+            for (k in n) printf "  %-6s %d\n", k, n[k]
+            for (k in c) printf "  %-14s %d\n", k, c[k]
+        }
+    ' "$CAP" 2>/dev/null | sort -k2 -n -r | head -n 30 > "$SUMF.raw" 2>/dev/null || true
+    {
+        echo "---- Message counts (type & top IDs) ----"
+        cat "$SUMF.raw" 2>/dev/null || true
+    } > "$SUMF"
+    rm -f "$SUMF.raw" 2>/dev/null || true
+}
+
+run_keeper() {
+    CAP=$(cat "$CUR" 2>/dev/null || echo "")
+    [ -n "$CAP" ] || exit 1
+    : > "$IDX"
+    trap 'exit 0' TERM INT
+    while :; do
+        if [ "$(file_size "$CAP")" -gt "$CAP_BYTES" ]; then
+            printf '%s  MARK 40 MB cap reached - stopped\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" >> "$CAP"
+            build_summary
+            write_view "stopped (40 MB cap)" "$SUMF"
+            rm -f "$PIDF" 2>/dev/null || true
+            exit 0
+        fi
+        do_pass
+        _started=$(sed -n '1s/^# started //p' "$CAP" 2>/dev/null || echo "")
+        write_view "ON since ${_started:-now}"
+        sleep 5
+    done
+}
+
+case "${1:-state}" in
+    on)
+        if is_running; then
+            echo "already_on"
+            exit 0
+        fi
+        if [ "${IONIQAPP_MOCK:-0}" != "1" ]; then
+            if ! command -v dlt-convert >/dev/null 2>&1; then
+                echo "err:no_dlt_convert"
+                exit 1
+            fi
+            if ! ls "$DLT"/*.dlt >/dev/null 2>&1; then
+                echo "err:no_dlt_files"
+                exit 1
+            fi
+        fi
+        CAP="$CANDIR/can-$(date '+%Y%m%d-%H%M%S' 2>/dev/null || echo 0).txt"
+        {
+            echo "# started $(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 0)"
+            echo "# columns: time type id data"
+        } > "$CAP"
+        printf '%s\n' "$CAP" > "$CUR"
+        chsmack -a '_' "$CAP" "$CUR" 2>/dev/null || true
+        if command -v setsid >/dev/null 2>&1; then
+            setsid /bin/sh "$0" keeper </dev/null >/dev/null 2>&1 &
+        else
+            nohup /bin/sh "$0" keeper </dev/null >/dev/null 2>&1 &
+        fi
+        echo $! > "$PIDF"
+        chsmack -a '_' "$PIDF" 2>/dev/null || true
+        echo "started:${CAP##*/}"
+        ;;
+    off)
+        if ! is_running; then
+            echo "already_off"
+            exit 0
+        fi
+        _p=$(cat "$PIDF" 2>/dev/null || echo "")
+        [ -n "$_p" ] && { kill -TERM "-$_p" 2>/dev/null || kill "$_p" 2>/dev/null || true; }
+        rm -f "$PIDF" 2>/dev/null || true
+        CAP=$(cat "$CUR" 2>/dev/null || echo "")
+        if [ -n "$CAP" ] && [ -f "$CAP" ]; then
+            do_pass
+            printf '%s  MARK logging stopped\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" >> "$CAP"
+            build_summary
+            write_view "stopped $(date '+%H:%M:%S' 2>/dev/null || echo 0)" "$SUMF"
+            echo "stopped:${CAP##*/}:$(wc -l < "$CAP" 2>/dev/null | tr -d ' ')"
+        else
+            echo "stopped::0"
+        fi
+        ;;
+    mark)
+        is_running || { echo "not_running"; exit 0; }
+        shift
+        _txt=$(printf '%s' "$*" | tr -d '\r\n' | cut -c1-120)
+        [ -n "$_txt" ] || _txt="marker"
+        CAP=$(cat "$CUR" 2>/dev/null || echo "")
+        if [ -n "$CAP" ] && [ -f "$CAP" ]; then
+            printf '%s  MARK %s\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" "$_txt" >> "$CAP"
+            write_view "ON (marked)"
+        fi
+        echo "marked:$_txt"
+        ;;
+    keeper)
+        run_keeper
+        ;;
+    state)
+        is_running && echo "on" || echo "off"
+        ;;
+    file)
+        if [ -f "$CUR" ]; then
+            _c=$(cat "$CUR" 2>/dev/null || echo "")
+            [ -f "$_c" ] && echo "can/${_c##*/}" || echo ""
+        else
+            echo ""
+        fi
+        ;;
+    lines)
+        _c=$(cat "$CUR" 2>/dev/null || echo "")
+        [ -n "$_c" ] && [ -f "$_c" ] && wc -l < "$_c" 2>/dev/null | tr -d ' ' || echo 0
+        ;;
+    size)
+        _c=$(cat "$CUR" 2>/dev/null || echo "")
+        [ -n "$_c" ] && [ -f "$_c" ] && file_size "$_c" || echo 0
+        ;;
+    *)
+        echo "Usage: $0 {on|off|state|mark <text>|file|lines|size|keeper}" >&2
+        exit 2
+        ;;
+esac

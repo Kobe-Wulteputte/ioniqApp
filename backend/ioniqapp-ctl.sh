@@ -254,6 +254,692 @@ cmd_confirm_disable() {
 }
 
 # ============================================================================
+# SHARED TIER 1 + TIER 2 FEATURES (Vehicle, Status Bar, OTA, Star Key, Logs, CAN, USB)
+# ============================================================================
+BIN_DIR="$BASE/bin"
+LOG_DIR="$BASE/logs"
+mkdir -p "$LOG_DIR" "$LOG_DIR/can" 2>/dev/null || true
+
+helper_path() {
+    if [ -x "$BIN_DIR/$1" ]; then
+        echo "$BIN_DIR/$1"
+    else
+        _self_dir=${0%/*}
+        [ -x "$_self_dir/$1" ] && echo "$_self_dir/$1" || echo "$BIN_DIR/$1"
+    fi
+}
+
+statusbar_enabled() {
+    [ ! -f "$BASE/no_statusbar" ]
+}
+
+statusbar_is_bound() {
+    grep -q ' /app/share/Statusbar/qml_eco3.0/main.qml ' /proc/mounts 2>/dev/null
+}
+
+emit_tier12_status_json() {
+    _h_pc=$(helper_path ioniq-precond.sh)
+    _h_ota=$(helper_path ioniq-ota.sh)
+    _h_sk=$(helper_path ioniq-starkey.sh)
+    _h_rc=$(helper_path ioniq-rclimate.sh)
+    _h_can=$(helper_path ioniq-canlog.sh)
+
+    pc_run=false; pc_el=0
+    if [ -x "$_h_pc" ]; then
+        [ "$(/bin/sh "$_h_pc" state 2>/dev/null)" = "on" ] && pc_run=true
+        pc_el=$(/bin/sh "$_h_pc" elapsed 2>/dev/null || echo 0)
+        case "$pc_el" in ''|*[!0-9]*) pc_el=0 ;; esac
+    fi
+
+    ota_en=false; ota_w=false; ota_cl="unknown"; ota_last="none"
+    if [ -x "$_h_ota" ]; then
+        [ "$(/bin/sh "$_h_ota" state 2>/dev/null)" = "on" ] && ota_en=true
+        [ "$(/bin/sh "$_h_ota" watcher_state 2>/dev/null)" = "running" ] && ota_w=true
+        ota_cl=$(/bin/sh "$_h_ota" client_state 2>/dev/null || echo "unknown")
+        ota_last=$(/bin/sh "$_h_ota" last_check 2>/dev/null || echo "none")
+    fi
+
+    sk_mode="off"; sk_w=false
+    if [ -x "$_h_sk" ]; then
+        sk_mode=$(/bin/sh "$_h_sk" state 2>/dev/null || echo "off")
+        [ "$(/bin/sh "$_h_sk" watcher_state 2>/dev/null)" = "running" ] && sk_w=true
+    fi
+
+    rc_seats="off"; rc_log=false; rc_w=false
+    if [ -x "$_h_rc" ]; then
+        rc_seats=$(/bin/sh "$_h_rc" seatstate 2>/dev/null || echo "off")
+        [ "$(/bin/sh "$_h_rc" logstate 2>/dev/null)" = "on" ] && rc_log=true
+        [ "$(/bin/sh "$_h_rc" watcher_state 2>/dev/null)" = "running" ] && rc_w=true
+    fi
+
+    sb_en=false; statusbar_enabled && sb_en=true
+    sb_bd=false; statusbar_is_bound && sb_bd=true
+
+    can_run=false; can_file=""; can_lines=0; can_size=0
+    if [ -x "$_h_can" ]; then
+        [ "$(/bin/sh "$_h_can" state 2>/dev/null)" = "on" ] && can_run=true
+        can_file=$(/bin/sh "$_h_can" file 2>/dev/null || echo "")
+        can_lines=$(/bin/sh "$_h_can" lines 2>/dev/null || echo 0)
+        can_size=$(/bin/sh "$_h_can" size 2>/dev/null || echo 0)
+        case "$can_lines" in ''|*[!0-9]*) can_lines=0 ;; esac
+        case "$can_size" in ''|*[!0-9]*) can_size=0 ;; esac
+    fi
+
+    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","watcher":%s},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d}' \
+        "$pc_run" "$pc_el" \
+        "$ota_en" "$ota_w" "$(jesc "$ota_cl")" "$(jesc "$ota_last")" \
+        "$(jesc "$sk_mode")" "$sk_w" \
+        "$(jesc "$rc_seats")" "$rc_log" "$rc_w" \
+        "$sb_en" "$sb_bd" \
+        "$can_run" "$(jesc "$can_file")" "$can_lines" "$can_size"
+}
+
+run_bg() {
+    if command -v setsid >/dev/null 2>&1; then
+        setsid "$@" </dev/null >/dev/null 2>&1 &
+    else
+        nohup "$@" </dev/null >/dev/null 2>&1 &
+    fi
+}
+
+cmd_carplay_front() {
+    lang=$(get_lang)
+    _pop=$(helper_path ioniq-popup.sh)
+    if [ -f /tmp/session_appmgr.env ]; then
+        . /tmp/session_appmgr.env 2>/dev/null || true
+    fi
+    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -f /tmp/session_appmgr ]; then
+        DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/session_appmgr 2>/dev/null || echo "")
+    fi
+    export DBUS_SESSION_BUS_ADDRESS
+
+    if [ "${IONIQAPP_MOCK:-0}" = "1" ] || ! command -v dbus-send >/dev/null 2>&1 || [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+        if [ -x "$_pop" ]; then
+            if [ "$lang" = "en" ]; then
+                run_bg /bin/sh "$_pop" "Apple CarPlay" "No iPhone connected in CarPlay right now." 5000
+            else
+                run_bg /bin/sh "$_pop" "Apple CarPlay" "Nessun iPhone connesso a CarPlay al momento." 5000
+            fi
+        fi
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":true,"connected":false,"message":"No phone in CarPlay."}\n'
+        else
+            printf '{"ok":true,"connected":false,"message":"Nessun iPhone in CarPlay."}\n'
+        fi
+        return
+    fi
+
+    _en=$(dbus-send --session --print-reply --reply-timeout=3000 \
+        --dest=com.lge.hyundai.avn.appmanager /Information \
+        com.lge.avn.appmanager.info.ask_carplay_play_enable_status 2>&1 | tail -n 1 | tr -s ' ')
+    if [ "$(echo "$_en")" = "int32 1" ]; then
+        dbus-send --session --print-reply --reply-timeout=3000 \
+            --dest=com.lge.hyundai.avn.appmanager /transition \
+            com.lge.avn.appmanager.screentransition.request \
+            int32:304 int32:110 int32:41 int32:1 int32:0 >/dev/null 2>&1 || true
+        log "carplay_front: requested app 110 foreground"
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":true,"connected":true,"message":"Switching to Apple CarPlay."}\n'
+        else
+            printf '{"ok":true,"connected":true,"message":"Passaggio ad Apple CarPlay."}\n'
+        fi
+    else
+        log "carplay_front: no active CarPlay session ($_en)"
+        if [ -x "$_pop" ]; then
+            if [ "$lang" = "en" ]; then
+                run_bg /bin/sh "$_pop" "Apple CarPlay not connected" "Connect your iPhone first, then tap the CarPlay button again." 6000
+            else
+                run_bg /bin/sh "$_pop" "Apple CarPlay non connesso" "Collega prima il tuo iPhone, poi tocca di nuovo l'icona CarPlay." 6000
+            fi
+        fi
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":true,"connected":false,"message":"No phone connected to CarPlay."}\n'
+        else
+            printf '{"ok":true,"connected":false,"message":"Nessun iPhone connesso a CarPlay."}\n'
+        fi
+    fi
+}
+
+cmd_precond_start() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-precond.sh)
+    res=$(/bin/sh "$_h" start 2>/dev/null || echo "err")
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"running":true,"state":"%s","message":"Battery pre-conditioning requested (starts in ~1 min if pack < 21 C)."}\n' "$(jesc "$res")"
+    else
+        printf '{"ok":true,"running":true,"state":"%s","message":"Precondizionamento batteria richiesto (avvio in ~1 min se batteria < 21 C)."}\n' "$(jesc "$res")"
+    fi
+}
+
+cmd_precond_stop() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-precond.sh)
+    /bin/sh "$_h" stop >/dev/null 2>&1 || true
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"running":false,"message":"Battery pre-conditioning stopped."}\n'
+    else
+        printf '{"ok":true,"running":false,"message":"Precondizionamento batteria arrestato."}\n'
+    fi
+}
+
+cmd_precond_toggle() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-precond.sh)
+    _src=${IQ_EXTRA:-bar}
+    case "$_src" in bar|star|ui) ;; *) _src="bar" ;; esac
+    # Run toggle detached if called from statusbar so popup never stalls HTTP worker
+    if [ "$_src" = "bar" ]; then
+        if [ "$(/bin/sh "$_h" state 2>/dev/null)" = "on" ]; then
+            _next=false
+        else
+            _next=true
+        fi
+        run_bg /bin/sh "$_h" toggle bar
+        printf '{"ok":true,"running":%s,"message":"Pre-conditioning toggled."}\n' "$_next"
+        return
+    fi
+    res=$(/bin/sh "$_h" toggle "$_src" 2>/dev/null || echo "stopped")
+    if [ "$res" = "started" ]; then
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":true,"running":true,"message":"Battery pre-conditioning requested."}\n'
+        else
+            printf '{"ok":true,"running":true,"message":"Precondizionamento batteria richiesto."}\n'
+        fi
+    else
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":true,"running":false,"message":"Battery pre-conditioning stopped."}\n'
+        else
+            printf '{"ok":true,"running":false,"message":"Precondizionamento batteria arrestato."}\n'
+        fi
+    fi
+}
+
+cmd_ota_enable() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-ota.sh)
+    res=$(/bin/sh "$_h" on 2>/dev/null || echo "armed")
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"enabled":true,"state":"%s","message":"OTA updates blocked (Bluelink & SOS unaffected)."}\n' "$(jesc "$res")"
+    else
+        printf '{"ok":true,"enabled":true,"state":"%s","message":"Aggiornamenti OTA bloccati (Bluelink e SOS restano attivi)."}\n' "$(jesc "$res")"
+    fi
+}
+
+cmd_ota_disable() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-ota.sh)
+    /bin/sh "$_h" off >/dev/null 2>&1 || true
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"enabled":false,"message":"OTA update guard disabled (stock behavior restored)."}\n'
+    else
+        printf '{"ok":true,"enabled":false,"message":"Blocco OTA disattivato (comportamento originale ripristinato)."}\n'
+    fi
+}
+
+cmd_starkey_mode() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-starkey.sh)
+    _m=${IQ_EXTRA:-off}
+    case "$_m" in
+        control|precond|off) ;;
+        *) printf '{"ok":false,"error":"invalid_mode","message":"Invalid Star button mode."}\n'; return ;;
+    esac
+    /bin/sh "$_h" "$_m" >/dev/null 2>&1 || true
+    if [ "$lang" = "en" ]; then
+        case "$_m" in
+            control) printf '{"ok":true,"mode":"control","message":"Star button -> Open IONIQ Control (set Star to Home in car Settings)."}\n' ;;
+            precond) printf '{"ok":true,"mode":"precond","message":"Star button -> Toggle Battery Pre-conditioning."}\n' ;;
+            *)       printf '{"ok":true,"mode":"off","message":"Star button remap disabled (stock action only)."}\n' ;;
+        esac
+    else
+        case "$_m" in
+            control) printf '{"ok":true,"mode":"control","message":"Tasto Stella -> Apri IONIQ Control (imposta Stella su Home in Impostazioni auto)."}\n' ;;
+            precond) printf '{"ok":true,"mode":"precond","message":"Tasto Stella -> Attiva/ferma Precondizionamento batteria."}\n' ;;
+            *)       printf '{"ok":true,"mode":"off","message":"Rimappatura tasto Stella disattivata (solo azione di serie)."}\n' ;;
+        esac
+    fi
+}
+
+cmd_rclimate_seats() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-rclimate.sh)
+    _lvl=${IQ_EXTRA:-off}
+    case "$_lvl" in
+        off|6|7|8) ;;
+        *) printf '{"ok":false,"error":"invalid_level","message":"Invalid seat level."}\n'; return ;;
+    esac
+    /bin/sh "$_h" seats "$_lvl" >/dev/null 2>&1 || true
+    if [ "$lang" = "en" ]; then
+        case "$_lvl" in
+            6) printf '{"ok":true,"seats":"6","message":"Remote climate front seat heating: Low (level 1)."}\n' ;;
+            7) printf '{"ok":true,"seats":"7","message":"Remote climate front seat heating: Medium (level 2)."}\n' ;;
+            8) printf '{"ok":true,"seats":"8","message":"Remote climate front seat heating: High (level 3)."}\n' ;;
+            *) printf '{"ok":true,"seats":"off","message":"Remote climate front seat heating: OFF."}\n' ;;
+        esac
+    else
+        case "$_lvl" in
+            6) printf '{"ok":true,"seats":"6","message":"Sedili riscaldati clima remoto: Basso (livello 1)."}\n' ;;
+            7) printf '{"ok":true,"seats":"7","message":"Sedili riscaldati clima remoto: Medio (livello 2)."}\n' ;;
+            8) printf '{"ok":true,"seats":"8","message":"Sedili riscaldati clima remoto: Alto (livello 3)."}\n' ;;
+            *) printf '{"ok":true,"seats":"off","message":"Sedili riscaldati clima remoto: OFF."}\n' ;;
+        esac
+    fi
+}
+
+cmd_rclimate_log() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-rclimate.sh)
+    _v=${IQ_EXTRA:-off}
+    case "$_v" in
+        on|1|true) _v="on" ;;
+        *)         _v="off" ;;
+    esac
+    /bin/sh "$_h" log "$_v" >/dev/null 2>&1 || true
+    if [ "$lang" = "en" ]; then
+        [ "$_v" = "on" ] && printf '{"ok":true,"log_enabled":true,"message":"Remote climate logging enabled."}\n' \
+                         || printf '{"ok":true,"log_enabled":false,"message":"Remote climate logging disabled."}\n'
+    else
+        [ "$_v" = "on" ] && printf '{"ok":true,"log_enabled":true,"message":"Log clima remoto attivato."}\n' \
+                         || printf '{"ok":true,"log_enabled":false,"message":"Log clima remoto disattivato."}\n'
+    fi
+}
+
+cmd_statusbar_enable() {
+    lang=$(get_lang)
+    rm -f "$BASE/no_statusbar" 2>/dev/null || true
+    [ -x "$BIN_DIR/ioniqapp-boot.sh" ] && /bin/sh "$BIN_DIR/ioniqapp-boot.sh" bind-statusbar >/dev/null 2>&1 || true
+    sync 2>/dev/null || true
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"enabled":true,"message":"Status bar shortcuts enabled (active on newly launched apps & next boot)."}\n'
+    else
+        printf '{"ok":true,"enabled":true,"message":"Pulsanti rapidi barra di stato attivati (attivi sulle nuove app e al prossimo avvio)."}\n'
+    fi
+}
+
+cmd_statusbar_disable() {
+    lang=$(get_lang)
+    printf '1\n' > "$BASE/no_statusbar"
+    chmod 644 "$BASE/no_statusbar" 2>/dev/null || true
+    chsmack -a '_' "$BASE/no_statusbar" 2>/dev/null || true
+    [ -x "$BIN_DIR/ioniqapp-boot.sh" ] && /bin/sh "$BIN_DIR/ioniqapp-boot.sh" unbind-statusbar >/dev/null 2>&1 || true
+    sync 2>/dev/null || true
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"enabled":false,"message":"Status bar shortcuts disabled (stock bar restored on reload/reboot)."}\n'
+    else
+        printf '{"ok":true,"enabled":false,"message":"Pulsanti rapidi barra di stato disattivati (barra originale al riavvio)."}\n'
+    fi
+}
+
+cmd_popup_test() {
+    lang=$(get_lang)
+    _pop=$(helper_path ioniq-popup.sh)
+    if [ "$lang" = "en" ]; then
+        run_bg /bin/sh "$_pop" "IONIQ Control" "Native Hyundai system notification pop-up works!" 5000
+        printf '{"ok":true,"message":"Native system pop-up sent."}\n'
+    else
+        run_bg /bin/sh "$_pop" "IONIQ Control" "Notifica nativa di sistema Hyundai funzionante!" 5000
+        printf '{"ok":true,"message":"Notifica nativa di sistema inviata."}\n'
+    fi
+}
+
+cmd_canlog_start() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-canlog.sh)
+    res=$(/bin/sh "$_h" on 2>/dev/null || echo "err:failed")
+    case "$res" in
+        err:no_dlt_convert)
+            [ "$lang" = "en" ] && printf '{"ok":false,"error":"no_dlt","message":"CAN logger unavailable: dlt-convert not found."}\n' \
+                               || printf '{"ok":false,"error":"no_dlt","message":"Logger CAN non disponibile: dlt-convert assente."}\n'
+            return ;;
+        err:no_dlt_files)
+            [ "$lang" = "en" ] && printf '{"ok":false,"error":"no_dlt","message":"CAN logger unavailable: no DLT trace files in /log_data/dltlog."}\n' \
+                               || printf '{"ok":false,"error":"no_dlt","message":"Logger CAN non disponibile: nessun file DLT in /log_data/dltlog."}\n'
+            return ;;
+        err:*)
+            [ "$lang" = "en" ] && printf '{"ok":false,"error":"canlog_failed","message":"Failed to start CAN logger."}\n' \
+                               || printf '{"ok":false,"error":"canlog_failed","message":"Avvio logger CAN fallito."}\n'
+            return ;;
+    esac
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"running":true,"message":"CAN bus logging started (40 MB cap)."}\n'
+    else
+        printf '{"ok":true,"running":true,"message":"Registrazione bus CAN avviata (limite 40 MB)."}\n'
+    fi
+}
+
+cmd_canlog_stop() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-canlog.sh)
+    /bin/sh "$_h" off >/dev/null 2>&1 || true
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"running":false,"message":"CAN bus logging stopped and summarized."}\n'
+    else
+        printf '{"ok":true,"running":false,"message":"Registrazione bus CAN fermata e riepilogata."}\n'
+    fi
+}
+
+cmd_canlog_mark() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-canlog.sh)
+    _txt=$(printf '%s' "${IQ_EXTRA:-marker}" | tr -cd 'A-Za-z0-9 _.:+-' | cut -c1-80)
+    [ -n "$_txt" ] || _txt="marker"
+    res=$(/bin/sh "$_h" mark "$_txt" 2>/dev/null || echo "not_running")
+    if [ "$res" = "not_running" ]; then
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":false,"error":"not_running","message":"Start CAN logging first to drop a marker."}\n'
+        else
+            printf '{"ok":false,"error":"not_running","message":"Avvia prima il logger CAN per inserire un marker."}\n'
+        fi
+        return
+    fi
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"message":"Marker saved: %s"}\n' "$(jesc "$_txt")"
+    else
+        printf '{"ok":true,"message":"Marker salvato: %s"}\n' "$(jesc "$_txt")"
+    fi
+}
+
+# Resolve a safe log key ("app/<name>", "can/<name>", "tmp/<name>", "carplay/<name>") -> real file path
+resolve_log_path() {
+    _key=$1
+    case "$_key" in
+        *..*|*/*/*) return 1 ;;
+    esac
+    case "$_key" in
+        app/*)
+            _fn=${_key#app/}
+            printf '%s' "$_fn" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$' || return 1
+            echo "$LOG_DIR/$_fn"
+            ;;
+        can/*)
+            _fn=${_key#can/}
+            printf '%s' "$_fn" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$' || return 1
+            echo "$LOG_DIR/can/$_fn"
+            ;;
+        tmp/*)
+            _fn=${_key#tmp/}
+            case "$_fn" in
+                ioniqapp.log|ioniqapp-boot.log) echo "/tmp/$_fn" ;;
+                *) return 1 ;;
+            esac
+            ;;
+        carplay/*)
+            _fn=${_key#carplay/}
+            printf '%s' "$_fn" | grep -qE '^[A-Za-z0-9][A-Za-z0-9._-]*$' || return 1
+            echo "/rw_data/om/$_fn"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+cmd_logs_list() {
+    printf '{"ok":true,"files":['
+    first=1
+    emit_log_entry() {
+        _k=$1; _p=$2; _g=$3
+        [ -f "$_p" ] || return 0
+        _sz=$(wc -c < "$_p" 2>/dev/null | tr -d ' ' || echo 0)
+        case "$_sz" in ''|*[!0-9]*) _sz=0 ;; esac
+        if [ "$first" = "0" ]; then printf ','; fi
+        first=0
+        printf '{"key":"%s","name":"%s","group":"%s","size":%s}' \
+            "$(jesc "$_k")" "$(jesc "${_k#*/}")" "$(jesc "$_g")" "$_sz"
+    }
+    for _tf in /tmp/ioniqapp.log /tmp/ioniqapp-boot.log; do
+        [ -f "$_tf" ] && emit_log_entry "tmp/${_tf##*/}" "$_tf" "system"
+    done
+    for _af in "$LOG_DIR"/*.log "$LOG_DIR"/*.txt; do
+        [ -f "$_af" ] && emit_log_entry "app/${_af##*/}" "$_af" "app"
+    done
+    for _cf in "$LOG_DIR"/can/*.txt; do
+        [ -f "$_cf" ] && emit_log_entry "can/${_cf##*/}" "$_cf" "can"
+    done
+    if [ -d /rw_data/om ]; then
+        for _of in /rw_data/om/*.log /rw_data/om/*.txt /rw_data/om/*.status; do
+            [ -f "$_of" ] && emit_log_entry "carplay/${_of##*/}" "$_of" "carplay"
+        done
+    fi
+    printf ']}\n'
+}
+
+cmd_logs_read() {
+    _key=${IQ_EXTRA:-}
+    _p=$(resolve_log_path "$_key" 2>/dev/null || echo "")
+    if [ -z "$_p" ] || [ ! -f "$_p" ]; then
+        printf '{"ok":false,"error":"not_found","message":"Log file not found."}\n'
+        return
+    fi
+    _sz=$(wc -c < "$_p" 2>/dev/null | tr -d ' ' || echo 0)
+    case "$_sz" in ''|*[!0-9]*) _sz=0 ;; esac
+    # Read last 24 KB so JSON-escaped output fits comfortably within MAX_RESP (128 KB)
+    _trunc=false
+    if [ "$_sz" -gt 24576 ]; then
+        _trunc=true
+        _body=$(tail -c 24576 "$_p" 2>/dev/null | tr -cd '\11\12\15\40-\176' | jesc_stdin)
+    else
+        _body=$(tr -cd '\11\12\15\40-\176' < "$_p" 2>/dev/null | jesc_stdin)
+    fi
+    printf '{"ok":true,"key":"%s","size":%s,"truncated":%s,"content":"%s"}\n' \
+        "$(jesc "$_key")" "$_sz" "$_trunc" "$_body"
+}
+
+jesc_stdin() {
+    awk '
+        BEGIN { ORS=""; first=1 }
+        {
+            gsub(/\\/, "\\\\")
+            gsub(/"/, "\\\"")
+            gsub(/\r/, "")
+            gsub(/\t/, "\\t")
+            if (!first) printf "\\n"
+            first=0
+            printf "%s", $0
+        }
+    '
+}
+
+find_writable_usb() {
+    for m in $(awk '$2 ~ "^/media/usb" || $2 ~ "^/run/media" || $2 ~ "^/mnt/usb" {print $2}' /proc/mounts 2>/dev/null); do
+        mount -o remount,rw "$m" 2>/dev/null || true
+        if ( : > "$m/.iq_wtest" ) 2>/dev/null; then
+            rm -f "$m/.iq_wtest" 2>/dev/null || true
+            echo "$m"
+            return 0
+        fi
+    done
+    # Mock fallback for VM testing
+    if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
+        mkdir -p /tmp/mock-usb 2>/dev/null || true
+        echo "/tmp/mock-usb"
+        return 0
+    fi
+    return 1
+}
+
+cmd_logs_export() {
+    lang=$(get_lang)
+    _sel=${IQ_EXTRA:-}
+    _usb=$(find_writable_usb 2>/dev/null || echo "")
+    if [ -z "$_usb" ]; then
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":false,"error":"no_usb","message":"No writable USB stick found. Insert a FAT/exFAT drive and try again."}\n'
+        else
+            printf '{"ok":false,"error":"no_usb","message":"Nessuna chiavetta USB scrivibile trovata. Inserisci una USB FAT/exFAT e riprova."}\n'
+        fi
+        return
+    fi
+    _dest="$_usb/ioniq-logs-$(date '+%Y%m%d-%H%M%S' 2>/dev/null || echo 0)"
+    mkdir -p "$_dest" 2>/dev/null || true
+    _n=0; _kb=0
+    copy_one() {
+        _k=$1; _src=$2
+        [ -f "$_src" ] || return 0
+        _sub=${_k%%/*}
+        _bn=${_k#*/}
+        mkdir -p "$_dest/$_sub" 2>/dev/null || true
+        if cp -f "$_src" "$_dest/$_sub/$_bn" 2>/dev/null; then
+            _n=$((_n + 1))
+            _s=$(wc -c < "$_src" 2>/dev/null | tr -d ' ' || echo 0)
+            _kb=$((_kb + _s / 1024))
+        fi
+    }
+    if [ -n "$_sel" ]; then
+        _p=$(resolve_log_path "$_sel" 2>/dev/null || echo "")
+        [ -n "$_p" ] && copy_one "$_sel" "$_p"
+    else
+        for _tf in /tmp/ioniqapp.log /tmp/ioniqapp-boot.log; do
+            [ -f "$_tf" ] && copy_one "tmp/${_tf##*/}" "$_tf"
+        done
+        for _af in "$LOG_DIR"/*.log "$LOG_DIR"/*.txt; do
+            [ -f "$_af" ] && copy_one "app/${_af##*/}" "$_af"
+        done
+        for _cf in "$LOG_DIR"/can/*.txt; do
+            [ -f "$_cf" ] && copy_one "can/${_cf##*/}" "$_cf"
+        done
+        if [ -d /rw_data/om ]; then
+            for _of in /rw_data/om/*.log /rw_data/om/*.txt /rw_data/om/*.status; do
+                [ -f "$_of" ] && copy_one "carplay/${_of##*/}" "$_of"
+            done
+        fi
+    fi
+    sync 2>/dev/null || true
+    _dir_short=${_dest#"$_usb"/}
+    log "logs_export: copied $_n files (${_kb} KB) to $_dest"
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"Exported %d file(s) (%d KB) to USB (%s)."}\n' \
+            "$_n" "$_kb" "$(jesc "$_dir_short")" "$_n" "$_kb" "$(jesc "$_dir_short")"
+    else
+        printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"Esportati %d file (%d KB) su USB (%s)."}\n' \
+            "$_n" "$_kb" "$(jesc "$_dir_short")" "$_n" "$_kb" "$(jesc "$_dir_short")"
+    fi
+}
+
+cmd_logs_delete() {
+    lang=$(get_lang)
+    _key=${IQ_EXTRA:-}
+    _p=$(resolve_log_path "$_key" 2>/dev/null || echo "")
+    if [ -z "$_p" ] || [ ! -f "$_p" ]; then
+        [ "$lang" = "en" ] && printf '{"ok":false,"error":"not_found","message":"File not found."}\n' \
+                           || printf '{"ok":false,"error":"not_found","message":"File non trovato."}\n'
+        return
+    fi
+    # Refuse deleting active CAN capture
+    _h_can=$(helper_path ioniq-canlog.sh)
+    if [ -x "$_h_can" ] && [ "$(/bin/sh "$_h_can" state 2>/dev/null)" = "on" ]; then
+        _cur_can=$(cat /run/ioniqapp/canlog.cur 2>/dev/null || echo "")
+        if [ "$_p" = "$_cur_can" ]; then
+            [ "$lang" = "en" ] && printf '{"ok":false,"error":"in_use","message":"Cannot delete active CAN capture. Stop CAN logging first."}\n' \
+                               || printf '{"ok":false,"error":"in_use","message":"Impossibile eliminare la cattura CAN attiva. Ferma prima il logger."}\n'
+            return
+        fi
+    fi
+    case "$_key" in
+        tmp/*) : > "$_p" 2>/dev/null || true ;;
+        *)     rm -f "$_p" 2>/dev/null || true ;;
+    esac
+    sync 2>/dev/null || true
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"message":"Deleted %s."}\n' "$(jesc "${_key#*/}")"
+    else
+        printf '{"ok":true,"message":"Eliminato %s."}\n' "$(jesc "${_key#*/}")"
+    fi
+}
+
+cmd_usb_list() {
+    printf '{"ok":true,"files":['
+    first=1
+    _mounts=$(awk '$2 ~ "^/media/usb" || $2 ~ "^/run/media" || $2 ~ "^/mnt/usb" {print $2}' /proc/mounts 2>/dev/null)
+    if [ -z "$_mounts" ] && [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
+        mkdir -p /tmp/mock-usb 2>/dev/null || true
+        if [ ! -f /tmp/mock-usb/demo_info.sh ]; then
+            printf '#!/bin/sh\necho "Hello from USB stick! Uptime: $(uptime)"\necho "RESULT: Demo USB script completed OK"\n' > /tmp/mock-usb/demo_info.sh
+        fi
+        _mounts="/tmp/mock-usb"
+    fi
+    for m in $_mounts; do
+        [ -d "$m" ] || continue
+        for f in "$m"/*.sh "$m"/*/*.sh; do
+            [ -f "$f" ] || continue
+            _bn=${f##*/}
+            case "$_bn" in ._*) continue ;; esac
+            _sz=$(wc -c < "$f" 2>/dev/null | tr -d ' ' || echo 0)
+            case "$_sz" in ''|*[!0-9]*) _sz=0 ;; esac
+            if [ "$first" = "0" ]; then printf ','; fi
+            first=0
+            printf '{"path":"%s","name":"%s","mount":"%s","size":%s}' \
+                "$(jesc "$f")" "$(jesc "$_bn")" "$(jesc "$m")" "$_sz"
+        done
+    done
+    printf ']}\n'
+}
+
+cmd_usb_run() {
+    lang=$(get_lang)
+    _path=${IQ_EXTRA:-}
+    case "$_path" in
+        *..*)
+            printf '{"ok":false,"error":"invalid_path","message":"Invalid file path."}\n'
+            return ;;
+        /media/usb/*|/run/media/*|/mnt/usb/*|/tmp/mock-usb/*) ;;
+        *)
+            [ "$lang" = "en" ] && printf '{"ok":false,"error":"invalid_path","message":"Only scripts on mounted USB drives can be executed."}\n' \
+                               || printf '{"ok":false,"error":"invalid_path","message":"Solo gli script su chiavette USB montate possono essere eseguiti."}\n'
+            return ;;
+    esac
+    if [ ! -f "$_path" ]; then
+        [ "$lang" = "en" ] && printf '{"ok":false,"error":"not_found","message":"USB script not found."}\n' \
+                           || printf '{"ok":false,"error":"not_found","message":"Script USB non trovato."}\n'
+        return
+    fi
+    _bn=${_path##*/}
+    _rundir="$BASE/run"
+    _log="$LOG_DIR/usb-run.log"
+    _pop=$(helper_path ioniq-popup.sh)
+    mkdir -p "$_rundir" "$LOG_DIR" 2>/dev/null || true
+    cp -f "$_path" "$_rundir/$_bn" 2>/dev/null || {
+        printf '{"ok":false,"error":"copy_failed","message":"Failed to stage USB file."}\n'
+        return
+    }
+    chmod 755 "$_rundir/$_bn" 2>/dev/null || true
+    chsmack -a '_' "$_rundir/$_bn" 2>/dev/null || true
+
+    # Launch detached so long scripts never hit HTTP timeout; writes usb-run.log + native popup on exit
+    run_bg /bin/sh -c '
+        F=$1; BN=$2; L=$3; POP=$4; LANG=$5
+        {
+            echo "[$(date "+%Y-%m-%d %H:%M:%S" 2>/dev/null || echo 0)] RUN $BN (uid $(id -u))"
+            "$F"; rc=$?
+            if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
+                /bin/sh "$F"; rc=$?
+            fi
+            echo "[exit $rc]"
+        } > "$L" 2>&1
+        chsmack -a "_" "$L" 2>/dev/null || true
+        sync 2>/dev/null || true
+        res=$(grep -a "RESULT:" "$L" 2>/dev/null | tail -n 1 | sed "s/.*RESULT: *//")
+        [ -n "$res" ] || res=$(grep -a -v "^\[exit " "$L" 2>/dev/null | grep -a "[^[:space:]]" | tail -n 1)
+        if [ -x "$POP" ]; then
+            if [ "$rc" = "0" ]; then
+                [ "$LANG" = "en" ] && /bin/sh "$POP" "$BN - Finished" "${res:-Completed OK} (see Logs: usb-run.log)" 9000 \
+                                   || /bin/sh "$POP" "$BN - Completato" "${res:-Eseguito OK} (vedi Log: usb-run.log)" 9000
+            else
+                [ "$LANG" = "en" ] && /bin/sh "$POP" "$BN - Failed (exit $rc)" "${res:-Error} (see Logs: usb-run.log)" 10000 \
+                                   || /bin/sh "$POP" "$BN - Errore (exit $rc)" "${res:-Errore} (vedi Log: usb-run.log)" 10000
+            fi
+        fi
+    ' _ "$_rundir/$_bn" "$_bn" "$_log" "$_pop" "$lang"
+
+    log "usb_run: started $_path -> $_log"
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"message":"Started %s as root (output -> usb-run.log)."}\n' "$(jesc "$_bn")"
+    else
+        printf '{"ok":true,"message":"Avviato %s come root (output -> usb-run.log)."}\n' "$(jesc "$_bn")"
+    fi
+}
+
+# ============================================================================
 # MOCK MODE (for VM visual/touch testing where no physical BCM4359 radio exists)
 # ============================================================================
 MOCK_STATE=/tmp/ioniqapp-mock.env
@@ -315,8 +1001,9 @@ run_mock() {
             cf_bd=false; confirm_is_bound && cf_bd=true
             ssh_cmd_m=""
             [ -n "$M_WIFI_IP" ] && ssh_cmd_m="ssh -p $SSH_PORT sinon@$M_WIFI_IP"
-            printf '{"ok":true,"mock":true,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},"carplay":{"installed":true,"autostart":%s,"service_enabled":true,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":false,"wiredboot":false,"hudshim_loaded":true,"hudshim_active":%s,"hudshim_enabled":true,"ap_ssid":"IONIQ6-CarPlay","reboot_pending":%s,"ev_soc":""},"ssh":{"running":%s,"port":%d,"binary_present":true,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":true,"iface":"wlan0","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"fe80::292:a5ff:fe5d:5b5e","mac":"00:92:a5:5d:5b:5e","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":1843200,"tx_bytes":4920110},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"CE_E.EUR.S5W_L.001.001.260128","car_type":"55","lcd_type":"4"}}\n' \
-                "$cur_lang" "$cf_en" "$cf_bd" \
+            t12_json=$(emit_tier12_status_json)
+            printf '{"ok":true,"mock":true,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":true,"autostart":%s,"service_enabled":true,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":false,"wiredboot":false,"hudshim_loaded":true,"hudshim_active":%s,"hudshim_enabled":true,"ap_ssid":"IONIQ6-CarPlay","reboot_pending":%s,"ev_soc":""},"ssh":{"running":%s,"port":%d,"binary_present":true,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":true,"iface":"wlan0","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"fe80::292:a5ff:fe5d:5b5e","mac":"00:92:a5:5d:5b:5e","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":1843200,"tx_bytes":4920110},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"CE_E.EUR.S5W_L.001.001.260128","car_type":"55","lcd_type":"4"}}\n' \
+                "$cur_lang" "$cf_en" "$cf_bd" "$t12_json" \
                 "$cp_auto_b" "$cp_shim_b" "$cp_ap_b" "$cp_ap_b" "$cp_ap_b" "$cp_rb_b" \
                 "$ssh_b" "$SSH_PORT" "$(jesc "$M_WIFI_IP")" "$(jesc "$ssh_cmd_m")" \
                 "$(jesc "$M_WIFI_MODE")" "$conn" "$(jesc "$M_WIFI_SSID")" "$(jesc "$M_WIFI_BSSID")" \
@@ -450,6 +1137,27 @@ run_mock() {
         confirm_disable)
             cmd_confirm_disable
             ;;
+        carplay_front)     cmd_carplay_front ;;
+        precond_start)     cmd_precond_start ;;
+        precond_stop)      cmd_precond_stop ;;
+        precond_toggle)    cmd_precond_toggle ;;
+        ota_enable)        cmd_ota_enable ;;
+        ota_disable)       cmd_ota_disable ;;
+        starkey_mode)      cmd_starkey_mode ;;
+        rclimate_seats)    cmd_rclimate_seats ;;
+        rclimate_log)      cmd_rclimate_log ;;
+        statusbar_enable)  cmd_statusbar_enable ;;
+        statusbar_disable) cmd_statusbar_disable ;;
+        popup_test)        cmd_popup_test ;;
+        canlog_start)      cmd_canlog_start ;;
+        canlog_stop)       cmd_canlog_stop ;;
+        canlog_mark)       cmd_canlog_mark ;;
+        logs_list)         cmd_logs_list ;;
+        logs_read)         cmd_logs_read ;;
+        logs_export)       cmd_logs_export ;;
+        logs_delete)       cmd_logs_delete ;;
+        usb_list)          cmd_usb_list ;;
+        usb_run)           cmd_usb_run ;;
         *)
             printf '{"ok":false,"error":"unknown_action"}\n'
             ;;
@@ -818,9 +1526,10 @@ cmd_status() {
     cur_lang=$(get_lang)
     cf_en=false; confirm_skip_enabled && cf_en=true
     cf_bd=false; confirm_is_bound && cf_bd=true
+    t12_json=$(emit_tier12_status_json)
 
-    printf '{"ok":true,"mock":false,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},"carplay":{"installed":%s,"autostart":%s,"service_enabled":%s,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":%s,"wiredboot":%s,"hudshim_loaded":%s,"hudshim_active":%s,"hudshim_enabled":%s,"ap_ssid":"%s","reboot_pending":%s,"ev_soc":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":%s,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":%s,"iface":"%s","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"%s","mac":"%s","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":%s,"tx_bytes":%s},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"%s","car_type":"%s","lcd_type":"%s"}}\n' \
-        "$cur_lang" "$cf_en" "$cf_bd" \
+    printf '{"ok":true,"mock":false,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":%s,"autostart":%s,"service_enabled":%s,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":%s,"wiredboot":%s,"hudshim_loaded":%s,"hudshim_active":%s,"hudshim_enabled":%s,"ap_ssid":"%s","reboot_pending":%s,"ev_soc":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":%s,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":%s,"iface":"%s","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"%s","mac":"%s","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":%s,"tx_bytes":%s},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"%s","car_type":"%s","lcd_type":"%s"}}\n' \
+        "$cur_lang" "$cf_en" "$cf_bd" "$t12_json" \
         "$cp_installed" "$cp_autostart" "$cp_svc" "$cp_shim" "$cp_iap2bt" "$ap_active" "$cp_starting" "$cp_wiredboot" \
         "$cp_hud_loaded" "$cp_hud_active" "$cp_hud_enabled" "$(jesc "$ap_ssid")" "$cp_reboot_pending" "$(jesc "$ev_soc")" \
         "$ssh_run" "$SSH_PORT" "$ssh_bin" "$(jesc "$ssh_ip")" "$(jesc "$ssh_cmd")" \
@@ -1672,5 +2381,26 @@ case "$ACTION" in
     set_lang)              cmd_set_lang ;;
     confirm_enable)        cmd_confirm_enable ;;
     confirm_disable)       cmd_confirm_disable ;;
+    carplay_front)         cmd_carplay_front ;;
+    precond_start)         cmd_precond_start ;;
+    precond_stop)          cmd_precond_stop ;;
+    precond_toggle)        cmd_precond_toggle ;;
+    ota_enable)            cmd_ota_enable ;;
+    ota_disable)           cmd_ota_disable ;;
+    starkey_mode)          cmd_starkey_mode ;;
+    rclimate_seats)        cmd_rclimate_seats ;;
+    rclimate_log)          cmd_rclimate_log ;;
+    statusbar_enable)      cmd_statusbar_enable ;;
+    statusbar_disable)     cmd_statusbar_disable ;;
+    popup_test)            cmd_popup_test ;;
+    canlog_start)          cmd_canlog_start ;;
+    canlog_stop)           cmd_canlog_stop ;;
+    canlog_mark)           cmd_canlog_mark ;;
+    logs_list)             cmd_logs_list ;;
+    logs_read)             cmd_logs_read ;;
+    logs_export)           cmd_logs_export ;;
+    logs_delete)           cmd_logs_delete ;;
+    usb_list)              cmd_usb_list ;;
+    usb_run)               cmd_usb_run ;;
     *)                     printf '{"ok":false,"error":"unknown_action"}\n' ;;
 esac

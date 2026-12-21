@@ -31,6 +31,7 @@ Rectangle {
     property string text: ""
     property string title: "Password Wi-Fi"
     property string subtitle: ""
+    property string placeholderText: ""
     property bool passwordMode: true
     property bool showPassword: false
     property string confirmLabel: "Connetti"
@@ -179,7 +180,7 @@ Rectangle {
                     anchors.leftMargin: 18
                     anchors.rightMargin: 10
                     textFormat: Text.PlainText
-                    text: kbRoot.text.length > 0 ? kbRoot.maskedText() : (kbRoot.passwordMode ? t("Inserisci password...", "Enter password...") : t("Inserisci nome rete (SSID)...", "Enter network name (SSID)..."))
+                    text: kbRoot.text.length > 0 ? kbRoot.maskedText() : (kbRoot.placeholderText.length > 0 ? kbRoot.placeholderText : (kbRoot.passwordMode ? t("Inserisci password...", "Enter password...") : t("Inserisci nome rete (SSID)...", "Enter network name (SSID)...")))
                     color: kbRoot.text.length > 0 ? cText : cTextSub
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 30
