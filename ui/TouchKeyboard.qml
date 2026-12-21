@@ -8,7 +8,7 @@ import QtQuick 2.3
 Rectangle {
     id: kbRoot
     property bool isDay: true
-    property string lang: "it"
+    property string lang: "en"
     function t(it, en) { return lang === "en" ? en : it; }
 
     property string cBg:          isDay ? "#EAEEF1" : "#151B22"
@@ -29,7 +29,7 @@ Rectangle {
     radius: 14
 
     property string text: ""
-    property string title: "Password Wi-Fi"
+    property string title: "Wi-Fi Password"
     property string subtitle: ""
     property string placeholderText: ""
     property bool passwordMode: true
