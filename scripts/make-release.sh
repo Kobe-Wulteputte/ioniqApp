@@ -31,11 +31,11 @@ B="$D/build/release/ioniqapp"
 
 # Rebuild automatically if bundle is missing or older than any source file
 NEED_BUILD=0
-for req in "$B/bin/ioniqappd" "$B/bin/ioniqtermd" "$B/bin/ioniq-qmlpatch" "$B/bin/collect_logs.sh" "$B/SHA256SUMS"; do
+for req in "$B/bin/ioniqappd" "$B/bin/ioniqtermd" "$B/bin/ioniq-qmlpatch" "$B/bin/collect_logs.sh" "$B/payload.sh" "$B/SHA256SUMS"; do
     [ -s "$req" ] || { NEED_BUILD=1; break; }
 done
 if [ "$NEED_BUILD" -eq 0 ]; then
-    if [ -n "$(find "$D/backend" "$D/ui" "$D/systemd" "$D/Makefile" -type f -newer "$B/SHA256SUMS" 2>/dev/null | head -n 1)" ]; then
+    if [ -n "$(find "$D/backend" "$D/ui" "$D/systemd" "$D/deploy/payload.sh" "$D/Makefile" -type f -newer "$B/SHA256SUMS" 2>/dev/null | head -n 1)" ]; then
         NEED_BUILD=1
     fi
 fi
@@ -104,21 +104,21 @@ INSTALL_README = f"""IONIQ Tools / ioniqApp ({ver}) — Ready-to-Use USB Stick P
 Native OOTB IONIQ Control + Terminal suite for rooted Hyundai/Kia Gen5W_L (eco3.0, 1920x720)
 
 HOW TO INSTALL OR UPDATE (LIVE ~5 SECONDS · NO REBOOT · NO TERMINAL NEEDED):
-  1. If your USB stick ALREADY has addioCable (Wireless CarPlay / Android Auto),
-     rename its existing 'payload.sh' to 'payload.carplay.sh' first so both tools
-     stay active on the same stick! (If you run './install.sh' on Mac/Linux, it
-     does this automatically.)
-  2. Copy ALL files and folders from this zip ('payload.sh', 'ioniqapp',
-     'deploy-ioniqapp', 'SHA256SUMS') directly onto the main (top) folder of your
+  1. Copy ALL files and folders from this zip ('payload.sh', 'ioniqapp',
+     'deploy-ioniqapp') directly onto the main (top) folder of your
      FAT32/exFAT jailbreak USB stick (for example E:\\payload.sh, NOT in a subfolder).
-  3. In your car (parked, car ON in READY mode, Home screen finished loading):
+     - Coexisting with addioCable (Wireless CarPlay / Android Auto)?
+       With addioCable v1.1.9+ and IONIQ Tools v2.2.0+, simply unzip BOTH packages
+       onto the same USB stick root in EITHER order (click Replace on 'payload.sh' —
+       no renaming needed!). Both tools chain automatically!
+  2. In your car (parked, car ON in READY mode, Home screen finished loading):
      Plug the USB stick into the front USB data port.
-  4. Wait ~5-10 seconds (NO reboot!):
+  3. Wait ~5-10 seconds (NO reboot unless addioCable is also deploying):
      - If your car software isn't compatible, it changes NOTHING and writes why
        to 'IONIQAPP-INSTALL.log' on the stick.
      - If compatible, a popup "IONIQ Tools - Installed" appears and the Home screen
        reloads live!
-  5. Unplug the USB stick, swipe to the last Home screen page, and tap
+  4. Unplug the USB stick, swipe to the last Home screen page, and tap
      'IONIQ Control' or 'Terminal'!
 
 HOW TO COLLECT LOGS FOR A BUG REPORT (NO REBOOT):
@@ -141,8 +141,9 @@ HOW TO COLLECT DIAGNOSTIC LOGS (~10 SECONDS · NO REBOOT · CHANGES NOTHING):
   1. Copy ALL files and folders from this zip ('payload.sh', 'ioniqapp',
      'collect-ioniqapp') directly onto the main (top) folder of your FAT32/exFAT
      jailbreak USB stick.
-     - Tip: If you also use addioCable on this stick and want to keep its payload,
-       rename your old 'payload.sh' to 'payload.carplay.sh' before copying.
+     - Tip: With addioCable v1.1.9+ and IONIQ Tools v2.2.0+, you can unzip onto an
+       existing addioCable stick in either order (click Replace on 'payload.sh' — no
+       renaming needed!).
   2. Turn your car ON (READY mode, parked) right after reproducing the issue.
   3. Plug the USB stick into the car's front USB data port and wait ~10-15 seconds
      until the car screen pops up "IONIQ Tools - Logs Ready".
@@ -198,6 +199,8 @@ with zipfile.ZipFile(inst_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
                 continue
             full = os.path.join(root, fn)
             rel = os.path.relpath(full, usb_dir).replace(os.sep, "/")
+            if rel == "SHA256SUMS":
+                continue
             add_file(zf, rel, full)
     # Non-empty 2-byte marker avoids 0-byte cluster issues on Linux 4.1 exFAT
     add_text(zf, "deploy-ioniqapp", "1\n")
@@ -211,6 +214,7 @@ col_path = os.path.join(zips_dir, "IONIQ-Tools-USB-Collect-Logs.zip")
 with zipfile.ZipFile(col_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
     add_text(zf, "README-FIRST.txt", COLLECT_README)
     add_file(zf, "payload.sh", os.path.join(usb_dir, "payload.sh"), exec_bit=True)
+    add_file(zf, "ioniqapp/payload.sh", os.path.join(usb_dir, "payload.sh"), exec_bit=True)
     add_file(zf, "ioniqapp/bin/collect_logs.sh", os.path.join(usb_dir, "ioniqapp", "bin", "collect_logs.sh"), exec_bit=True)
     add_file(zf, "ioniqapp/bin/ioniq-popup.sh", os.path.join(usb_dir, "ioniqapp", "bin", "ioniq-popup.sh"), exec_bit=True)
     add_text(zf, "collect-ioniqapp", "1\n")
@@ -224,6 +228,7 @@ uninst_path = os.path.join(zips_dir, "IONIQ-Tools-USB-Uninstall.zip")
 with zipfile.ZipFile(uninst_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
     add_text(zf, "README-FIRST.txt", UNINSTALL_README)
     add_file(zf, "payload.sh", os.path.join(usb_dir, "payload.sh"), exec_bit=True)
+    add_file(zf, "ioniqapp/payload.sh", os.path.join(usb_dir, "payload.sh"), exec_bit=True)
     add_file(zf, "ioniqapp/bin/ioniq-popup.sh", os.path.join(usb_dir, "ioniqapp", "bin", "ioniq-popup.sh"), exec_bit=True)
     add_text(zf, "uninstall-ioniqapp", "1\n")
     lic = os.path.join(repo_dir, "LICENSE")

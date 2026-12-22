@@ -2,6 +2,16 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.2.0] — 2026-12-22
+
+### Added
+- **Zero-Rename Bidirectional Coexistence & All-in-One (`IONIQ-AIO-USB-*.zip`) Support (`deploy/payload.sh`, `Makefile`, `scripts/make-release.sh`, `install.sh`):**
+  - Bundled self-contained `ioniqapp/payload.sh` (verified inside `ioniqapp/SHA256SUMS`), added loop-free bidirectional chaining (`IONIQAIO_NO_CHAIN` / `IONIQAIO_FROM_IQ` -> `iap2/payload.sh` or `payload.carplay.sh`), and omitted root `SHA256SUMS` from `IONIQ-Tools-USB-Install.zip` so users can unzip `addioCable` and `IONIQ Tools` onto the same USB stick in **either order** (clicking *Replace* on `payload.sh`, zero file renaming needed) or use the single `IONIQ-AIO-USB-Install.zip` bundle.
+  - Added single-reboot combined `deploy-all` / `deploy + deploy-ioniqapp` orchestration (suppressing premature Home reload and `"Unplug USB stick"` popups while `addioCable` finishes copying `iap2/`), single-popup combined `collect` (`COLLECT_NO_POPUP=1` handoff), and `uninstall-all` support.
+- **Wireless Projection Mode (`Both` / `CarPlay` / `Android Auto`) Sync with `addioCable v1.1.8+` (`backend/ioniqapp-ctl.sh`, `backend/ioniqappd.c`, `ui/IoniqControlApp.qml`):**
+  - Added touch-friendly **Modalità Wireless / Wireless Mode** (`Entrambi / Both`, `CarPlay`, `Android Auto`) selector in `IONIQ Control` (`POST /api/carplay/mode` -> `/rw_data/om/iap2/mode.conf` & `/run/iap2bt/mode`).
+  - Updated top-bar projection shortcut (`cmd_carplay_front`) to foreground active Wireless Android Auto (`109`) as well as Wireless CarPlay (`110`), and synced per-model AP SSID resolution (`IONIQ5/6`, `Inster`, `EV6`, `i30`, `Elantra`, `Hyundai-CarPlay`).
+
 ## [v2.1.0] — 2026-12-22
 
 ### Added

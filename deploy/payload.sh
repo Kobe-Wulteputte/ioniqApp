@@ -77,8 +77,12 @@ notify_popup() {
 }
 
 chain_next() {
+    [ "${IONIQAIO_NO_CHAIN:-0}" = "1" ] && exit 0
     if [ -f "$usb_root/payload.carplay.sh" ]; then
-        exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
+        IONIQAIO_FROM_IQ=1 exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
+    fi
+    if [ -f "$usb_root/iap2/payload.sh" ]; then
+        IONIQAIO_FROM_IQ=1 exec /bin/sh "$usb_root/iap2/payload.sh" "$usb_root"
     fi
     if [ -f "$usb_root/payload.wifi.sh" ]; then
         exec /bin/sh "$usb_root/payload.wifi.sh" "$usb_root"
@@ -86,9 +90,17 @@ chain_next() {
     exit 0
 }
 
+has_carplay_payload() {
+    [ -f "$usb_root/payload.carplay.sh" ] || [ -f "$usb_root/iap2/payload.sh" ]
+}
+
 # ---- 1. UNINSTALL (top priority: live, instant rollback, zero reboot) ------------------------
-if has_marker uninstall-ioniqapp || { [ ! -f "$usb_root/payload.carplay.sh" ] && [ ! -d "$usb_root/iap2" ] && has_marker uninstall; }; then
-    log "=== uninstall-ioniqapp start usb_root=$usb_root ==="
+if has_marker uninstall-ioniqapp || has_marker uninstall-all || has_marker uninstall; then
+    COMBINED_UNINSTALL=0
+    if { has_marker uninstall-all || has_marker uninstall; } && { [ "${IONIQAIO_NO_CHAIN:-0}" = "1" ] || has_carplay_payload; }; then
+        COMBINED_UNINSTALL=1
+    fi
+    log "=== uninstall-ioniqapp start usb_root=$usb_root combined=$COMBINED_UNINSTALL ==="
     [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh stop 2>/dev/null || true
     pkill -x ioniqappd 2>/dev/null || true
     pkill -x ioniqtermd 2>/dev/null || true
@@ -109,18 +121,23 @@ if has_marker uninstall-ioniqapp || { [ ! -f "$usb_root/payload.carplay.sh" ] &&
         "$BB" sync 2>/dev/null || sync 2>/dev/null || true
         mount -o remount,ro / 2>/dev/null || true
     fi
-    notify_popup "IONIQ Tools - Uninstalled" "IONIQ Control & Terminal removed cleanly (100% factory stock, no reboot needed)."
+    if [ "$COMBINED_UNINSTALL" != "1" ]; then
+        notify_popup "IONIQ Tools - Uninstalled" "IONIQ Control & Terminal removed cleanly (100% factory stock, no reboot needed)."
+    fi
     rm -rf /rw_data/ioniqapp
-    pkill -x AppHomeScreen 2>/dev/null || true
+    if [ "$COMBINED_UNINSTALL" != "1" ]; then
+        pkill -x AppHomeScreen 2>/dev/null || true
+    fi
     consume_marker deploy-ioniqapp
     consume_marker deploy-ioniqapp-reboot
     consume_marker collect-ioniqapp
     consume_marker uninstall-ioniqapp
-    if [ ! -f "$usb_root/payload.carplay.sh" ] && [ ! -d "$usb_root/iap2" ]; then
+    if [ "$COMBINED_UNINSTALL" != "1" ]; then
+        consume_marker uninstall-all
         consume_marker uninstall
     fi
-    echo "IONIQ Tools (ioniqApp) uninstalled cleanly at $(date 2>/dev/null || echo 0) (Home Screen reloaded live)." > "$usb_root/IONIQAPP-UNINSTALLED.txt" 2>/dev/null || true
-    log "uninstalled cleanly (AppHomeScreen reloaded, IONIQAPP-UNINSTALLED.txt written, no reboot needed)"
+    echo "IONIQ Tools (ioniqApp) uninstalled cleanly at $(date 2>/dev/null || echo 0)." > "$usb_root/IONIQAPP-UNINSTALLED.txt" 2>/dev/null || true
+    log "uninstalled cleanly (combined=$COMBINED_UNINSTALL, IONIQAPP-UNINSTALLED.txt written)"
     chain_next
 fi
 
@@ -142,9 +159,17 @@ if [ "$WANT_IQ_COLLECT" = "1" ]; then
         /rw_data/ioniqapp/bin/collect_logs.sh; do
         [ -f "$_c" ] && { COLLECTOR="$_c"; break; }
     done
+    COMBINED_COLLECT=0
+    if [ "$GENERIC_COLLECT" = "1" ] && { [ "${IONIQAIO_NO_CHAIN:-0}" = "1" ] || has_carplay_payload; }; then
+        COMBINED_COLLECT=1
+    fi
     if [ -n "$COLLECTOR" ]; then
-        /bin/sh "$COLLECTOR" "$usb_root" >> "$LOG" 2>&1 || true
-        log "collect: generated privacy-redacted ioniqApp-bugreport.txt + ioniqApp-logs.tar.gz + IONIQAPP-LOGS-READY.txt"
+        if [ "$COMBINED_COLLECT" = "1" ]; then
+            COLLECT_NO_POPUP=1 /bin/sh "$COLLECTOR" "$usb_root" >> "$LOG" 2>&1 || true
+        else
+            /bin/sh "$COLLECTOR" "$usb_root" >> "$LOG" 2>&1 || true
+        fi
+        log "collect: generated privacy-redacted ioniqApp-bugreport.txt + ioniqApp-logs.tar.gz + IONIQAPP-LOGS-READY.txt (combined=$COMBINED_COLLECT)"
     else
         log "collect: collect_logs.sh not found on stick or unit"
     fi
@@ -156,15 +181,15 @@ if [ "$WANT_IQ_COLLECT" = "1" ]; then
         consume_marker diag-ioniqapp
     fi
     # If generic collect/logs was used on a standalone IONIQ Tools stick (no chained CarPlay), consume it here;
-    # if payload.carplay.sh IS present, leave generic collect intact so addioCable collects its report too!
-    if [ "$GENERIC_COLLECT" = "1" ] && [ ! -f "$usb_root/payload.carplay.sh" ]; then
+    # if addioCable is also present, leave generic collect intact so addioCable collects its report too!
+    if [ "$GENERIC_COLLECT" = "1" ] && [ "$COMBINED_COLLECT" != "1" ]; then
         if ! has_marker collect-keep; then
             consume_marker collect
             consume_marker logs
         fi
     fi
     "$BB" sync 2>/dev/null || sync 2>/dev/null || true
-    if ! has_marker deploy-ioniqapp && ! has_marker deploy-ioniqapp-reboot; then
+    if ! has_marker deploy-ioniqapp && ! has_marker deploy-ioniqapp-reboot && ! has_marker deploy-all; then
         chain_next
     fi
 fi
@@ -177,6 +202,8 @@ if has_marker deploy-ioniqapp-reboot; then
     DO_DEPLOY=1; DO_REBOOT=1; MARKER="deploy-ioniqapp-reboot"
 elif has_marker deploy-ioniqapp; then
     DO_DEPLOY=1; DO_REBOOT=0; MARKER="deploy-ioniqapp"
+elif has_marker deploy-all; then
+    DO_DEPLOY=1; DO_REBOOT=0; MARKER="deploy-all"
 fi
 
 if [ "$DO_DEPLOY" = "1" ]; then
@@ -326,7 +353,25 @@ if [ "$DO_DEPLOY" = "1" ]; then
         log "ioniqapp.service already up to date"
     fi
 
-    consume_marker "$MARKER"
+    CARPLAY_DEPLOYING=0
+    if { has_marker deploy || has_marker deploy-all; } && { [ "${IONIQAIO_NO_CHAIN:-0}" = "1" ] || has_carplay_payload; }; then
+        CARPLAY_DEPLOYING=1
+    fi
+
+    if [ "$MARKER" != "deploy-all" ] || [ "$CARPLAY_DEPLOYING" = "0" ]; then
+        consume_marker "$MARKER"
+    else
+        consume_marker deploy-ioniqapp
+    fi
+
+    if [ "$CARPLAY_DEPLOYING" = "1" ]; then
+        # Arm unified collect marker so next insert collects BOTH reports; hand over to addioCable deploy + reboot!
+        printf '1\n' > "$usb_root/collect" 2>/dev/null || true
+        log "DONE: IONIQ Tools staged & ioniqapp.service enabled; handing over to addioCable deploy + reboot"
+        "$BB" sync 2>/dev/null || sync 2>/dev/null || true
+        chain_next
+    fi
+
     # Auto-arm collect-ioniqapp (non-empty 2B file) so next USB insert collects diagnostic logs in 1 step!
     printf '1\n' > "$usb_root/collect-ioniqapp" 2>/dev/null || true
 

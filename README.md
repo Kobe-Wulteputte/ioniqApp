@@ -200,7 +200,7 @@ ioniqApp/
 Works on **Windows, macOS, Linux, Chromebook, Android, and iPhone/iPad**, and coexists cleanly with `addioCable` (`ioniq6-carplay`):
 
 1. Download **`IONIQ-Tools-USB-Install.zip`** from [**GitHub Releases (Latest)**](https://github.com/LocalPaperAI/ioniqApp/releases/latest).
-   - *(If your USB stick already has `addioCable`'s `payload.sh`, rename it once to **`payload.carplay.sh`** so both suites stay chained on the same stick.)*
+   - *(With `addioCable v1.1.9+` and `IONIQ Tools v2.2.0+`, you can unzip both packages onto the same USB stick root in **either order** — click Replace on `payload.sh`, no renaming needed!)*
 2. Unzip and copy all files inside (`payload.sh`, `ioniqapp/`, `deploy-ioniqapp`, `SHA256SUMS`) directly onto the **top folder** of your FAT32/exFAT jailbreak USB stick.
 3. With your car **ON** (`READY` mode, parked, Home screen loaded), plug in the USB stick and wait **~5–10 seconds** — **"IONIQ Tools - Installed"** pops up and the Home screen reloads **live without rebooting**!
 4. Unplug the USB stick, swipe to the last Home page, and open **IONIQ Control** or **Terminal**.
@@ -212,7 +212,7 @@ Download **`IONIQ-Tools-USB-Uninstall.zip`** from [**Releases**](https://github.
 Zero proprietary car firmware files are needed to build from source (`zig` + `llvm`/`binutils` + `python3`):
 
 ```sh
-./install.sh                     # Guided: auto-detects USB stick, builds if needed, preserves payload.carplay.sh
+./install.sh                     # Guided: auto-detects USB stick, builds if needed, coexists cleanly with addioCable
 ./install.sh --collect           # Arm 1-step privacy-redacted log collector on USB stick
 ./uninstall.sh                   # Arm 1-step live factory rollback on USB stick
 ./scripts/make-release.sh        # Build release tarball + all 3 IONIQ-Tools-USB-*.zip packages in dist/

@@ -47,20 +47,22 @@ jobs:
           TI=$(mktemp -d)
           python3 -m zipfile -e dist/zips/IONIQ-Tools-USB-Install.zip "$TI"
           test -f "$TI/payload.sh"
+          test -f "$TI/ioniqapp/payload.sh"
           test -f "$TI/deploy-ioniqapp"
           test -f "$TI/ioniqapp/bin/ioniqappd"
           test -f "$TI/ioniqapp/bin/ioniqtermd"
           test -f "$TI/ioniqapp/bin/ioniq-qmlpatch"
           test -f "$TI/ioniqapp/bin/collect_logs.sh"
           test ! -d "$TI/ioniqapp/qml"
+          test ! -f "$TI/SHA256SUMS"
           test -z "$(find "$TI/ioniqapp" -type f -size 0)"
           ( cd "$TI/ioniqapp" && sha256sum -c SHA256SUMS >/dev/null )
-          ( cd "$TI" && sha256sum -c SHA256SUMS >/dev/null )
           rm -rf "$TI"
 
           TC=$(mktemp -d)
           python3 -m zipfile -e dist/zips/IONIQ-Tools-USB-Collect-Logs.zip "$TC"
           test -f "$TC/payload.sh"
+          test -f "$TC/ioniqapp/payload.sh"
           test -f "$TC/collect-ioniqapp"
           test -f "$TC/ioniqapp/bin/collect_logs.sh"
           rm -rf "$TC"
@@ -68,6 +70,7 @@ jobs:
           TU=$(mktemp -d)
           python3 -m zipfile -e dist/zips/IONIQ-Tools-USB-Uninstall.zip "$TU"
           test -f "$TU/payload.sh"
+          test -f "$TU/ioniqapp/payload.sh"
           test -f "$TU/uninstall-ioniqapp"
           rm -rf "$TU"
 
@@ -99,10 +102,10 @@ jobs:
           - **`IONIQ-Tools-USB-Collect-Logs.zip`** — Collects a privacy-redacted **`ioniqApp-bugreport.txt`** in **~10 seconds (no reboot)** to attach to a [GitHub Issue](https://github.com/LocalPaperAI/ioniqApp/issues/new/choose).
           - **`IONIQ-Tools-USB-Uninstall.zip`** — Completely removes IONIQ Tools live in **~5 seconds (no reboot)** and restores 100% factory stock UI.
 
-          ### 3-Step Live Install / Update (Coexists with `addioCable`)
-          1. *(If your USB stick already has `addioCable` Wireless CarPlay/Android Auto, rename its `payload.sh` to **`payload.carplay.sh`** once so both suites stay chained on the same stick — `./install.sh` does this automatically on Mac/Linux.)*
-          2. Download **`IONIQ-Tools-USB-Install.zip`**, unzip it, and copy **all files inside** (`payload.sh`, `ioniqapp/`, `deploy-ioniqapp`, `SHA256SUMS`) directly onto the top folder of your FAT32/exFAT jailbreak USB stick.
-          3. With your car **ON** (`READY` mode, parked, Home screen loaded), plug in the USB stick for **~5–10 seconds** until **"IONIQ Tools - Installed"** pops up — unplug the stick, swipe to the last Home page, and open **IONIQ Control** or **Terminal**!
+          ### 3-Step Live Install / Update (Zero-Rename Coexistence with `addioCable`)
+          1. Download **`IONIQ-Tools-USB-Install.zip`**, unzip it, and copy **all files inside** (`payload.sh`, `ioniqapp/`, `deploy-ioniqapp`) directly onto the top folder of your FAT32/exFAT jailbreak USB stick *(if your USB stick already has `addioCable v1.1.9+`, just click **Replace** on `payload.sh` — both suites chain automatically in either order with zero file renaming!)*.
+          2. With your car **ON** (`READY` mode, parked, Home screen loaded), plug in the USB stick for **~5–10 seconds** until **"IONIQ Tools - Installed"** pops up *(or wait for the automatic reboot if installing both `addioCable` and `IONIQ Tools` together in one pass)*.
+          3. Unplug the stick, swipe to the last Home page, and open **IONIQ Control** or **Terminal**!
 
           *(Zero proprietary Hyundai/LG files are included in these packages; stock QML is verified and patched directly on the head unit via `ioniq-qmlpatch`.)*
           NOTES

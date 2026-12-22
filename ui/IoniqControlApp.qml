@@ -74,6 +74,7 @@ Rectangle {
     property string cpApSsid: "IONIQ6-CarPlay"
     property bool cpRebootPending: false
     property string cpEvSoc: ""
+    property string cpWirelessMode: "both"
     property bool sshRunning: false
     property int sshPort: 2222
     property bool sshBinPresent: true
@@ -393,6 +394,7 @@ Rectangle {
                 cpApSsid = d.carplay.ap_ssid || "IONIQ6-CarPlay";
                 cpRebootPending = !!d.carplay.reboot_pending;
                 cpEvSoc = d.carplay.ev_soc || "";
+                cpWirelessMode = d.carplay.wireless_mode || "both";
             }
             if (d.ssh) {
                 sshRunning = !!d.ssh.running;
@@ -1168,6 +1170,80 @@ Rectangle {
                                 );
                             }
                         }
+                    }
+                }
+
+                // Row 2b: Wireless Mode (Both / CarPlay / Android Auto)
+                Rectangle {
+                    visible: cpInstalled
+                    width: parent.width; height: 90
+                    color: "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: cpModeSegRow.left; anchors.rightMargin: 20
+                        spacing: 4
+
+                        Text {
+                            text: tr("Modalita Wireless", "Wireless Mode")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 32
+                        }
+                        Text {
+                            text: tr("Scegli CarPlay, Android Auto o entrambi (addioCable)", "Choose CarPlay, Android Auto, or both (addioCable)")
+                            color: cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 21
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Row {
+                        id: cpModeSegRow
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { val: "both",    label: tr("Entrambi", "Both"), w: 124 },
+                                { val: "carplay", label: "CarPlay",              w: 118 },
+                                { val: "aa",      label: "Android Auto",         w: 158 }
+                            ]
+                            delegate: Rectangle {
+                                width: modelData.w; height: 56; radius: 12
+                                property bool sel: appRoot.cpWirelessMode === modelData.val
+                                color: sel ? cAccent : (cpModeMa.pressed ? cBtnPressed : cBtnBg)
+                                border.color: sel ? cAccent : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.sel ? "#FFFFFF" : cText
+                                    font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 22
+                                }
+                                MouseArea {
+                                    id: cpModeMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Salvataggio modalita wireless...", "Saving wireless mode..."),
+                                            "/api/carplay/mode", "extra=" + modelData.val
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
                     }
                 }
 

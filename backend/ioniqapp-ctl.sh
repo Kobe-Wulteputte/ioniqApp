@@ -395,18 +395,103 @@ cmd_carplay_front() {
             printf '{"ok":true,"connected":true,"message":"Passaggio ad Apple CarPlay."}\n'
         fi
     else
-        log "carplay_front: no active CarPlay session ($_en)"
-        if [ -x "$_pop" ]; then
+        _aa_en=$(dbus-send --session --print-reply --reply-timeout=3000 \
+            --dest=com.lge.hyundai.avn.appmanager /Information \
+            com.lge.avn.appmanager.info.ask_androidauto_play_enable_status 2>&1 | tail -n 1 | tr -s ' ')
+        if [ "$(echo "$_aa_en")" = "int32 1" ] || [ -f /run/iap2bt/aa.active ]; then
+            dbus-send --session --print-reply --reply-timeout=3000 \
+                --dest=com.lge.hyundai.avn.appmanager /transition \
+                com.lge.avn.appmanager.screentransition.request \
+                int32:304 int32:109 int32:41 int32:1 int32:0 >/dev/null 2>&1 || true
+            log "carplay_front: requested app 109 (Android Auto) foreground"
             if [ "$lang" = "en" ]; then
-                run_bg /bin/sh "$_pop" "Apple CarPlay not connected" "Connect your iPhone first, then tap the CarPlay button again." 6000
+                printf '{"ok":true,"connected":true,"message":"Switching to Android Auto."}\n'
             else
-                run_bg /bin/sh "$_pop" "Apple CarPlay non connesso" "Collega prima il tuo iPhone, poi tocca di nuovo l'icona CarPlay." 6000
+                printf '{"ok":true,"connected":true,"message":"Passaggio ad Android Auto."}\n'
+            fi
+        else
+            log "carplay_front: no active CarPlay or Android Auto session (cp=$_en aa=$_aa_en)"
+            if [ -x "$_pop" ]; then
+                if [ "$lang" = "en" ]; then
+                    run_bg /bin/sh "$_pop" "Projection not connected" "Connect your iPhone or Android phone first, then tap again." 6000
+                else
+                    run_bg /bin/sh "$_pop" "Proiezione non connessa" "Collega prima il tuo iPhone o Android, poi tocca di nuovo." 6000
+                fi
+            fi
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":true,"connected":false,"message":"No phone connected to CarPlay or Android Auto."}\n'
+            else
+                printf '{"ok":true,"connected":false,"message":"Nessun telefono connesso a CarPlay o Android Auto."}\n'
             fi
         fi
+    fi
+}
+
+get_carplay_mode() {
+    _m=""
+    if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
+        [ -f "$BASE/mock_cp_mode" ] && _m=$(tr -d '\r\n ' < "$BASE/mock_cp_mode" 2>/dev/null)
+    else
+        if [ -f /rw_data/om/iap2/mode.conf ]; then
+            _m=$(sed -n 's/^[[:space:]]*mode=//p' /rw_data/om/iap2/mode.conf 2>/dev/null | tr -d '\r\n ' | sed -n '1p')
+        fi
+        if [ -z "$_m" ] && [ -f "$IAP2_RUN/mode" ]; then
+            _m=$(tr -d '\r\n ' < "$IAP2_RUN/mode" 2>/dev/null | sed -n '1p')
+        fi
+    fi
+    case "$(printf '%s' "$_m" | tr 'A-Z' 'a-z')" in
+        aa|android*) printf '%s' "aa" ;;
+        carplay|cp)  printf '%s' "carplay" ;;
+        *)           printf '%s' "both" ;;
+    esac
+}
+
+cmd_carplay_mode() {
+    lang=$(get_lang)
+    _raw=$(printf '%s' "${IQ_EXTRA:-both}" | tr 'A-Z' 'a-z' | tr -d '\r\n ')
+    case "$_raw" in
+        both|carplay|aa) m="$_raw" ;;
+        *)
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"invalid_mode","message":"Invalid wireless mode (expected both, carplay, or aa)."}\n'
+            else
+                printf '{"ok":false,"error":"invalid_mode","message":"Modalita wireless non valida (atteso: both, carplay o aa)."}\n'
+            fi
+            return
+            ;;
+    esac
+    if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
+        mkdir -p "$BASE" 2>/dev/null || true
+        printf '%s\n' "$m" > "$BASE/mock_cp_mode" 2>/dev/null || true
         if [ "$lang" = "en" ]; then
-            printf '{"ok":true,"connected":false,"message":"No phone connected to CarPlay."}\n'
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":false,"message":"Wireless mode set to %s (mock)."}\n' "$m" "$m"
         else
-            printf '{"ok":true,"connected":false,"message":"Nessun iPhone connesso a CarPlay."}\n'
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":false,"message":"Modalita wireless impostata su %s (mock)."}\n' "$m" "$m"
+        fi
+        return
+    fi
+    mkdir -p /rw_data/om/iap2 "$IAP2_RUN" 2>/dev/null || true
+    printf 'mode=%s\n' "$m" > /rw_data/om/iap2/mode.conf
+    chmod 666 /rw_data/om/iap2/mode.conf 2>/dev/null || true
+    chsmack -a '*' /rw_data/om/iap2/mode.conf 2>/dev/null || true
+    printf '%s\n' "$m" > "$IAP2_RUN/mode"
+    chmod 644 "$IAP2_RUN/mode" 2>/dev/null || true
+    chsmack -a '*' "$IAP2_RUN/mode" 2>/dev/null || true
+    printf '0\n' > /rw_data/om/iap2/boot.trial 2>/dev/null || true
+    chsmack -a '_' /rw_data/om/iap2/boot.trial 2>/dev/null || true
+    sync 2>/dev/null || true
+    log "carplay_mode: saved mode=$m"
+    if ap_is_actually_running || pidof iap2bt >/dev/null 2>&1; then
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Wireless mode saved (%s). Toggle Wireless Projection off/on or reboot to apply."}\n' "$m" "$m"
+        else
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Modalita wireless salvata (%s). Riavvia o spegni/riaccendi CarPlay Wireless per applicare."}\n' "$m" "$m"
+        fi
+    else
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Wireless mode saved (%s). It will apply on next start or reboot."}\n' "$m" "$m"
+        else
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Modalita wireless salvata (%s). Verra applicata al prossimo avvio o riavvio."}\n' "$m" "$m"
         fi
     fi
 }
@@ -1091,10 +1176,11 @@ run_mock() {
             cf_bd=false; confirm_is_bound && cf_bd=true
             ssh_cmd_m=""
             [ -n "$M_WIFI_IP" ] && ssh_cmd_m="ssh -p $SSH_PORT sinon@$M_WIFI_IP"
+            cp_wmode=$(get_carplay_mode)
             t12_json=$(emit_tier12_status_json)
-            printf '{"ok":true,"mock":true,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":true,"autostart":%s,"service_enabled":true,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":false,"wiredboot":false,"hudshim_loaded":true,"hudshim_active":%s,"hudshim_enabled":true,"ap_ssid":"IONIQ6-CarPlay","reboot_pending":%s,"ev_soc":""},"ssh":{"running":%s,"port":%d,"binary_present":true,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":true,"iface":"wlan0","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"fe80::292:a5ff:fe5d:5b5e","mac":"00:92:a5:5d:5b:5e","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":1843200,"tx_bytes":4920110},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"CE_E.EUR.S5W_L.001.001.260128","car_type":"55","lcd_type":"4"}}\n' \
+            printf '{"ok":true,"mock":true,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":true,"autostart":%s,"service_enabled":true,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":false,"wiredboot":false,"hudshim_loaded":true,"hudshim_active":%s,"hudshim_enabled":true,"ap_ssid":"IONIQ6-CarPlay","reboot_pending":%s,"ev_soc":"","wireless_mode":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":true,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":true,"iface":"wlan0","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"fe80::292:a5ff:fe5d:5b5e","mac":"00:92:a5:5d:5b:5e","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":1843200,"tx_bytes":4920110},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"CE_E.EUR.S5W_L.001.001.260128","car_type":"55","lcd_type":"4"}}\n' \
                 "$cur_lang" "$cf_en" "$cf_bd" "$t12_json" \
-                "$cp_auto_b" "$cp_shim_b" "$cp_ap_b" "$cp_ap_b" "$cp_ap_b" "$cp_rb_b" \
+                "$cp_auto_b" "$cp_shim_b" "$cp_ap_b" "$cp_ap_b" "$cp_ap_b" "$cp_rb_b" "$(jesc "$cp_wmode")" \
                 "$ssh_b" "$SSH_PORT" "$(jesc "$M_WIFI_IP")" "$(jesc "$ssh_cmd_m")" \
                 "$(jesc "$M_WIFI_MODE")" "$conn" "$(jesc "$M_WIFI_SSID")" "$(jesc "$M_WIFI_BSSID")" \
                 "$(jesc "$M_WIFI_IP")" "$M_WIFI_FREQ" "$ch" "$M_WIFI_SIG" "$bars" \
@@ -1149,6 +1235,9 @@ run_mock() {
             ;;
         carplay_switch)
             printf '{"ok":true,"message":"[VM Mock] Switch CarPlay inviato a %s."}\n' "$(jesc "${IQ_EXTRA:-}")"
+            ;;
+        carplay_mode)
+            cmd_carplay_mode
             ;;
         ssh_enable)
             M_SSH=1
@@ -1319,8 +1408,13 @@ resolve_carplay_ssid() {
     done
     _vbt=$(tr -d '\r\n' < /app/data/vbt/VBTConfig.json 2>/dev/null | sed -n 's/.*"Default Device Name"[^"]*"\([^"]*\)".*/\1/p')
     case "$_vbt" in
-        *[Ii]nster*) printf '%s' "Inster-CarPlay" ;;
-        *)           printf '%s' "IONIQ6-CarPlay" ;;
+        *[Ii]nster*)                printf '%s' "Inster-CarPlay" ;;
+        *[Ii][Oo][Nn][Ii][Qq]*5*)   printf '%s' "IONIQ5-CarPlay" ;;
+        *[Ii][Oo][Nn][Ii][Qq]*6*)   printf '%s' "IONIQ6-CarPlay" ;;
+        *[Ee][Vv]6*)                printf '%s' "EV6-CarPlay" ;;
+        *[Ii]30*)                   printf '%s' "i30-CarPlay" ;;
+        *[Ee]lantra*|*[Aa]vante*)   printf '%s' "Elantra-CarPlay" ;;
+        *)                          printf '%s' "Hyundai-CarPlay" ;;
     esac
 }
 
@@ -1618,12 +1712,13 @@ cmd_status() {
     cur_lang=$(get_lang)
     cf_en=false; confirm_skip_enabled && cf_en=true
     cf_bd=false; confirm_is_bound && cf_bd=true
+    cp_wmode=$(get_carplay_mode)
     t12_json=$(emit_tier12_status_json)
 
-    printf '{"ok":true,"mock":false,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":%s,"autostart":%s,"service_enabled":%s,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":%s,"wiredboot":%s,"hudshim_loaded":%s,"hudshim_active":%s,"hudshim_enabled":%s,"ap_ssid":"%s","reboot_pending":%s,"ev_soc":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":%s,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":%s,"iface":"%s","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"%s","mac":"%s","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":%s,"tx_bytes":%s},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"%s","car_type":"%s","lcd_type":"%s"}}\n' \
+    printf '{"ok":true,"mock":false,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":%s,"autostart":%s,"service_enabled":%s,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":%s,"wiredboot":%s,"hudshim_loaded":%s,"hudshim_active":%s,"hudshim_enabled":%s,"ap_ssid":"%s","reboot_pending":%s,"ev_soc":"%s","wireless_mode":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":%s,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":%s,"iface":"%s","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"%s","mac":"%s","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":%s,"tx_bytes":%s},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"%s","car_type":"%s","lcd_type":"%s"}}\n' \
         "$cur_lang" "$cf_en" "$cf_bd" "$t12_json" \
         "$cp_installed" "$cp_autostart" "$cp_svc" "$cp_shim" "$cp_iap2bt" "$ap_active" "$cp_starting" "$cp_wiredboot" \
-        "$cp_hud_loaded" "$cp_hud_active" "$cp_hud_enabled" "$(jesc "$ap_ssid")" "$cp_reboot_pending" "$(jesc "$ev_soc")" \
+        "$cp_hud_loaded" "$cp_hud_active" "$cp_hud_enabled" "$(jesc "$ap_ssid")" "$cp_reboot_pending" "$(jesc "$ev_soc")" "$(jesc "$cp_wmode")" \
         "$ssh_run" "$SSH_PORT" "$ssh_bin" "$(jesc "$ssh_ip")" "$(jesc "$ssh_cmd")" \
         "$has_radio" "$(jesc "${W:-wlan0}")" "$(jesc "$wifi_mode")" "$wifi_conn" \
         "$(jesc "$wifi_ssid")" "$(jesc "$wifi_bssid")" "$(jesc "$wifi_ip")" "$(jesc "$wifi_ip6")" "$(jesc "$wifi_mac")" \
@@ -2462,6 +2557,7 @@ case "$ACTION" in
     carplay_hudshim_on)    cmd_carplay_hudshim_on ;;
     carplay_hudshim_off)   cmd_carplay_hudshim_off ;;
     carplay_switch)        cmd_carplay_switch ;;
+    carplay_mode)          cmd_carplay_mode ;;
     ssh_enable)            cmd_ssh_enable ;;
     ssh_disable)           cmd_ssh_disable ;;
     wifi_scan)             cmd_wifi_scan ;;

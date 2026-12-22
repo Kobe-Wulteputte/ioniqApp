@@ -75,7 +75,8 @@ release: daemon termd qmlpatch check-abi icons
 	cp $(BUILD)/bar_precond.png $(STAGE)/ui/
 	cp $(BUILD)/bar_carplay.png $(STAGE)/ui/
 	cp systemd/ioniqapp.service $(STAGE)/systemd/
-	( cd $(STAGE) && find bin ui systemd -type f | sort | xargs $(SHA256_CMD) > SHA256SUMS )
+	cp deploy/payload.sh $(STAGE)/payload.sh && chmod 755 $(STAGE)/payload.sh
+	( cd $(STAGE) && find bin ui systemd payload.sh -type f | sort | xargs $(SHA256_CMD) > SHA256SUMS )
 	@echo "Release bundle ready in $(STAGE) (zero proprietary firmware files)"
 
 packages: release

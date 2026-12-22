@@ -522,6 +522,8 @@ static void handle_client(int cfd) {
         action = "carplay_hudshim_off";
     } else if (strcmp(path, "/api/carplay/switch") == 0) {
         action = "carplay_switch";
+    } else if (strcmp(path, "/api/carplay/mode") == 0) {
+        action = "carplay_mode";
     } else if (strcmp(path, "/api/ssh/enable") == 0) {
         action = "ssh_enable";
     } else if (strcmp(path, "/api/ssh/disable") == 0) {

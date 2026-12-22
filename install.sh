@@ -201,9 +201,11 @@ fi
 [ -w "$V" ] || { echo "error: USB folder is not writable: $V" >&2; exit 1; }
 
 preserve_carplay_payload() {
-    if [ -f "$V/payload.sh" ] && ! grep -q 'deploy-ioniqapp' "$V/payload.sh" 2>/dev/null; then
+    if [ -f "$V/iap2/payload.sh" ]; then
+        rm -f "$V/payload.carplay.sh" 2>/dev/null || true
+    elif [ -f "$V/payload.sh" ] && ! grep -q 'deploy-ioniqapp' "$V/payload.sh" 2>/dev/null; then
         cp -p "$V/payload.sh" "$V/payload.carplay.sh"
-        echo "Preserved existing CarPlay payload -> $V/payload.carplay.sh (chained automatically)"
+        echo "Preserved legacy CarPlay payload -> $V/payload.carplay.sh (chained automatically)"
     fi
 }
 
@@ -232,10 +234,18 @@ if [ "$MODE" = "collect" ]; then
     preserve_carplay_payload
     if [ -n "$PAYLOAD_SRC" ]; then
         COPYFILE_DISABLE=1 cp -X "$PAYLOAD_SRC" "$V/payload.sh" 2>/dev/null || cp "$PAYLOAD_SRC" "$V/payload.sh"
+        mkdir -p "$V/ioniqapp"
+        COPYFILE_DISABLE=1 cp -X "$PAYLOAD_SRC" "$V/ioniqapp/payload.sh" 2>/dev/null || cp "$PAYLOAD_SRC" "$V/ioniqapp/payload.sh"
+        if [ -f "$V/ioniqapp/SHA256SUMS" ] && [ -d "$V/ioniqapp/ui" ] && [ -d "$V/ioniqapp/systemd" ]; then
+            ( cd "$V/ioniqapp" && find bin ui systemd payload.sh -type f 2>/dev/null | sort | xargs sh -c 'if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi' _ > SHA256SUMS )
+        fi
     elif [ ! -f "$V/payload.sh" ]; then
         echo "error: no payload.sh on $V and none found in $D" >&2; exit 1
     fi
     mkdir -p "$V/ioniqapp/bin"
+    if [ -n "$PAYLOAD_SRC" ]; then
+        COPYFILE_DISABLE=1 cp -X "$PAYLOAD_SRC" "$V/ioniqapp/payload.sh" 2>/dev/null || cp "$PAYLOAD_SRC" "$V/ioniqapp/payload.sh"
+    fi
     for helper in collect_logs.sh ioniq-popup.sh; do
         if [ -f "$D/usb/ioniqapp/bin/$helper" ]; then
             cp "$D/usb/ioniqapp/bin/$helper" "$V/ioniqapp/bin/$helper"
@@ -244,8 +254,8 @@ if [ "$MODE" = "collect" ]; then
         fi
     done
     # Regenerate ioniqapp/SHA256SUMS if full bundle exists so future deploy checks stay valid
-    if [ -f "$V/ioniqapp/SHA256SUMS" ] && [ -d "$V/ioniqapp/ui" ]; then
-        ( cd "$V/ioniqapp" && find bin ui systemd -type f 2>/dev/null | sort | xargs sh -c 'if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi' _ > SHA256SUMS )
+    if [ -f "$V/ioniqapp/SHA256SUMS" ] && [ -d "$V/ioniqapp/ui" ] && [ -d "$V/ioniqapp/systemd" ]; then
+        ( cd "$V/ioniqapp" && find bin ui systemd payload.sh -type f 2>/dev/null | sort | xargs sh -c 'if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi' _ > SHA256SUMS )
     fi
     clear_ioniqapp_markers
     printf '1\n' > "$V/collect-ioniqapp"
@@ -271,6 +281,11 @@ if [ "$MODE" = "uninstall" ]; then
     preserve_carplay_payload
     if [ -n "$PAYLOAD_SRC" ]; then
         COPYFILE_DISABLE=1 cp -X "$PAYLOAD_SRC" "$V/payload.sh" 2>/dev/null || cp "$PAYLOAD_SRC" "$V/payload.sh"
+        mkdir -p "$V/ioniqapp"
+        COPYFILE_DISABLE=1 cp -X "$PAYLOAD_SRC" "$V/ioniqapp/payload.sh" 2>/dev/null || cp "$PAYLOAD_SRC" "$V/ioniqapp/payload.sh"
+        if [ -f "$V/ioniqapp/SHA256SUMS" ] && [ -d "$V/ioniqapp/ui" ] && [ -d "$V/ioniqapp/systemd" ]; then
+            ( cd "$V/ioniqapp" && find bin ui systemd payload.sh -type f 2>/dev/null | sort | xargs sh -c 'if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi' _ > SHA256SUMS )
+        fi
     elif [ ! -f "$V/payload.sh" ]; then
         echo "error: no payload.sh on $V and none found in $D" >&2; exit 1
     fi
