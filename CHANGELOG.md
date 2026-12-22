@@ -2,6 +2,11 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.2.1] — 2026-12-22
+
+### Fixed
+- **Dirty-stick upgrade safety (`deploy/payload.sh`):** Prefer fresh `iap2/payload.sh` (and clean up any leftover legacy `payload.carplay.sh`) before falling back to `payload.carplay.sh`, so upgrading an unformatted USB stick from an older manual dual-install to `IONIQ-AIO-USB-Install.zip` always executes the new `addioCable` payload.
+
 ## [v2.2.0] — 2026-12-22
 
 ### Added

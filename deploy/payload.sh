@@ -78,11 +78,12 @@ notify_popup() {
 
 chain_next() {
     [ "${IONIQAIO_NO_CHAIN:-0}" = "1" ] && exit 0
+    if [ -f "$usb_root/iap2/payload.sh" ]; then
+        rm -f "$usb_root/payload.carplay.sh" 2>/dev/null || true
+        IONIQAIO_FROM_IQ=1 exec /bin/sh "$usb_root/iap2/payload.sh" "$usb_root"
+    fi
     if [ -f "$usb_root/payload.carplay.sh" ]; then
         IONIQAIO_FROM_IQ=1 exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
-    fi
-    if [ -f "$usb_root/iap2/payload.sh" ]; then
-        IONIQAIO_FROM_IQ=1 exec /bin/sh "$usb_root/iap2/payload.sh" "$usb_root"
     fi
     if [ -f "$usb_root/payload.wifi.sh" ]; then
         exec /bin/sh "$usb_root/payload.wifi.sh" "$usb_root"
