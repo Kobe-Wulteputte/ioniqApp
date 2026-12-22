@@ -431,6 +431,7 @@ fi
 # Include coexisting addioCable logs when present (many users run both suites together)
 redact_file "$RW_OM/iap2-bridge-boot.log" "$STAGE/logs/iap2-bridge-boot.log" 131072
 redact_file "$RW_OM/iap2bt.log" "$STAGE/logs/iap2bt.log" 196608
+redact_file "$RUN_OM/cpaac.log" "$STAGE/logs/cpaac-run.log" 131072
 redact_file "$RUN_OM/hud-shim.log" "$STAGE/logs/hud-shim.log" 131072
 
 # ---- 3. Decoded DLT extracts (newest 2 .dlt files) -----------------------------------------
@@ -450,8 +451,8 @@ if [ -n "$_dlt_files" ]; then
                 echo "--- DLT: $_df ---"
                 dlt-convert -a "$_df" 2>/dev/null || true
             done
-        } | grep -aE 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|AppHomeScreen|AppStandbyClock|Statusbar|NotificationManager|AppDMClient|TmsRemoteApp|Qml|qml|dropbear|wlan0|wpa_supplicant|SigNum|segfault|backtrace' \
-          | tail -n 350 | redact_stream > "$STAGE/logs/dlt-ioniqapp-hmi.txt"
+        } | grep -aE 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|AppHomeScreen|AppStandbyClock|Statusbar|NotificationManager|AppDMClient|TmsRemoteApp| PRJA | AMGR | AUDI | AUDM | UISH |Qml|qml|dropbear|wlan0|wpa_supplicant|SigNum|segfault|backtrace' \
+          | tail -n 400 | redact_stream > "$STAGE/logs/dlt-ioniqapp-hmi.txt"
     elif command -v strings >/dev/null 2>&1; then
         {
             for _df in $_dlt_files; do
@@ -510,6 +511,7 @@ EOF
     done
     append_section "iap2-bridge-boot.log (coexisting CarPlay)" "$STAGE/logs/iap2-bridge-boot.log" 24576
     append_section "iap2bt.log (coexisting CarPlay tail)" "$STAGE/logs/iap2bt.log" 32768
+    append_section "cpaac-run.log (coexisting AppProjection shim)" "$STAGE/logs/cpaac-run.log" 24576
     append_section "dlt-ioniqapp-hmi.txt" "$STAGE/logs/dlt-ioniqapp-hmi.txt" 49152
     append_section "kernel-and-crashes.txt" "$STAGE/logs/kernel-and-crashes.txt" 40960
 } > "$USB/ioniqApp-bugreport.txt"

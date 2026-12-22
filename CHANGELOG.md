@@ -2,6 +2,14 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.4.4] — 2026-12-22
+
+### Fixed
+- **CarPlay & Android Auto Shortcuts Switching Audio to DAB Radio (`#7` — reported by `@laserranger3000`, `backend/ioniqapp-ctl.sh`, `backend/collect_logs.sh`):**
+  - `reason=97` (`eUSER_INPUT_TOUCH_MEDIAGATE_CARPLAY`) and `reason=98` (`eUSER_INPUT_TOUCH_MEDIAGATE_ANDROIDAUTO`) introduced in `v2.4.2` belong to `AppHomeScreen`'s MediaGate source selector (`0x78c486`), which instructs `AppProjection` (`CCarPlayCtrl::showWindowFG` `[FG] MEDIA/MODE/AVON/LAST`) and `ApplicationManager` to invoke `handleEventModes(0xc)` and switch the head unit's AV source to `HUAVMode` (`APP_DAB [192]` when Wireless CarPlay audio was acquired via AirPlay rather than wired iAP2).
+  - Restored `AppHomeScreen`'s exact OEM Home Screen icon transitions (`int32:304 int32:110 int32:41 int32:1 int32:0` for Apple CarPlay at `0x7ebb8d`, and `int32:304 int32:111 int32:42 int32:1 int32:0` for Android Auto at `0x7eb86a`), which take `CCarPlayCtrl::showWindowFG`'s screen-only `UI_BASE` path (`handleEventModes(0xd)` + `RequestUI("")`, paired with `addioCable v1.1.6+`'s `RequestUI` screen-take promotion) without invoking MediaGate AV-source switching.
+  - Added `PRJA` / `AMGR` / `AUDM` / `UISH` DLT context and `cpaac-run.log` to `collect_logs.sh` for full audio-transition visibility.
+
 ## [v2.4.3] — 2026-12-22
 
 ### Improved
