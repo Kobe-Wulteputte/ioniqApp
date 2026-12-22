@@ -30,7 +30,7 @@ EVT_INVALID='\252\004\000\013\000\307\010\377\000\000\340\007\000\000\000\162'
 EVT_CANCEL='\252\004\000\013\000\307\010\377\000\000\000\000\000\000\000\225'
 
 get_lang() {
-    l="it"
+    l="en"
     if [ -f "$SETTINGS" ]; then
         _v=$(sed -n 's/^LANG=//p' "$SETTINGS" 2>/dev/null | tr -d '\r' | sed -n '1p')
         case "$_v" in en|it) l="$_v" ;; esac

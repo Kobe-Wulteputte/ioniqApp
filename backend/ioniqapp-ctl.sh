@@ -192,7 +192,7 @@ emit_saved_json() {
 }
 
 get_lang() {
-    l="it"
+    l="en"
     if [ -f "$SETTINGS_FILE" ]; then
         _v=$(sed -n 's/^LANG=//p' "$SETTINGS_FILE" 2>/dev/null | tr -d '\r' | sed -n '1p')
         case "$_v" in en|it) l="$_v" ;; esac
@@ -201,7 +201,7 @@ get_lang() {
 }
 
 cmd_set_lang() {
-    l=${IQ_LANG:-it}
+    l=${IQ_LANG:-en}
     case "$l" in
         en|it) ;;
         *) printf '{"ok":false,"error":"invalid_lang","message":"Unsupported language."}\n'; return ;;

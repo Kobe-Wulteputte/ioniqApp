@@ -7,7 +7,7 @@ import HMIEVENTS 1.0
  *   - Auto-adapts live to Day (#GUI_DAY) and Night (#GUI_NIGHT) themes
  *   - Uses genuine Hyundai fonts (HKMC_FONT_R / HKMC_FONT_B) and OEM beep feedback
  *   - Authentic 90px OEM Title Bar + 380px Left Category Rail + Split Settings View
- *   - Built-in Settings tab with persistent Italiano / English language switch
+ *   - Built-in Settings tab with persistent English / Italiano language switch (English default)
  * Pure QtQuick 2.3 + ES5 JavaScript.
  */
 Rectangle {
@@ -18,8 +18,8 @@ Rectangle {
     // Live Day / Night detection straight from AppHomeModel
     property bool isDay: (typeof AppHomeModel !== "undefined" && AppHomeModel.dayLightSuffix === "#GUI_DAY")
 
-    // Language ("it" | "en") persisted in /rw_data/ioniqapp/settings.conf
-    property string appLang: "it"
+    // Language ("it" | "en") persisted in /rw_data/ioniqapp/settings.conf (English default)
+    property string appLang: "en"
     function tr(itText, enText) {
         return appLang === "en" ? enText : itText;
     }
@@ -338,7 +338,7 @@ Rectangle {
             backendOnline = true;
             mockMode = !!d.mock;
             if (d.settings && d.settings.lang) {
-                appLang = (d.settings.lang === "en") ? "en" : "it";
+                appLang = (d.settings.lang === "it") ? "it" : "en";
             }
             if (d.confirm) {
                 confirmSkipEnabled = !!d.confirm.skip_enabled;
