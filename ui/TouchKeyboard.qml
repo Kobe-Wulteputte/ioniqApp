@@ -1,4 +1,5 @@
 import QtQuick 2.3
+import "I18n.js" as I18n
 
 /*
  * TouchKeyboard.qml - OOTB Hyundai Gen5W eco3.0 styled automotive touch keyboard (1920x720).
@@ -9,7 +10,7 @@ Rectangle {
     id: kbRoot
     property bool isDay: true
     property string lang: "en"
-    function t(it, en, fr) { return lang === "fr" ? fr : (lang === "en" ? en : it); }
+    function t(text) { return I18n.translate(lang, text, []); }
 
     property string cBg:          isDay ? "#EAEEF1" : "#151B22"
     property string cBorder:      isDay ? "#C2CCD3" : "#2D3946"
@@ -180,7 +181,7 @@ Rectangle {
                     anchors.leftMargin: 18
                     anchors.rightMargin: 10
                     textFormat: Text.PlainText
-                    text: kbRoot.text.length > 0 ? kbRoot.maskedText() : (kbRoot.placeholderText.length > 0 ? kbRoot.placeholderText : (kbRoot.passwordMode ? t("Inserisci password...", "Enter password...", "Saisir le mot de passe...") : t("Inserisci nome rete (SSID)...", "Enter network name (SSID)...", "Saisir le nom du réseau (SSID)...")))
+                    text: kbRoot.text.length > 0 ? kbRoot.maskedText() : (kbRoot.placeholderText.length > 0 ? kbRoot.placeholderText : (kbRoot.passwordMode ? t("Enter password...") : t("Enter network name (SSID)...")))
                     color: kbRoot.text.length > 0 ? cText : cTextSub
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 30
@@ -212,7 +213,7 @@ Rectangle {
                 border.width: kbRoot.showPassword ? 2 : 1
                 Text {
                     anchors.centerIn: parent
-                    text: kbRoot.showPassword ? t("Nascondi", "Hide", "Masquer") : t("Mostra", "Show", "Afficher")
+                    text: kbRoot.showPassword ? t("Hide") : t("Show")
                     color: kbRoot.showPassword ? cAccent : cText
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 24
@@ -235,7 +236,7 @@ Rectangle {
                 border.width: 1
                 Text {
                     anchors.centerIn: parent
-                    text: t("Pulisci", "Clear", "Vider")
+                    text: t("Clear")
                     color: cText
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 24
@@ -302,7 +303,7 @@ Rectangle {
                 border.width: (kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? 2 : 1
                 Text {
                     anchors.centerIn: parent
-                    text: kbRoot.capsLock ? "CAPS ON" : (kbRoot.shifted ? t("Maiusc 1x", "Shift 1x", "Maj 1x") : t("Maiusc", "Shift", "Maj"))
+                    text: kbRoot.capsLock ? "CAPS ON" : (kbRoot.shifted ? t("Shift 1x") : t("Shift"))
                     color: (kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? cAccent : cText
                     font.family: kbRoot.capsLock ? "HKMC_FONT_B" : "HKMC_FONT_R"
                     font.pixelSize: 25
@@ -360,7 +361,7 @@ Rectangle {
                 border.width: 1
                 Text {
                     anchors.centerIn: parent
-                    text: t("Spazio", "Space", "Espace")
+                    text: t("Space")
                     color: cTextSub
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 25
@@ -382,7 +383,7 @@ Rectangle {
                 border.width: 1
                 Text {
                     anchors.centerIn: parent
-                    text: t("Cancella", "Delete", "Effacer")
+                    text: t("Delete|keyboard")
                     color: cText
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 25
@@ -405,7 +406,7 @@ Rectangle {
                 border.width: 1
                 Text {
                     anchors.centerIn: parent
-                    text: t("Annulla", "Cancel", "Annuler")
+                    text: t("Cancel")
                     color: cText
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 25

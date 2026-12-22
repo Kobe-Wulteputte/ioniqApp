@@ -217,6 +217,9 @@ with zipfile.ZipFile(col_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
     add_file(zf, "ioniqapp/payload.sh", os.path.join(usb_dir, "payload.sh"), exec_bit=True)
     add_file(zf, "ioniqapp/bin/collect_logs.sh", os.path.join(usb_dir, "ioniqapp", "bin", "collect_logs.sh"), exec_bit=True)
     add_file(zf, "ioniqapp/bin/ioniq-popup.sh", os.path.join(usb_dir, "ioniqapp", "bin", "ioniq-popup.sh"), exec_bit=True)
+    for fn in sorted(os.listdir(os.path.join(usb_dir, "ioniqapp", "bin"))):
+        if fn == "ioniq-lang.sh" or (fn.startswith("lang_") and fn.endswith(".txt")):
+            add_file(zf, "ioniqapp/bin/" + fn, os.path.join(usb_dir, "ioniqapp", "bin", fn))
     add_text(zf, "collect-ioniqapp", "1\n")
     lic = os.path.join(repo_dir, "LICENSE")
     if os.path.isfile(lic):

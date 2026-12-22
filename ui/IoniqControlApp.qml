@@ -1,5 +1,6 @@
 import QtQuick 2.3
 import HMIEVENTS 1.0
+import "I18n.js" as I18n
 
 /*
  * IoniqControlApp.qml - Native OOTB Hyundai Gen5W eco3.0 styled app (1920x720, Qt 5.4).
@@ -7,7 +8,7 @@ import HMIEVENTS 1.0
  *   - Auto-adapts live to Day (#GUI_DAY) and Night (#GUI_NIGHT) themes
  *   - Uses genuine Hyundai fonts (HKMC_FONT_R / HKMC_FONT_B) and OEM beep feedback
  *   - Authentic 90px OEM Title Bar + 380px Left Category Rail + Split Settings View
- *   - Built-in Settings tab with persistent English / Italiano / Français language switch (English default)
+ *   - Built-in Settings tab with persistent language switch (see I18n.js) (English default)
  * Pure QtQuick 2.3 + ES5 JavaScript.
  */
 Rectangle {
@@ -18,11 +19,12 @@ Rectangle {
     // Live Day / Night detection straight from AppHomeModel
     property bool isDay: (typeof AppHomeModel !== "undefined" && AppHomeModel.dayLightSuffix === "#GUI_DAY")
 
-    // Language ("it" | "en" | "fr") persisted in /rw_data/ioniqapp/settings.conf (English default)
+    // UI language code, persisted in /rw_data/ioniqapp/settings.conf (English default).
+    // Translations live in lang_<code>.js; see I18n.js.
     property string appLang: "en"
-    function tr(itText, enText, frText) {
-        if (appLang === "fr") return frText;
-        return appLang === "en" ? enText : itText;
+    // tr("English text with %1", value): English is the lookup key and the fallback
+    function tr(text) {
+        return I18n.translate(appLang, text, Array.prototype.slice.call(arguments, 1));
     }
 
     // Authentic Hyundai Gen5W eco3.0 Day & Night Color Tokens
@@ -112,15 +114,15 @@ Rectangle {
     property real bootLogoCachedBytes: 0
     property string bootLogoUsbMp4: ""
     property var bootLogoPresets: [
-        { id: "stock",      it: "Stock — Hyundai E New",  en: "Stock — Hyundai E New", fr: "Stock — Hyundai E New",  sub: "hyundaiENew.mp4" },
-        { id: "hyundaiN",   it: "Hyundai N",              en: "Hyundai N", fr: "Hyundai N",              sub: "hyundaiN.mp4" },
-        { id: "hyundaiE",   it: "Hyundai E (Classico)",   en: "Hyundai E (Classic)", fr: "Hyundai E (Classique)",    sub: "hyundaiE.mp4" },
-        { id: "hyundaiNew", it: "Hyundai New",            en: "Hyundai New", fr: "Hyundai New",            sub: "hyundaiNew.mp4" },
-        { id: "genesis",    it: "Genesis",                en: "Genesis", fr: "Genesis",                sub: "genesis.mp4" },
-        { id: "genesisN",   it: "Genesis N",              en: "Genesis N", fr: "Genesis N",              sub: "genesisN.mp4" },
-        { id: "kiaN",       it: "Kia N",                  en: "Kia N", fr: "Kia N",                  sub: "kiaN.mp4" },
-        { id: "kiaE",       it: "Kia EV",                 en: "Kia EV", fr: "Kia EV",                 sub: "kiaE.mp4" },
-        { id: "usb",        it: "Custom da USB (.mp4)",   en: "USB Custom (.mp4)", fr: "Perso. depuis USB (.mp4)",      sub: "/media/usb/*.mp4" }
+        { id: "stock",      label: "Stock — Hyundai E New",  sub: "hyundaiENew.mp4" },
+        { id: "hyundaiN",   label: "Hyundai N",              sub: "hyundaiN.mp4" },
+        { id: "hyundaiE",   label: "Hyundai E (Classic)",    sub: "hyundaiE.mp4" },
+        { id: "hyundaiNew", label: "Hyundai New",            sub: "hyundaiNew.mp4" },
+        { id: "genesis",    label: "Genesis",                sub: "genesis.mp4" },
+        { id: "genesisN",   label: "Genesis N",              sub: "genesisN.mp4" },
+        { id: "kiaN",       label: "Kia N",                  sub: "kiaN.mp4" },
+        { id: "kiaE",       label: "Kia EV",                 sub: "kiaE.mp4" },
+        { id: "usb",        label: "USB Custom (.mp4)",      sub: "/media/usb/*.mp4" }
     ]
 
     // Tools & Logs sub-tab state
@@ -222,10 +224,10 @@ Rectangle {
     }
 
     function wifiModeLabel() {
-        if (!wifiHasRadio || wifiMode === "no_radio") return tr("Nessuna radio Wi-Fi", "No Wi-Fi radio", "Aucun module Wi-Fi");
+        if (!wifiHasRadio || wifiMode === "no_radio") return tr("No Wi-Fi radio");
         if (wifiMode === "ap") return wifiFreq > 0 ? ("CarPlay AP (" + bandLabel(wifiFreq) + ")") : "CarPlay AP";
-        if (wifiMode === "client") return tr("Client Wi-Fi", "Wi-Fi Client", "Client Wi-Fi");
-        return tr("Disconnesso", "Disconnected", "Déconnecté");
+        if (wifiMode === "client") return tr("Wi-Fi Client");
+        return tr("Disconnected");
     }
 
     function bandLabel(freq) {
@@ -281,10 +283,10 @@ Rectangle {
                         var data = JSON.parse(xhr.responseText);
                         finish(null, data);
                     } catch (e) {
-                        finish(tr("Risposta JSON non valida", "Invalid JSON response", "Réponse JSON invalide"), null);
+                        finish(tr("Invalid JSON response"), null);
                     }
                 } else {
-                    finish(tr("Backend non raggiungibile (HTTP ", "Backend unreachable (HTTP ", "Backend injoignable (HTTP ") + xhr.status + ")", null);
+                    finish(tr("Backend unreachable (HTTP %1)", xhr.status), null);
                 }
             }
         };
@@ -310,7 +312,7 @@ Rectangle {
             if (actionXhr) { try { actionXhr.abort(); } catch (e) {} actionXhr = null; }
             var fn = actionCbRef;
             actionCbRef = null;
-            if (fn) fn(tr("Timeout richiesta backend", "Backend request timed out", "Délai du backend dépassé"), null);
+            if (fn) fn(tr("Backend request timed out"), null);
             else { busy = false; busyLabel = ""; }
         }
     }
@@ -323,7 +325,7 @@ Rectangle {
             if (scanXhr) { try { scanXhr.abort(); } catch (e) {} scanXhr = null; }
             var fn = scanCbRef;
             scanCbRef = null;
-            if (fn) fn(tr("Timeout scansione Wi-Fi", "Wi-Fi scan timed out", "Délai du scan Wi-Fi dépassé"), null);
+            if (fn) fn(tr("Wi-Fi scan timed out"), null);
             else { scanInProgress = false; }
         }
     }
@@ -342,7 +344,7 @@ Rectangle {
             backendOnline = true;
             mockMode = !!d.mock;
             if (d.settings && d.settings.lang) {
-                appLang = (d.settings.lang === "it" || d.settings.lang === "fr") ? d.settings.lang : "en";
+                appLang = I18n.isSupported(d.settings.lang) ? d.settings.lang : "en";
             }
             if (d.confirm) {
                 confirmSkipEnabled = !!d.confirm.skip_enabled;
@@ -455,9 +457,9 @@ Rectangle {
             if (err) {
                 showToast(err, true);
             } else if (!d || !d.ok) {
-                showToast((d && d.message) ? d.message : tr("Operazione fallita", "Operation failed", "Échec de l'opération"), true);
+                showToast((d && d.message) ? d.message : tr("Operation failed"), true);
             } else {
-                showToast(customSuccessMsg || d.message || tr("Operazione completata", "Done", "Opération terminée"), false);
+                showToast(customSuccessMsg || d.message || tr("Done"), false);
             }
             fetchStatus();
             if (afterCb) afterCb(err, d);
@@ -465,14 +467,14 @@ Rectangle {
     }
 
     function setLanguage(langCode) {
-        if (busy || (langCode !== "it" && langCode !== "en" && langCode !== "fr")) return;
+        if (busy || !I18n.isSupported(langCode)) return;
         appLang = langCode;
         runAction(
-            tr("Salvataggio lingua...", "Saving language...", "Enregistrement de la langue..."),
+            tr("Saving language..."),
             "/api/settings/lang",
             "lang=" + langCode,
             null,
-            tr("Lingua impostata su Italiano.", "Language set to English.", "Langue réglée sur Français.")
+            tr("Language set to English.")
         );
     }
 
@@ -482,7 +484,7 @@ Rectangle {
         apiRequest("GET", "/api/wifi/scan", null, function(err, d) {
             scanInProgress = false;
             if (err || !d) {
-                showToast(err || tr("Errore scansione Wi-Fi", "Wi-Fi scan error", "Erreur de scan Wi-Fi"), true);
+                showToast(err || tr("Wi-Fi scan error"), true);
                 return;
             }
             scanApBlocked = !!d.ap_active;
@@ -504,11 +506,11 @@ Rectangle {
                 }
             }
             if (!d.ok) {
-                showToast(d.message || tr("Errore scansione Wi-Fi", "Wi-Fi scan failed", "Échec du scan Wi-Fi"), true);
+                showToast(d.message || tr("Wi-Fi scan failed"), true);
             } else if (d.ap_active) {
-                showToast(tr("CarPlay AP attivo su wlan0. Spegni AP per cercare reti Wi-Fi.", "CarPlay AP is active on wlan0. Pause AP to scan Wi-Fi.", "L'AP CarPlay est actif sur wlan0. Mettez l'AP en pause pour scanner le Wi-Fi."), false);
+                showToast(tr("CarPlay AP is active on wlan0. Pause AP to scan Wi-Fi."), false);
             } else if (scanModel.count === 0) {
-                showToast(tr("Nessuna rete trovata. Riprova tra 2 secondi.", "No networks found. Try again in a moment.", "Aucun réseau trouvé. Réessayez dans un instant."), false);
+                showToast(tr("No networks found. Try again in a moment."), false);
             }
         }, "scan", 25000);
     }
@@ -540,13 +542,13 @@ Rectangle {
                  + "&psk=" + encodeURIComponent(psk || "")
                  + "&use_saved=" + (useSaved ? "1" : "0");
         runAction(
-            tr("Connessione a ", "Connecting to ", "Connexion à ") + ssid + "...",
+            tr("Connecting to %1...", ssid),
             "/api/wifi/connect",
             body,
             function(err, d) {
                 fetchSavedWifi();
                 if (d && d.ok) {
-                    showToast(tr("Connesso a ", "Connected to ", "Connecté à ") + ssid + (d.ipv4 ? (" (" + d.ipv4 + ")") : ""), false);
+                    showToast(tr("Connected to %1", ssid) + (d.ipv4 ? (" (" + d.ipv4 + ")") : ""), false);
                 } else if (d && useSaved && (d.error === "assoc_failed" || d.error === "missing_psk")) {
                     openPasswordKeyboard(ssid);
                 }
@@ -557,15 +559,15 @@ Rectangle {
     function openPasswordKeyboard(ssid) {
         pendingSsid = ssid;
         kbFlow = "connect_psk";
-        touchKb.title = tr("Password Wi-Fi", "Wi-Fi Password", "Mot de passe Wi-Fi");
-        touchKb.subtitle = tr("Rete: ", "Network: ", "Réseau : ") + ssid;
+        touchKb.title = tr("Wi-Fi Password");
+        touchKb.subtitle = tr("Network: %1", ssid);
         touchKb.passwordMode = true;
         touchKb.showPassword = false;
         touchKb.allowEmpty = false;
         touchKb.minLength = 8;
         touchKb.maxLength = 63;
         touchKb.allowHex64 = true;
-        touchKb.confirmLabel = tr("Connetti", "Connect", "Connecter");
+        touchKb.confirmLabel = tr("Connect");
         touchKb.placeholderText = "";
         touchKb.text = "";
         touchKb.shifted = false;
@@ -577,15 +579,15 @@ Rectangle {
     function openManualSsidKeyboard() {
         pendingSsid = "";
         kbFlow = "manual_ssid";
-        touchKb.title = tr("Connetti a rete manuale", "Join Hidden / Manual Network", "Réseau masqué / manuel");
-        touchKb.subtitle = tr("Passo 1/2: nome rete (SSID)", "Step 1/2: network name (SSID)", "Étape 1/2 : nom du réseau (SSID)");
+        touchKb.title = tr("Join Hidden / Manual Network");
+        touchKb.subtitle = tr("Step 1/2: network name (SSID)");
         touchKb.passwordMode = false;
         touchKb.showPassword = true;
         touchKb.allowEmpty = false;
         touchKb.minLength = 1;
         touchKb.maxLength = 32;
         touchKb.allowHex64 = false;
-        touchKb.confirmLabel = tr("Avanti", "Next", "Suivant");
+        touchKb.confirmLabel = tr("Next");
         touchKb.placeholderText = "";
         touchKb.text = "";
         touchKb.shifted = false;
@@ -596,16 +598,16 @@ Rectangle {
 
     function openCanMarkerKeyboard() {
         kbFlow = "can_marker";
-        touchKb.title = tr("Marker bus CAN", "CAN Bus Marker", "Marqueur bus CAN");
-        touchKb.subtitle = tr("Inserisci un'etichetta breve da salvare nel log CAN", "Enter a short label to stamp into the active CAN log", "Saisissez un libellé court à insérer dans le log CAN actif");
+        touchKb.title = tr("CAN Bus Marker");
+        touchKb.subtitle = tr("Enter a short label to stamp into the active CAN log");
         touchKb.passwordMode = false;
         touchKb.showPassword = true;
         touchKb.allowEmpty = false;
         touchKb.minLength = 1;
         touchKb.maxLength = 60;
         touchKb.allowHex64 = false;
-        touchKb.confirmLabel = tr("Salva", "Stamp", "Insérer");
-        touchKb.placeholderText = tr("Inserisci testo marker...", "Enter marker label...", "Libellé du marqueur...");
+        touchKb.confirmLabel = tr("Stamp");
+        touchKb.placeholderText = tr("Enter marker label...");
         touchKb.text = "";
         touchKb.shifted = false;
         touchKb.capsLock = false;
@@ -652,11 +654,11 @@ Rectangle {
         apiRequest("GET", "/api/logs/read?extra=" + encodeURIComponent(key), null, function(err, d) {
             logLoading = false;
             if (err || !d || !d.ok) {
-                selectedLogContent = tr("Impossibile leggere il file di log.", "Unable to read log file.", "Impossible de lire le fichier log.");
+                selectedLogContent = tr("Unable to read log file.");
                 selectedLogTruncated = false;
                 return;
             }
-            selectedLogContent = d.content || tr("(file vuoto)", "(empty file)", "(fichier vide)");
+            selectedLogContent = d.content || tr("(empty file)");
             selectedLogTruncated = !!d.truncated;
         });
     }
@@ -664,11 +666,7 @@ Rectangle {
     function refreshCanPreview() {
         apiRequest("GET", "/api/logs/read?extra=" + encodeURIComponent("app/can-log.log"), null, function(err, d) {
             if (err || !d || !d.ok) {
-                canPreviewText = tr(
-                    "Nessun log CAN presente.\nAttiva il logger CAN a sinistra per iniziare la cattura dal trace DLT.",
-                    "No CAN log yet.\nTurn on CAN logging on the left to start capturing from the DLT trace.",
-                    "Aucun log CAN pour l'instant.\nActivez l'enregistrement CAN à gauche pour lancer la capture depuis la trace DLT."
-                );
+                canPreviewText = tr("No CAN log yet.\nTurn on CAN logging on the left to start capturing from the DLT trace.");
                 return;
             }
             canPreviewText = d.content || "";
@@ -712,7 +710,7 @@ Rectangle {
     function refreshUsbRunOutput() {
         apiRequest("GET", "/api/logs/read?extra=" + encodeURIComponent("app/usb-run.log"), null, function(err, d) {
             if (err || !d || !d.ok) {
-                usbRunOutput = tr("Nessun output recente (esegui uno script da USB).", "No recent run output (execute a script from USB).", "Aucune sortie récente (exécutez un script depuis l'USB).");
+                usbRunOutput = tr("No recent run output (execute a script from USB).");
                 return;
             }
             usbRunOutput = d.content || "";
@@ -720,15 +718,15 @@ Rectangle {
     }
 
     function seatLevelLabel(lvl) {
-        if (lvl === "6") return tr("Basso", "Low", "Bas");
-        if (lvl === "7") return tr("Medio", "Med", "Moy.");
-        if (lvl === "8") return tr("Alto", "High", "Haut");
+        if (lvl === "6") return tr("Low");
+        if (lvl === "7") return tr("Med");
+        if (lvl === "8") return tr("High");
         return "Off";
     }
 
     function starModeLabel(m) {
         if (m === "control") return "IONIQ Control";
-        if (m === "precond") return tr("Precondiz.", "Pre-cond.", "Précond.");
+        if (m === "precond") return tr("Pre-cond.|label");
         return "Off";
     }
 
@@ -741,7 +739,7 @@ Rectangle {
     function bootLogoLabel(pid) {
         for (var i = 0; i < bootLogoPresets.length; i++) {
             if (bootLogoPresets[i].id === pid) {
-                return tr(bootLogoPresets[i].it, bootLogoPresets[i].en, bootLogoPresets[i].fr);
+                return tr(bootLogoPresets[i].label);
             }
         }
         return pid || "Stock";
@@ -824,7 +822,7 @@ Rectangle {
                 border.width: cpRebootPending ? 2 : 1
                 Text {
                     anchors.centerIn: parent
-                    text: cpRebootPending ? tr("Riavvia (richiesto)", "Reboot (required)", "Redémarrer (requis)") : tr("Riavvia", "Reboot", "Redémarrer")
+                    text: cpRebootPending ? tr("Reboot (required)") : tr("Reboot")
                     color: cpRebootPending ? cWarn : (rbTopMa.pressed ? cAccent : cText)
                     font.family: cpRebootPending ? "HKMC_FONT_B" : "HKMC_FONT_R"
                     font.pixelSize: 30
@@ -863,8 +861,8 @@ Rectangle {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: !backendOnline
-                      ? tr("Servizio offline", "Service offline", "Service hors ligne")
-                      : (wifiConnected ? (wifiSsid + (wifiIpv4 ? (" · " + wifiIpv4) : "")) : tr("Wi-Fi disconnesso", "Wi-Fi disconnected", "Wi-Fi déconnecté"))
+                      ? tr("Service offline")
+                      : (wifiConnected ? (wifiSsid + (wifiIpv4 ? (" · " + wifiIpv4) : "")) : tr("Wi-Fi disconnected"))
                 color: cTextSub
                 font.family: "HKMC_FONT_R"
                 font.pixelSize: 26
@@ -899,12 +897,12 @@ Rectangle {
 
             Repeater {
                 model: [
-                    { title: "CarPlay & SSH", sub: tr("Connessioni, OTA e boot", "Wireless, OTA & boot", "Sans fil, OTA et boot") },
-                    { title: tr("Veicolo & Comandi", "Vehicle & Controls", "Véhicule et commandes"), sub: tr("Precond., sedili, barra", "Precond., seats, bar", "Précond., sièges, barre") },
-                    { title: tr("Dettagli Wi-Fi", "Wi-Fi Details", "Détails Wi-Fi"), sub: tr("IP, segnale e canale", "IP, signal & channel", "IP, signal et canal") },
-                    { title: tr("Reti Wi-Fi", "Wi-Fi Networks", "Réseaux Wi-Fi"), sub: tr("Cerca e connetti", "Scan & connect", "Scan et connexion") },
-                    { title: tr("Strumenti & Log", "Tools & Logs", "Outils et logs"), sub: tr("Log, CAN, USB e Logo", "Logs, CAN, USB & Logo", "Logs, CAN, USB et logo") },
-                    { title: tr("Impostazioni", "Settings", "Paramètres"), sub: tr("Lingua e info app", "Language & app info", "Langue et infos app") }
+                    { title: "CarPlay & SSH", sub: tr("Wireless, OTA & boot") },
+                    { title: tr("Vehicle & Controls"), sub: tr("Precond., seats, bar") },
+                    { title: tr("Wi-Fi Details"), sub: tr("IP, signal & channel") },
+                    { title: tr("Wi-Fi Networks"), sub: tr("Scan & connect") },
+                    { title: tr("Tools & Logs"), sub: tr("Logs, CAN, USB & Logo") },
+                    { title: tr("Settings"), sub: tr("Language & app info") }
                 ]
                 delegate: Rectangle {
                     width: 378
@@ -1058,12 +1056,12 @@ Rectangle {
                         }
                         Text {
                             text: cpApActive
-                                  ? (tr("AP attivo (", "AP active (", "AP actif (") + cpApSsid + (wifiFreq > 0 ? (" · " + bandLabel(wifiFreq)) : "") + tr(") — tocca per mettere in pausa", ") — tap to pause", ") — touchez pour mettre en pause"))
+                                  ? (tr("AP active (%1) — tap to pause", cpApSsid + (wifiFreq > 0 ? (" · " + bandLabel(wifiFreq)) : "")))
                                   : (cpStarting
-                                     ? tr("Avvio AP CarPlay in corso...", "Starting CarPlay AP...", "Démarrage de l'AP CarPlay...")
+                                     ? tr("Starting CarPlay AP...")
                                      : (cpWiredboot
-                                        ? tr("Modalita wiredboot attiva — tocca per riattivare CarPlay Wireless", "Wiredboot mode active — tap to resume Wireless CarPlay", "Mode wiredboot actif — touchez pour réactiver CarPlay sans fil")
-                                        : tr("In pausa — tocca per avviare AP e iap2bt senza riavvio", "Paused — tap to resume AP & iap2bt without reboot", "En pause — touchez pour relancer AP et iap2bt sans redémarrage")))
+                                        ? tr("Wiredboot mode active — tap to resume Wireless CarPlay")
+                                        : tr("Paused — tap to resume AP & iap2bt without reboot")))
                             color: cpWiredboot ? cWarn : cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 22
@@ -1100,17 +1098,17 @@ Rectangle {
                             playBeep();
                             if (cpApActive) {
                                 runAction(
-                                    tr("Arresto CarPlay AP (live)...", "Pausing CarPlay AP (live)...", "Mise en pause de l'AP CarPlay (à chaud)..."),
+                                    tr("Pausing CarPlay AP (live)..."),
                                     "/api/carplay/live-off", "", null,
-                                    tr("CarPlay AP in pausa (nessun riavvio). wlan0 libero per Wi-Fi!", "CarPlay AP paused (no reboot). wlan0 ready for Wi-Fi!", "AP CarPlay en pause (sans redémarrage). wlan0 prêt pour le Wi-Fi !")
+                                    tr("CarPlay AP paused (no reboot). wlan0 ready for Wi-Fi!")
                                 );
                             } else {
                                 runAction(
-                                    tr("Avvio CarPlay Wireless (live)...", "Starting CarPlay Wireless (live)...", "Démarrage de CarPlay sans fil (à chaud)..."),
+                                    tr("Starting CarPlay Wireless (live)..."),
                                     "/api/carplay/live-on", "", null,
                                     cpShimLoaded
-                                        ? tr("CarPlay Wireless attivo LIVE (nessun riavvio!).", "CarPlay Wireless active LIVE (no reboot!).", "CarPlay sans fil actif À CHAUD (sans redémarrage !).")
-                                        : tr("AP CarPlay avviato. Riavvia una volta per audio AAC.", "CarPlay AP started. Reboot once for AAC audio.", "AP CarPlay démarré. Redémarrez une fois pour l'audio AAC.")
+                                        ? tr("CarPlay Wireless active LIVE (no reboot!).")
+                                        : tr("CarPlay AP started. Reboot once for AAC audio.")
                                 );
                             }
                         }
@@ -1129,15 +1127,15 @@ Rectangle {
                         spacing: 4
 
                         Text {
-                            text: tr("Avvio automatico CarPlay al boot", "CarPlay auto-start on boot", "Lancement auto de CarPlay au démarrage")
+                            text: tr("CarPlay auto-start on boot")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
                         }
                         Text {
                             text: cpShimLoaded
-                                  ? tr("Shim audio AAC attivo — puoi alternare CarPlay e Wi-Fi/SSH senza riavvio", "AAC audio shim loaded — switch CarPlay & Wi-Fi/SSH without reboot", "Shim audio AAC chargé — basculez CarPlay et Wi-Fi/SSH sans redémarrage")
-                                  : tr("Auto avviata senza shim AAC: attiva e riavvia una volta per l'audio", "Booted without AAC shim: enable and reboot once for wireless audio", "Démarré sans shim AAC : activez et redémarrez une fois pour l'audio sans fil")
+                                  ? tr("AAC audio shim loaded — switch CarPlay & Wi-Fi/SSH without reboot")
+                                  : tr("Booted without AAC shim: enable and reboot once for wireless audio")
                             color: cpShimLoaded ? cTextSub : cWarn
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 21
@@ -1174,15 +1172,15 @@ Rectangle {
                             playBeep();
                             if (cpAutostart) {
                                 runAction(
-                                    tr("Disattivazione avvio al boot...", "Disabling boot auto-start...", "Désactivation du lancement auto..."),
+                                    tr("Disabling boot auto-start..."),
                                     "/api/carplay/autostart-off", "", null,
-                                    tr("Avvio automatico CarPlay al boot: DISATTIVO.", "CarPlay boot auto-start: OFF.", "Lancement auto de CarPlay : DÉSACTIVÉ.")
+                                    tr("CarPlay boot auto-start: OFF.")
                                 );
                             } else {
                                 runAction(
-                                    tr("Attivazione avvio al boot...", "Enabling boot auto-start...", "Activation du lancement auto..."),
+                                    tr("Enabling boot auto-start..."),
                                     "/api/carplay/autostart-on", "", null,
-                                    tr("Avvio automatico CarPlay al boot: ATTIVO.", "CarPlay boot auto-start: ON.", "Lancement auto de CarPlay : ACTIVÉ.")
+                                    tr("CarPlay boot auto-start: ON.")
                                 );
                             }
                         }
@@ -1202,13 +1200,13 @@ Rectangle {
                         spacing: 4
 
                         Text {
-                            text: tr("Modalita Wireless", "Wireless Mode", "Mode sans fil")
+                            text: tr("Wireless Mode")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
                         }
                         Text {
-                            text: tr("Scegli CarPlay, Android Auto o entrambi (addioCable)", "Choose CarPlay, Android Auto, or both (addioCable)", "Choisissez CarPlay, Android Auto ou les deux (addioCable)")
+                            text: tr("Choose CarPlay, Android Auto, or both (addioCable)")
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 21
@@ -1225,7 +1223,7 @@ Rectangle {
 
                         Repeater {
                             model: [
-                                { val: "both",    label: tr("Entrambi", "Both", "Les deux"), w: 124 },
+                                { val: "both",    label: tr("Both"), w: 124 },
                                 { val: "carplay", label: "CarPlay",              w: 118 },
                                 { val: "aa",      label: "Android Auto",         w: 158 }
                             ]
@@ -1247,7 +1245,7 @@ Rectangle {
                                     onClicked: {
                                         playBeep();
                                         runAction(
-                                            tr("Salvataggio modalita wireless...", "Saving wireless mode...", "Enregistrement du mode sans fil..."),
+                                            tr("Saving wireless mode..."),
                                             "/api/carplay/mode", "extra=" + modelData.val
                                         );
                                     }
@@ -1275,15 +1273,15 @@ Rectangle {
                         spacing: 4
 
                         Text {
-                            text: tr("Salta avviso sicurezza al boot", "Auto-confirm safety disclaimer", "Confirmation auto de l'avertissement")
+                            text: tr("Auto-confirm safety disclaimer")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
                         }
                         Text {
                             text: confirmSkipEnabled
-                                  ? tr("Attivo — conferma automaticamente il profilo all'avvio", "Enabled — automatically confirms driver profile on boot", "Activé — confirme automatiquement le profil conducteur au démarrage")
-                                  : tr("Disattivo — mostra la schermata Confirm originale all'avvio", "Disabled — shows stock Confirm screen on boot", "Désactivé — affiche l'écran Confirmer d'origine au démarrage")
+                                  ? tr("Enabled — automatically confirms driver profile on boot")
+                                  : tr("Disabled — shows stock Confirm screen on boot")
                             color: confirmSkipEnabled ? cAccent : cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 21
@@ -1320,15 +1318,15 @@ Rectangle {
                             playBeep();
                             if (confirmSkipEnabled) {
                                 runAction(
-                                    tr("Disattivazione auto-conferma...", "Disabling auto-confirm...", "Désactivation de la confirmation auto..."),
+                                    tr("Disabling auto-confirm..."),
                                     "/api/confirm/disable", "", null,
-                                    tr("Auto-conferma disattivata (avviso originale ripristinato).", "Auto-confirm disabled (stock disclaimer restored).", "Confirmation auto désactivée (avertissement d'origine rétabli).")
+                                    tr("Auto-confirm disabled (stock disclaimer restored).")
                                 );
                             } else {
                                 runAction(
-                                    tr("Attivazione auto-conferma...", "Enabling auto-confirm...", "Activation de la confirmation auto..."),
+                                    tr("Enabling auto-confirm..."),
                                     "/api/confirm/enable", "", null,
-                                    tr("Auto-conferma attivata per ogni avvio!", "Auto-confirm enabled for every boot!", "Confirmation auto activée à chaque démarrage !")
+                                    tr("Auto-confirm enabled for every boot!")
                                 );
                             }
                         }
@@ -1347,15 +1345,15 @@ Rectangle {
                         spacing: 3
 
                         Text {
-                            text: tr("Blocca aggiornamenti OTA", "Block OTA Updates", "Bloquer les mises à jour OTA")
+                            text: tr("Block OTA Updates")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
                         }
                         Text {
                             text: otaEnabled
-                                  ? (tr("Blocco attivo (client: ", "Blocked (client: ", "Bloquées (client : ") + otaClientState + tr(") — Bluelink e SOS invariati", ") — Bluelink & SOS unaffected", ") — Bluelink et SOS non affectés"))
-                                  : tr("Consenti OTA — Bluelink non viene mai toccato", "OTA allowed — Bluelink & SOS are never touched", "OTA autorisées — Bluelink et SOS ne sont jamais modifiés")
+                                  ? (tr("Blocked (client: %1) — Bluelink & SOS unaffected", otaClientState))
+                                  : tr("OTA allowed — Bluelink & SOS are never touched")
                             color: otaEnabled ? cTeal : cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 20
@@ -1392,15 +1390,15 @@ Rectangle {
                             playBeep();
                             if (otaEnabled) {
                                 runAction(
-                                    tr("Disattivazione blocco OTA...", "Disabling OTA block...", "Désactivation du blocage OTA..."),
+                                    tr("Disabling OTA block..."),
                                     "/api/ota/disable", "", null,
-                                    tr("Blocco OTA disattivato.", "OTA guard disabled.", "Blocage OTA désactivé.")
+                                    tr("OTA guard disabled.")
                                 );
                             } else {
                                 runAction(
-                                    tr("Attivazione blocco OTA...", "Enabling OTA block...", "Activation du blocage OTA..."),
+                                    tr("Enabling OTA block..."),
                                     "/api/ota/enable", "", null,
-                                    tr("Aggiornamenti OTA bloccati (Bluelink e SOS restano attivi).", "OTA updates blocked (Bluelink & SOS unaffected).", "Mises à jour OTA bloquées (Bluelink et SOS non affectés).")
+                                    tr("OTA updates blocked (Bluelink & SOS unaffected).")
                                 );
                             }
                         }
@@ -1419,7 +1417,7 @@ Rectangle {
                         spacing: 4
 
                         Text {
-                            text: tr("Accesso SSH (Dropbear :", "SSH Access (Dropbear :", "Accès SSH (Dropbear :") + sshPort + ")"
+                            text: tr("SSH Access (Dropbear :%1)", sshPort)
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
@@ -1428,8 +1426,8 @@ Rectangle {
                             text: sshRunning
                                   ? ((wifiIpv4.length > 0 || sshIp.length > 0)
                                      ? ("ssh -p " + sshPort + " sinon@" + (wifiIpv4.length > 0 ? wifiIpv4 : sshIp))
-                                     : tr("SSH attivo (:2222) — collega Wi-Fi o avvia CarPlay AP per ottenere l'IP", "SSH running (:2222) — join Wi-Fi or start CarPlay AP for an IP", "SSH actif (:2222) — rejoignez un Wi-Fi ou lancez l'AP CarPlay pour une IP"))
-                                  : tr("Server SSH spento — funziona anche insieme a CarPlay AP", "SSH server stopped — also works alongside CarPlay AP", "Serveur SSH arrêté — fonctionne aussi avec l'AP CarPlay")
+                                     : tr("SSH running (:2222) — join Wi-Fi or start CarPlay AP for an IP"))
+                                  : tr("SSH server stopped — also works alongside CarPlay AP")
                             color: sshRunning ? cAccent : cTextSub
                             font.family: sshRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
                             font.pixelSize: 22
@@ -1466,15 +1464,15 @@ Rectangle {
                             playBeep();
                             if (sshRunning) {
                                 runAction(
-                                    tr("Arresto Dropbear SSH...", "Stopping Dropbear SSH...", "Arrêt de Dropbear SSH..."),
+                                    tr("Stopping Dropbear SSH..."),
                                     "/api/ssh/disable", "", null,
-                                    tr("Dropbear SSH disattivato.", "Dropbear SSH disabled.", "Dropbear SSH désactivé.")
+                                    tr("Dropbear SSH disabled.")
                                 );
                             } else {
                                 runAction(
-                                    tr("Avvio Dropbear SSH...", "Starting Dropbear SSH...", "Démarrage de Dropbear SSH..."),
+                                    tr("Starting Dropbear SSH..."),
                                     "/api/ssh/enable", "", null,
-                                    tr("Dropbear SSH attivo sulla porta 2222.", "Dropbear SSH enabled on port 2222.", "Dropbear SSH activé sur le port 2222.")
+                                    tr("Dropbear SSH enabled on port 2222.")
                                 );
                             }
                         }
@@ -1493,7 +1491,7 @@ Rectangle {
                         spacing: 4
 
                         Text {
-                            text: tr("Connessioni Wi-Fi", "Wi-Fi Connections", "Connexions Wi-Fi")
+                            text: tr("Wi-Fi Connections")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
@@ -1501,7 +1499,7 @@ Rectangle {
                         Text {
                             text: wifiConnected
                                   ? (wifiSsid + "  ·  " + wifiModeLabel() + (wifiIpv4 ? ("  ·  " + wifiIpv4) : ""))
-                                  : tr("Nessuna rete connessa — tocca per cercare reti Wi-Fi", "Not connected — tap to scan Wi-Fi networks", "Non connecté — touchez pour scanner les réseaux Wi-Fi")
+                                  : tr("Not connected — tap to scan Wi-Fi networks")
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 22
@@ -1579,7 +1577,7 @@ Rectangle {
                             spacing: 4
 
                             Text {
-                                text: wifiConnected ? wifiSsid : tr("Wi-Fi disconnesso", "Wi-Fi disconnected", "Wi-Fi déconnecté")
+                                text: wifiConnected ? wifiSsid : tr("Wi-Fi disconnected")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_B"
                                 font.pixelSize: 30
@@ -1593,7 +1591,7 @@ Rectangle {
                                 font.pixelSize: 24
                             }
                             Text {
-                                text: wifiIpv4 ? ("IP: " + wifiIpv4) : tr("Nessun indirizzo IP", "No IP address", "Aucune adresse IP")
+                                text: wifiIpv4 ? ("IP: " + wifiIpv4) : tr("No IP address")
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 22
@@ -1603,11 +1601,7 @@ Rectangle {
 
                     Text {
                         width: parent.width
-                        text: tr(
-                            "SSH funziona anche con CarPlay AP attivo. Metti in pausa CarPlay per collegarti ad altri Wi-Fi senza riavvio.",
-                            "SSH works alongside CarPlay AP. Pause CarPlay to join another Wi-Fi network without rebooting.",
-                            "SSH fonctionne avec l'AP CarPlay. Mettez CarPlay en pause pour rejoindre un autre réseau Wi-Fi sans redémarrer."
-                        )
+                        text: tr("SSH works alongside CarPlay AP. Pause CarPlay to join another Wi-Fi network without rebooting.")
                         color: cText
                         font.family: "HKMC_FONT_R"
                         font.pixelSize: 21
@@ -1629,14 +1623,14 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 2
                             Text {
-                                text: tr("Filtro TBT Cluster/HUD", "Cluster/HUD TBT Filter", "Filtre TBT combiné/HUD")
+                                text: tr("Cluster/HUD TBT Filter")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_B"; font.pixelSize: 22
                             }
                             Text {
                                 text: cpHudshimEnabled
-                                      ? (cpHudshimLoaded ? tr("Attivo (libhudshim caricato)", "Active (libhudshim loaded)", "Actif (libhudshim chargé)") : tr("Abilitato al prossimo avvio", "Enabled on next boot", "Activé au prochain démarrage"))
-                                      : tr("Pass-through (bussola stock)", "Pass-through (stock compass)", "Pass-through (boussole d'origine)")
+                                      ? (cpHudshimLoaded ? tr("Active (libhudshim loaded)") : tr("Enabled on next boot"))
+                                      : tr("Pass-through (stock compass)")
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 19
                                 elide: Text.ElideRight; width: parent.width
@@ -1663,15 +1657,15 @@ Rectangle {
                                     playBeep();
                                     if (cpHudshimEnabled) {
                                         runAction(
-                                            tr("Disattivazione filtro TBT...", "Disabling TBT filter...", "Désactivation du filtre TBT..."),
+                                            tr("Disabling TBT filter..."),
                                             "/api/carplay/hudshim-off", "", null,
-                                            tr("Filtro TBT Cluster/HUD disattivato (pass-through live).", "Cluster/HUD TBT filter disabled (live pass-through).", "Filtre TBT combiné/HUD désactivé (pass-through à chaud).")
+                                            tr("Cluster/HUD TBT filter disabled (live pass-through).")
                                         );
                                     } else {
                                         runAction(
-                                            tr("Attivazione filtro TBT...", "Enabling TBT filter...", "Activation du filtre TBT..."),
+                                            tr("Enabling TBT filter..."),
                                             "/api/carplay/hudshim-on", "", null,
-                                            tr("Filtro TBT Cluster/HUD attivato.", "Cluster/HUD TBT filter enabled.", "Filtre TBT combiné/HUD activé.")
+                                            tr("Cluster/HUD TBT filter enabled.")
                                         );
                                     }
                                 }
@@ -1693,7 +1687,7 @@ Rectangle {
                         border.width: 1
                         Text {
                             anchors.centerIn: parent
-                            text: tr("Dettagli Wi-Fi", "Wi-Fi Details", "Détails Wi-Fi")
+                            text: tr("Wi-Fi Details")
                             color: detQMa.pressed ? cAccent : cText
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 26
@@ -1711,14 +1705,14 @@ Rectangle {
                         border.width: 1
                         Text {
                             anchors.centerIn: parent
-                            text: tr("Aggiorna stato", "Refresh", "Actualiser")
+                            text: tr("Refresh|status")
                             color: refQMa.pressed ? cAccent : cText
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 26
                         }
                         MouseArea {
                             id: refQMa; anchors.fill: parent
-                            onClicked: { playBeep(); fetchStatus(); showToast(tr("Stato aggiornato.", "Status refreshed.", "État actualisé."), false); }
+                            onClicked: { playBeep(); fetchStatus(); showToast(tr("Status refreshed."), false); }
                         }
                     }
                 }
@@ -1755,15 +1749,15 @@ Rectangle {
                             spacing: 4
 
                             Text {
-                                text: tr("Precondizionamento batteria manuale", "Manual Battery Pre-conditioning", "Préconditionnement manuel batterie")
+                                text: tr("Manual Battery Pre-conditioning")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 31
                             }
                             Text {
                                 text: precondRunning
-                                      ? (tr("ATTIVO · ", "ACTIVE · ", "ACTIF · ") + Math.floor(precondElapsed / 60) + " / " + Math.floor(precondMax / 60) + tr(" min — invio frame CAN 0x4ED/0x0C7", " min — sending CAN 0x4ED/0x0C7", " min — envoi CAN 0x4ED/0x0C7"))
-                                      : tr("Spento — avvia riscaldamento batteria senza destinazione navigatore", "Off — trigger battery heating without setting a nav charger", "Désactivé — chauffe la batterie sans borne de recharge dans la navigation")
+                                      ? (tr("ACTIVE · %1 / %2 min — sending CAN 0x4ED/0x0C7", Math.floor(precondElapsed / 60), Math.floor(precondMax / 60)))
+                                      : tr("Off — trigger battery heating without setting a nav charger")
                                 color: precondRunning ? cWarn : cTextSub
                                 font.family: precondRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
                                 font.pixelSize: 21
@@ -1800,15 +1794,15 @@ Rectangle {
                                 playBeep();
                                 if (precondRunning) {
                                     runAction(
-                                        tr("Arresto precondizionamento...", "Stopping pre-conditioning...", "Arrêt du préconditionnement..."),
+                                        tr("Stopping pre-conditioning..."),
                                         "/api/precond/stop", "", null,
-                                        tr("Precondizionamento batteria arrestato.", "Battery pre-conditioning stopped.", "Préconditionnement batterie arrêté.")
+                                        tr("Battery pre-conditioning stopped.")
                                     );
                                 } else {
                                     runAction(
-                                        tr("Avvio precondizionamento...", "Requesting pre-conditioning...", "Demande de préconditionnement..."),
+                                        tr("Requesting pre-conditioning..."),
                                         "/api/precond/start", "", null,
-                                        tr("Precondizionamento richiesto (avvio in ~1 min se < 21 C).", "Pre-conditioning requested (starts in ~1 min if < 21 C).", "Préconditionnement demandé (début dans ~1 min si < 21 C).")
+                                        tr("Pre-conditioning requested (starts in ~1 min if < 21 C).")
                                     );
                                 }
                             }
@@ -1827,15 +1821,15 @@ Rectangle {
                             spacing: 4
 
                             Text {
-                                text: tr("Clima remoto: sedili anteriori", "Remote Climate: Front Seats", "Clim à distance : sièges avant")
+                                text: tr("Remote Climate: Front Seats")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 30
                             }
                             Text {
                                 text: rcSeats !== "off"
-                                      ? (tr("Accende sedili (livello ", "Auto-heats front seats (level ", "Chauffe auto des sièges avant (niveau ") + seatLevelLabel(rcSeats) + tr(") con Bluelink a freddo", ") on cold Bluelink start", ") au démarrage Bluelink à froid"))
-                                      : tr("Off — lascia invariato il clima remoto Bluelink", "Off — leave Bluelink remote climate stock", "Désactivé — clim à distance Bluelink d'origine")
+                                      ? (tr("Auto-heats front seats (level %1) on cold Bluelink start", seatLevelLabel(rcSeats)))
+                                      : tr("Off — leave Bluelink remote climate stock")
                                 color: rcSeats !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 20
@@ -1853,9 +1847,9 @@ Rectangle {
                             Repeater {
                                 model: [
                                     { val: "off", label: "Off" },
-                                    { val: "6",   label: tr("Basso", "Low", "Bas") },
-                                    { val: "7",   label: tr("Medio", "Med", "Moy.") },
-                                    { val: "8",   label: tr("Alto", "High", "Haut") }
+                                    { val: "6",   label: tr("Low") },
+                                    { val: "7",   label: tr("Med") },
+                                    { val: "8",   label: tr("High") }
                                 ]
                                 delegate: Rectangle {
                                     width: 84; height: 56; radius: 12
@@ -1875,7 +1869,7 @@ Rectangle {
                                         onClicked: {
                                             playBeep();
                                             runAction(
-                                                tr("Aggiornamento sedili clima remoto...", "Updating remote seat heating...", "Mise à jour du chauffage des sièges..."),
+                                                tr("Updating remote seat heating..."),
                                                 "/api/rclimate/seats", "extra=" + modelData.val
                                             );
                                         }
@@ -1903,15 +1897,15 @@ Rectangle {
                             spacing: 3
 
                             Text {
-                                text: tr("Log clima remoto Bluelink", "Bluelink Remote Climate Log", "Log clim à distance Bluelink")
+                                text: tr("Bluelink Remote Climate Log")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 29
                             }
                             Text {
                                 text: rcLogEnabled
-                                      ? tr("Attivo — registra richieste TmsRemoteApp e frame 0x4A2 in remote-climate.log", "Active — logs TmsRemoteApp requests & 0x4A2 frames in remote-climate.log", "Actif — enregistre requêtes TmsRemoteApp et trames 0x4A2 dans remote-climate.log")
-                                      : tr("Spento — attiva per diagnosticare avvii clima remoto da Bluelink", "Off — enable to inspect Bluelink remote climate events", "Désactivé — activez pour analyser les événements de clim à distance Bluelink")
+                                      ? tr("Active — logs TmsRemoteApp requests & 0x4A2 frames in remote-climate.log")
+                                      : tr("Off — enable to inspect Bluelink remote climate events")
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 20
@@ -1947,7 +1941,7 @@ Rectangle {
                             onClicked: {
                                 playBeep();
                                 runAction(
-                                    tr("Aggiornamento log clima remoto...", "Updating remote climate log...", "Mise à jour du log clim à distance..."),
+                                    tr("Updating remote climate log..."),
                                     "/api/rclimate/log", "extra=" + (rcLogEnabled ? "off" : "on")
                                 );
                             }
@@ -1966,17 +1960,17 @@ Rectangle {
                             spacing: 4
 
                             Text {
-                                text: tr("Tasto fisico Stella (★)", "Physical Star (★) Button", "Bouton physique Étoile (★)")
+                                text: tr("Physical Star (★) Button")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 30
                             }
                             Text {
                                 text: starKeyMode === "control"
-                                      ? tr("Apre IONIQ Control (imposta ★ su Home nelle Impostazioni auto)", "Opens IONIQ Control (set ★ to Home in car Settings)", "Ouvre IONIQ Control (réglez ★ sur Accueil dans les Paramètres du véhicule)")
+                                      ? tr("Opens IONIQ Control (set ★ to Home in car Settings)")
                                       : (starKeyMode === "precond"
-                                         ? tr("Avvia / ferma precondizionamento batteria con notifica nativa", "Toggles battery pre-conditioning with native pop-up", "Active/arrête le préconditionnement batterie avec notification native")
-                                         : tr("Off — solo azione configurata nelle impostazioni Hyundai", "Off — stock Hyundai setting only", "Désactivé — réglage Hyundai d'origine uniquement"))
+                                         ? tr("Toggles battery pre-conditioning with native pop-up")
+                                         : tr("Off — stock Hyundai setting only"))
                                 color: starKeyMode !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 20
@@ -1995,7 +1989,7 @@ Rectangle {
                                 model: [
                                     { val: "off",     label: "Off",      w: 84 },
                                     { val: "control", label: "App",      w: 108 },
-                                    { val: "precond", label: tr("Precond.", "Pre-cond.", "Précond."), w: 132 }
+                                    { val: "precond", label: tr("Pre-cond."), w: 132 }
                                 ]
                                 delegate: Rectangle {
                                     width: modelData.w; height: 56; radius: 12
@@ -2015,7 +2009,7 @@ Rectangle {
                                         onClicked: {
                                             playBeep();
                                             runAction(
-                                                tr("Configurazione tasto Stella...", "Configuring Star button...", "Configuration du bouton Étoile..."),
+                                                tr("Configuring Star button..."),
                                                 "/api/starkey/mode", "extra=" + modelData.val
                                             );
                                         }
@@ -2043,7 +2037,7 @@ Rectangle {
                             spacing: 4
 
                             Text {
-                                text: tr("Pulsanti rapidi barra di stato", "Status Bar Quick Buttons", "Raccourcis de la barre d'état")
+                                text: tr("Status Bar Quick Buttons")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 30
@@ -2051,9 +2045,9 @@ Rectangle {
                             Text {
                                 text: statusBarEnabled
                                       ? (statusBarBound
-                                         ? tr("Attivo — icone CarPlay e Batteria visibili nella barra superiore", "Active — CarPlay & Battery icons bound in top status bar", "Actif — icônes CarPlay et Batterie montées dans la barre d'état supérieure")
-                                         : tr("Abilitato — visibile al prossimo avvio o ricarica schermata", "Enabled — active on next app launch or reboot", "Activé — actif au prochain lancement d'app ou redémarrage"))
-                                      : tr("Disattivo — barra di stato Hyundai originale", "Disabled — stock Hyundai status bar", "Désactivé — barre d'état Hyundai d'origine")
+                                         ? tr("Active — CarPlay & Battery icons bound in top status bar")
+                                         : tr("Enabled — active on next app launch or reboot"))
+                                      : tr("Disabled — stock Hyundai status bar")
                                 color: statusBarEnabled ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 20
@@ -2090,12 +2084,12 @@ Rectangle {
                                 playBeep();
                                 if (statusBarEnabled) {
                                     runAction(
-                                        tr("Ripristino barra originale...", "Restoring stock status bar...", "Rétablissement de la barre d'état d'origine..."),
+                                        tr("Restoring stock status bar..."),
                                         "/api/statusbar/disable", ""
                                     );
                                 } else {
                                     runAction(
-                                        tr("Attivazione pulsanti barra...", "Enabling status bar buttons...", "Activation des raccourcis de la barre d'état..."),
+                                        tr("Enabling status bar buttons..."),
                                         "/api/statusbar/enable", ""
                                     );
                                 }
@@ -2115,17 +2109,17 @@ Rectangle {
                             spacing: 4
 
                             Text {
-                                text: tr("Info Limite Velocita (SLI) all'avvio", "Speed Limit Info (SLI) on Ignition", "Limite de vitesse (SLI) au contact")
+                                text: tr("Speed Limit Info (SLI) on Ignition")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 29
                             }
                             Text {
                                 text: sliMode === "can4ae"
-                                      ? (tr("CAN 0x04AE + OEM (1 impulso ad ogni accensione · ultimo: ", "CAN 0x04AE + OEM (1-shot per ignition · last: ", "CAN 0x04AE + OEM (1 envoi par contact · dernier : ") + sliLastEvent + ")")
+                                      ? (tr("CAN 0x04AE + OEM (1-shot per ignition · last: %1)", sliLastEvent))
                                       : (sliMode === "oem"
-                                         ? (tr("OEM D-Bus vrSetISLA (1 impulso ad ogni accensione · ultimo: ", "OEM D-Bus vrSetISLA (1-shot per ignition · last: ", "OEM D-Bus vrSetISLA (1 envoi par contact · dernier : ") + sliLastEvent + ")")
-                                         : tr("Off — avviso acustico limite velocita EU UNECE di serie", "Off — stock EU UNECE speed limit warning on startup", "Désactivé — alerte de vitesse UE d'origine"))
+                                         ? (tr("OEM D-Bus vrSetISLA (1-shot per ignition · last: %1)", sliLastEvent))
+                                         : tr("Off — stock EU UNECE speed limit warning on startup"))
                                 color: sliMode !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 19
@@ -2164,7 +2158,7 @@ Rectangle {
                                         onClicked: {
                                             playBeep();
                                             runAction(
-                                                tr("Configurazione SLI...", "Configuring SLI mode...", "Configuration du SLI..."),
+                                                tr("Configuring SLI mode..."),
                                                 "/api/sli/mode", "extra=" + modelData.val
                                             );
                                         }
@@ -2179,7 +2173,7 @@ Rectangle {
                                 border.width: 1
                                 Text {
                                     anchors.centerIn: parent
-                                    text: tr("Test", "Test", "Test")
+                                    text: tr("Test")
                                     color: sliTestMa.pressed ? cAccent : cText
                                     font.family: "HKMC_FONT_R"
                                     font.pixelSize: 21
@@ -2189,7 +2183,7 @@ Rectangle {
                                     onClicked: {
                                         playBeep();
                                         runAction(
-                                            tr("Invio comando SLI...", "Sending SLI pulse...", "Envoi de la commande SLI..."),
+                                            tr("Sending SLI pulse..."),
                                             "/api/sli/trigger", ""
                                         );
                                     }
@@ -2216,7 +2210,7 @@ Rectangle {
                     spacing: 12
 
                     Text {
-                        text: tr("Stato servizi veicolo", "Vehicle Services Status", "État des services véhicule")
+                        text: tr("Vehicle Services Status")
                         color: cTextStrong
                         font.family: "HKMC_FONT_B"
                         font.pixelSize: 26
@@ -2236,12 +2230,12 @@ Rectangle {
 
                             Repeater {
                                 model: [
-                                    { k: tr("Precondizionamento", "Pre-conditioning", "Préconditionnement"), v: precondRunning ? (tr("ATTIVO (", "ACTIVE (", "ACTIF (") + Math.floor(precondElapsed / 60) + "m)") : tr("Spento", "Off", "Désactivé"), hi: precondRunning },
-                                    { k: tr("Sedili clima remoto", "Remote seat heat", "Sièges clim à distance"), v: seatLevelLabel(rcSeats), hi: rcSeats !== "off" },
-                                    { k: tr("Tasto Stella (★)", "Star (★) button", "Bouton Étoile (★)"), v: starModeLabel(starKeyMode), hi: starKeyMode !== "off" },
-                                    { k: tr("Limite Velocita (SLI)", "Speed Limit Info", "Limite vitesse (SLI)"), v: sliModeLabel(sliMode), hi: sliMode !== "off" },
-                                    { k: tr("Barra di stato", "Status bar icons", "Icônes barre d'état"), v: statusBarBound ? tr("Montata (tmpfs)", "Bound (tmpfs)", "Montées (tmpfs)") : (statusBarEnabled ? tr("Armata", "Armed", "Armées") : "Off"), hi: statusBarBound },
-                                    { k: tr("Blocco OTA", "OTA guard", "Blocage OTA"), v: otaEnabled ? (tr("ATTIVO (", "ON (", "ACTIF (") + otaClientState + ")") : "Off", hi: otaEnabled }
+                                    { k: tr("Pre-conditioning"), v: precondRunning ? (tr("ACTIVE (%1m)", Math.floor(precondElapsed / 60))) : tr("Off"), hi: precondRunning },
+                                    { k: tr("Remote seat heat"), v: seatLevelLabel(rcSeats), hi: rcSeats !== "off" },
+                                    { k: tr("Star (★) button"), v: starModeLabel(starKeyMode), hi: starKeyMode !== "off" },
+                                    { k: tr("Speed Limit Info"), v: sliModeLabel(sliMode), hi: sliMode !== "off" },
+                                    { k: tr("Status bar icons"), v: statusBarBound ? tr("Bound (tmpfs)") : (statusBarEnabled ? tr("Armed") : "Off"), hi: statusBarBound },
+                                    { k: tr("OTA guard"), v: otaEnabled ? (tr("ON (%1)", otaClientState)) : "Off", hi: otaEnabled }
                                 ]
                                 delegate: Row {
                                     width: parent ? parent.width : 0
@@ -2268,11 +2262,7 @@ Rectangle {
 
                     Text {
                         width: parent.width
-                        text: tr(
-                            "Il precondizionamento invia i frame CAN 0x4ED/0x0C7 al micom (auto-stop 30 min). Richiede condizionamento batteria attivo nelle impostazioni EV e batteria < ~21 C.",
-                            "Manual pre-conditioning sends CAN 0x4ED/0x0C7 frames (auto-stops after 30 min). Requires Battery conditioning mode ON in EV settings and pack < ~21 C.",
-                            "Le préconditionnement manuel envoie les trames CAN 0x4ED/0x0C7 (arrêt auto après 30 min). Nécessite le mode Conditionnement batterie activé dans les réglages VE et une batterie < ~21 C."
-                        )
+                        text: tr("Manual pre-conditioning sends CAN 0x4ED/0x0C7 frames (auto-stops after 30 min). Requires Battery conditioning mode ON in EV settings and pack < ~21 C.")
                         color: cText
                         font.family: "HKMC_FONT_R"
                         font.pixelSize: 19
@@ -2294,7 +2284,7 @@ Rectangle {
                         border.width: 1
                         Text {
                             anchors.centerIn: parent
-                            text: tr("Apri CarPlay", "Open CarPlay", "Ouvrir CarPlay")
+                            text: tr("Open CarPlay")
                             color: cpFrontMa.pressed ? cAccent : cText
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 25
@@ -2303,7 +2293,7 @@ Rectangle {
                             id: cpFrontMa; anchors.fill: parent
                             onClicked: {
                                 playBeep();
-                                runAction(tr("Apertura CarPlay...", "Switching to CarPlay...", "Passage à CarPlay..."), "/api/carplay/front", "");
+                                runAction(tr("Switching to CarPlay..."), "/api/carplay/front", "");
                             }
                         }
                     }
@@ -2315,7 +2305,7 @@ Rectangle {
                         border.width: 1
                         Text {
                             anchors.centerIn: parent
-                            text: tr("Test Notifica", "Test Pop-up", "Test notification")
+                            text: tr("Test Pop-up")
                             color: popTestMa.pressed ? cAccent : cText
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 25
@@ -2324,7 +2314,7 @@ Rectangle {
                             id: popTestMa; anchors.fill: parent
                             onClicked: {
                                 playBeep();
-                                runAction(tr("Invio notifica...", "Sending pop-up...", "Envoi de la notification..."), "/api/popup/test", "");
+                                runAction(tr("Sending pop-up..."), "/api/popup/test", "");
                             }
                         }
                     }
@@ -2351,7 +2341,7 @@ Rectangle {
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: tr("Informazioni rete Wi-Fi (", "Wi-Fi Network Info (", "Infos réseau Wi-Fi (") + wifiIface + ")"
+                        text: tr("Wi-Fi Network Info (%1)", wifiIface)
                         color: cTextStrong
                         font.family: "HKMC_FONT_B"
                         font.pixelSize: 32
@@ -2369,13 +2359,13 @@ Rectangle {
                             border.width: 1
                             Text {
                                 anchors.centerIn: parent
-                                text: tr("Aggiorna", "Refresh", "Actualiser")
+                                text: tr("Refresh")
                                 color: dRefMa.pressed ? cAccent : cText
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 25
                             }
                             MouseArea {
                                 id: dRefMa; anchors.fill: parent
-                                onClicked: { playBeep(); fetchStatus(); showToast(tr("Dettagli Wi-Fi aggiornati.", "Wi-Fi details refreshed.", "Détails Wi-Fi actualisés."), false); }
+                                onClicked: { playBeep(); fetchStatus(); showToast(tr("Wi-Fi details refreshed."), false); }
                             }
                         }
 
@@ -2387,7 +2377,7 @@ Rectangle {
                             border.width: 1
                             Text {
                                 anchors.centerIn: parent
-                                text: wifiMode === "ap" ? tr("Spegni AP CarPlay", "Stop CarPlay AP", "Arrêter AP CarPlay") : tr("Disconnetti Wi-Fi", "Disconnect Wi-Fi", "Déconnecter Wi-Fi")
+                                text: wifiMode === "ap" ? tr("Stop CarPlay AP") : tr("Disconnect Wi-Fi")
                                 color: cDanger
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 25
                             }
@@ -2396,9 +2386,9 @@ Rectangle {
                                 onClicked: {
                                     playBeep();
                                     if (wifiMode === "ap") {
-                                        runAction(tr("Arresto AP CarPlay...", "Stopping CarPlay AP...", "Arrêt de l'AP CarPlay..."), "/api/carplay/live-off", "", null, tr("AP CarPlay spento.", "CarPlay AP stopped.", "AP CarPlay arrêté."));
+                                        runAction(tr("Stopping CarPlay AP..."), "/api/carplay/live-off", "", null, tr("CarPlay AP stopped."));
                                     } else {
-                                        runAction(tr("Disconnessione Wi-Fi...", "Disconnecting Wi-Fi...", "Déconnexion du Wi-Fi..."), "/api/wifi/disconnect", "", null, tr("Wi-Fi disconnesso.", "Wi-Fi disconnected.", "Wi-Fi déconnecté."));
+                                        runAction(tr("Disconnecting Wi-Fi..."), "/api/wifi/disconnect", "", null, tr("Wi-Fi disconnected."));
                                     }
                                 }
                             }
@@ -2419,16 +2409,16 @@ Rectangle {
 
                     Repeater {
                         model: [
-                            { k: tr("Rete (SSID)", "Network (SSID)", "Réseau (SSID)"), v: wifiConnected ? (wifiSsid || "-") : tr("Non connesso", "Not connected", "Non connecté"), accent: true },
-                            { k: tr("Modalita", "Mode", "Mode"), v: wifiModeLabel(), accent: false },
-                            { k: tr("Indirizzo IPv4", "IPv4 Address", "Adresse IPv4"), v: wifiIpv4 || tr("Nessuno", "None", "Aucune"), accent: true },
+                            { k: tr("Network (SSID)"), v: wifiConnected ? (wifiSsid || "-") : tr("Not connected"), accent: true },
+                            { k: tr("Mode"), v: wifiModeLabel(), accent: false },
+                            { k: tr("IPv4 Address"), v: wifiIpv4 || tr("None"), accent: true },
                             { k: "Gateway / Router", v: wifiGateway || "-", accent: false },
                             { k: "IPv6 Link-Local", v: wifiIpv6 || "-", accent: false },
-                            { k: tr("Frequenza e canale", "Frequency & Channel", "Fréquence et canal"), v: wifiFreq > 0 ? (bandLabel(wifiFreq) + " · " + wifiFreq + " MHz (ch " + wifiChannel + ")") : "-", accent: false },
-                            { k: tr("Segnale", "Signal", "Signal"), v: wifiMode === "ap" ? (tr("AP locale · Client: ", "Local AP · Clients: ", "AP local · Clients : ") + wifiApClients) : (wifiSignal !== 0 ? (wifiSignal + " dBm (" + wifiBars + "/4 " + tr("tacche", "bars", "barres") + ")") : "-"), accent: false },
-                            { k: tr("Sicurezza e stato WPA", "Security & WPA State", "Sécurité et état WPA"), v: (wifiSecurity || "-") + " · " + (wifiWpaState || "-"), accent: false },
+                            { k: tr("Frequency & Channel"), v: wifiFreq > 0 ? (bandLabel(wifiFreq) + " · " + wifiFreq + " MHz (ch " + wifiChannel + ")") : "-", accent: false },
+                            { k: tr("Signal"), v: wifiMode === "ap" ? (tr("Local AP · Clients: %1", wifiApClients)) : (wifiSignal !== 0 ? (wifiSignal + " dBm (" + wifiBars + "/4 " + tr("bars") + ")") : "-"), accent: false },
+                            { k: tr("Security & WPA State"), v: (wifiSecurity || "-") + " · " + (wifiWpaState || "-"), accent: false },
                             { k: "MAC / BSSID", v: (wifiMac || "-") + (wifiBssid ? (" / " + wifiBssid) : ""), accent: false },
-                            { k: tr("Traffico dati (RX / TX)", "Data Traffic (RX / TX)", "Trafic de données (RX / TX)"), v: "RX " + formatBytes(wifiRxBytes) + "  /  TX " + formatBytes(wifiTxBytes), accent: false }
+                            { k: tr("Data Traffic (RX / TX)"), v: "RX " + formatBytes(wifiRxBytes) + "  /  TX " + formatBytes(wifiTxBytes), accent: false }
                         ]
                         delegate: Item {
                             width: (contentArea.width - 72 - 44) / 2
@@ -2485,7 +2475,7 @@ Rectangle {
                     Text {
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: showSavedOnly ? tr("Reti Wi-Fi salvate", "Saved Wi-Fi Networks", "Réseaux Wi-Fi enregistrés") : tr("Reti Wi-Fi disponibili", "Available Wi-Fi Networks", "Réseaux Wi-Fi disponibles")
+                        text: showSavedOnly ? tr("Saved Wi-Fi Networks") : tr("Available Wi-Fi Networks")
                         color: cTextStrong
                         font.family: "HKMC_FONT_B"
                         font.pixelSize: 32
@@ -2503,7 +2493,7 @@ Rectangle {
                             border.width: showSavedOnly ? 2 : 1
                             Text {
                                 anchors.centerIn: parent
-                                text: showSavedOnly ? tr("Mostra scan", "Show Scan", "Voir le scan") : (tr("Salvate (", "Saved (", "Enregistrés (") + savedModel.count + ")")
+                                text: showSavedOnly ? tr("Show Scan") : (tr("Saved (%1)", savedModel.count))
                                 color: showSavedOnly ? cAccent : cText
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 24
                             }
@@ -2520,7 +2510,7 @@ Rectangle {
                             border.width: 1
                             Text {
                                 anchors.centerIn: parent
-                                text: tr("+ Rete manuale", "+ Add Manually", "+ Ajout manuel")
+                                text: tr("+ Add Manually")
                                 color: manMa.pressed ? cAccent : cText
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 24
                             }
@@ -2535,7 +2525,7 @@ Rectangle {
                             color: scanMa.pressed ? "#0089C2" : cAccent
                             Text {
                                 anchors.centerIn: parent
-                                text: scanInProgress ? tr("Scansione...", "Scanning...", "Scan en cours...") : tr("Cerca reti", "Scan", "Scanner")
+                                text: scanInProgress ? tr("Scanning...") : tr("Scan")
                                 color: "#FFFFFF"
                                 font.family: "HKMC_FONT_B"; font.pixelSize: 25
                             }
@@ -2567,12 +2557,12 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 4
                         Text {
-                            text: tr("CarPlay AP attivo su wlan0 (", "CarPlay AP active on wlan0 (", "AP CarPlay actif sur wlan0 (") + cpApSsid + ")"
+                            text: tr("CarPlay AP active on wlan0 (%1)", cpApSsid)
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"; font.pixelSize: 26
                         }
                         Text {
-                            text: tr("Metti in pausa CarPlay AP per cercare e collegarti a un Wi-Fi (nessun riavvio).", "Pause CarPlay AP to scan and join a Wi-Fi network (no reboot).", "Mettez l'AP CarPlay en pause pour scanner et rejoindre un réseau Wi-Fi (sans redémarrage).")
+                            text: tr("Pause CarPlay AP to scan and join a Wi-Fi network (no reboot).")
                             color: cTextSub
                             font.family: "HKMC_FONT_R"; font.pixelSize: 22
                             elide: Text.ElideRight; width: parent.width
@@ -2587,7 +2577,7 @@ Rectangle {
                         color: stopApScanMa.pressed ? "#0089C2" : cAccent
                         Text {
                             anchors.centerIn: parent
-                            text: tr("Spegni AP e cerca reti", "Pause AP & Scan Wi-Fi", "Pause AP et scan Wi-Fi")
+                            text: tr("Pause AP & Scan Wi-Fi")
                             color: "#FFFFFF"
                             font.family: "HKMC_FONT_B"; font.pixelSize: 24
                         }
@@ -2596,7 +2586,7 @@ Rectangle {
                             onClicked: {
                                 playBeep();
                                 runAction(
-                                    tr("Arresto CarPlay AP (live)...", "Pausing CarPlay AP (live)...", "Mise en pause de l'AP CarPlay (à chaud)..."),
+                                    tr("Pausing CarPlay AP (live)..."),
                                     "/api/carplay/live-off", "",
                                     function(err, d) {
                                         if (!err && d && d.ok) {
@@ -2604,7 +2594,7 @@ Rectangle {
                                             scanWifi();
                                         }
                                     },
-                                    tr("CarPlay AP in pausa. Scansione reti in corso...", "CarPlay AP paused. Scanning networks...", "AP CarPlay en pause. Scan des réseaux...")
+                                    tr("CarPlay AP paused. Scanning networks...")
                                 );
                             }
                         }
@@ -2669,14 +2659,14 @@ Rectangle {
                                     width: 132; height: 30; radius: 15
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: "transparent"; border.color: cTeal; border.width: 2
-                                    Text { anchors.centerIn: parent; text: tr("Connessa", "Connected", "Connecté"); color: cTeal; font.family: "HKMC_FONT_B"; font.pixelSize: 18 }
+                                    Text { anchors.centerIn: parent; text: tr("Connected"); color: cTeal; font.family: "HKMC_FONT_B"; font.pixelSize: 18 }
                                 }
                                 Rectangle {
                                     visible: !netRow.isCurrent && netRow.isSaved
                                     width: 108; height: 30; radius: 15
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: "transparent"; border.color: cAccent; border.width: 1
-                                    Text { anchors.centerIn: parent; text: tr("Salvata", "Saved", "Enregistré"); color: cAccent; font.family: "HKMC_FONT_R"; font.pixelSize: 18 }
+                                    Text { anchors.centerIn: parent; text: tr("Saved"); color: cAccent; font.family: "HKMC_FONT_R"; font.pixelSize: 18 }
                                 }
                             }
                             Text {
@@ -2715,7 +2705,7 @@ Rectangle {
                                 border.width: 1
                                 Text {
                                     anchors.centerIn: parent
-                                    text: netRow.isCurrent ? tr("Disconnetti", "Disconnect", "Déconnecter") : (model.security === "OPEN" || netRow.isSaved ? tr("Connetti", "Connect", "Connecter") : tr("Connetti...", "Connect...", "Connecter..."))
+                                    text: netRow.isCurrent ? tr("Disconnect") : (model.security === "OPEN" || netRow.isSaved ? tr("Connect") : tr("Connect..."))
                                     color: netRow.isCurrent ? cDanger : (model.security === "WPA3-SAE" ? cWarn : cAccent)
                                     font.family: "HKMC_FONT_B"; font.pixelSize: 24
                                 }
@@ -2725,12 +2715,12 @@ Rectangle {
                                         playBeep();
                                         if (netRow.isCurrent) {
                                             runAction(
-                                                tr("Disconnessione Wi-Fi...", "Disconnecting Wi-Fi...", "Déconnexion du Wi-Fi..."),
+                                                tr("Disconnecting Wi-Fi..."),
                                                 "/api/wifi/disconnect", "", null,
-                                                tr("Wi-Fi disconnesso.", "Wi-Fi disconnected.", "Wi-Fi déconnecté.")
+                                                tr("Wi-Fi disconnected.")
                                             );
                                         } else if (model.security === "WPA3-SAE") {
-                                            showToast(tr("WPA3-only non supportato da Gen5W. Su iPhone attiva 'Massima compatibilita' in Hotspot.", "WPA3-only is unsupported on Gen5W. On iPhone enable 'Maximize Compatibility' in Personal Hotspot.", "Le WPA3 seul n'est pas pris en charge sur Gen5W. Sur iPhone, activez « Maximiser la compatibilité » dans Partage de connexion."), true);
+                                            showToast(tr("WPA3-only is unsupported on Gen5W. On iPhone enable 'Maximize Compatibility' in Personal Hotspot."), true);
                                         } else if (netRow.isSaved) {
                                             connectToNetwork(model.ssid, "", true);
                                         } else if (model.security === "OPEN") {
@@ -2752,7 +2742,7 @@ Rectangle {
                     Text {
                         anchors.centerIn: parent
                         visible: scanModel.count === 0 && !scanInProgress && !(scanApBlocked || wifiMode === "ap")
-                        text: tr("Nessuna rete trovata. Tocca 'Cerca reti' per eseguire la scansione.", "No networks found. Tap 'Scan' to search nearby Wi-Fi.", "Aucun réseau trouvé. Touchez « Scanner » pour chercher les Wi-Fi à proximité.")
+                        text: tr("No networks found. Tap 'Scan' to search nearby Wi-Fi.")
                         color: cTextSub
                         font.family: "HKMC_FONT_R"
                         font.pixelSize: 26
@@ -2789,7 +2779,7 @@ Rectangle {
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 31
                             }
                             Text {
-                                text: tr("Sicurezza: ", "Security: ", "Sécurité : ") + model.security + (model.has_psk ? tr(" · Password salvata", " · Saved password", " · Mot de passe enregistré") : tr(" · Rete aperta", " · Open network", " · Réseau ouvert"))
+                                text: tr("Security: %1", model.security) + (model.has_psk ? tr(" · Saved password") : tr(" · Open network"))
                                 color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 22
                             }
                         }
@@ -2804,17 +2794,17 @@ Rectangle {
                                 width: 165; height: 58; radius: 12
                                 color: fgtMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: cBtnBorder; border.width: 1
-                                Text { anchors.centerIn: parent; text: tr("Dimentica", "Forget", "Oublier"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: 23 }
+                                Text { anchors.centerIn: parent; text: tr("Forget"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: 23 }
                                 MouseArea {
                                     id: fgtMa; anchors.fill: parent
                                     onClicked: {
                                         playBeep();
                                         runAction(
-                                            tr("Rimozione rete...", "Forgetting network...", "Suppression du réseau..."),
+                                            tr("Forgetting network..."),
                                             "/api/wifi/forget",
                                             "ssid=" + encodeURIComponent(model.ssid),
                                             function() { fetchSavedWifi(); },
-                                            tr("Rete rimossa.", "Network forgotten.", "Réseau oublié.")
+                                            tr("Network forgotten.")
                                         );
                                     }
                                 }
@@ -2826,7 +2816,7 @@ Rectangle {
                                 border.color: savedRow.isCurrent ? cTeal : cAccent; border.width: 1
                                 Text {
                                     anchors.centerIn: parent
-                                    text: savedRow.isCurrent ? tr("Connessa", "Connected", "Connecté") : tr("Connetti", "Connect", "Connecter")
+                                    text: savedRow.isCurrent ? tr("Connected") : tr("Connect")
                                     color: savedRow.isCurrent ? cTeal : cAccent
                                     font.family: "HKMC_FONT_B"; font.pixelSize: 24
                                 }
@@ -2847,7 +2837,7 @@ Rectangle {
                     Text {
                         anchors.centerIn: parent
                         visible: savedModel.count === 0
-                        text: tr("Nessuna rete salvata. Collegati a una rete Wi-Fi per salvarla.", "No saved networks yet. Connect to a Wi-Fi network to save it.", "Aucun réseau enregistré. Connectez-vous à un réseau Wi-Fi pour l'enregistrer.")
+                        text: tr("No saved networks yet. Connect to a Wi-Fi network to save it.")
                         color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 26
                     }
                 }
@@ -2873,10 +2863,10 @@ Rectangle {
 
                     Repeater {
                         model: [
-                            { title: tr("Log & Esporta", "Logs & Export", "Logs et export") },
-                            { title: tr("Logger CAN", "CAN Logger", "Logger CAN") },
-                            { title: tr("Esegui da USB", "Run from USB", "Script USB") },
-                            { title: tr("Logo Avvio", "Boot Logo", "Logo démarrage") }
+                            { title: tr("Logs & Export") },
+                            { title: tr("CAN Logger") },
+                            { title: tr("Run from USB") },
+                            { title: tr("Boot Logo") }
                         ]
                         delegate: Rectangle {
                             width: 244; height: 50; radius: 12
@@ -3005,7 +2995,7 @@ Rectangle {
                         Text {
                             anchors.centerIn: parent
                             visible: logsModel.count === 0
-                            text: tr("Nessun log trovato.", "No logs found.", "Aucun log trouvé.")
+                            text: tr("No logs found.")
                             color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 24
                         }
                     }
@@ -3028,7 +3018,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
-                            text: selectedLogName.length ? (selectedLogName + (selectedLogTruncated ? tr(" (ultimi 24 KB)", " (last 24 KB)", " (derniers 24 Ko)") : "")) : tr("Seleziona un file di log", "Select a log file", "Sélectionnez un fichier log")
+                            text: selectedLogName.length ? (selectedLogName + (selectedLogTruncated ? tr(" (last 24 KB)") : "")) : tr("Select a log file")
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"; font.pixelSize: 24
                         }
@@ -3043,7 +3033,7 @@ Rectangle {
                                 width: 132; height: 48; radius: 10
                                 color: logRefMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: cBtnBorder; border.width: 1
-                                Text { anchors.centerIn: parent; text: tr("Aggiorna", "Refresh", "Actualiser"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                                Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
                                 MouseArea {
                                     id: logRefMa; anchors.fill: parent
                                     onClicked: { playBeep(); fetchLogsList(true); }
@@ -3055,13 +3045,13 @@ Rectangle {
                                 width: 130; height: 48; radius: 10
                                 color: logDelMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: cBtnBorder; border.width: 1
-                                Text { anchors.centerIn: parent; text: tr("Elimina", "Delete", "Supprimer"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                                Text { anchors.centerIn: parent; text: tr("Delete"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
                                 MouseArea {
                                     id: logDelMa; anchors.fill: parent
                                     onClicked: {
                                         playBeep();
                                         runAction(
-                                            tr("Eliminazione file...", "Deleting file...", "Suppression du fichier..."),
+                                            tr("Deleting file..."),
                                             "/api/logs/delete", "extra=" + encodeURIComponent(selectedLogKey),
                                             function() { fetchLogsList(true); }
                                         );
@@ -3072,13 +3062,13 @@ Rectangle {
                             Rectangle {
                                 width: 218; height: 48; radius: 10
                                 color: logExpMa.pressed ? "#0089C2" : cAccent
-                                Text { anchors.centerIn: parent; text: tr("Esporta tutto su USB", "Export All to USB", "Tout exporter (USB)"); color: "#FFFFFF"; font.family: "HKMC_FONT_B"; font.pixelSize: 21 }
+                                Text { anchors.centerIn: parent; text: tr("Export All to USB"); color: "#FFFFFF"; font.family: "HKMC_FONT_B"; font.pixelSize: 21 }
                                 MouseArea {
                                     id: logExpMa; anchors.fill: parent
                                     onClicked: {
                                         playBeep();
                                         runAction(
-                                            tr("Esportazione log su USB...", "Exporting logs to USB...", "Export des logs vers l'USB..."),
+                                            tr("Exporting logs to USB..."),
                                             "/api/logs/export", ""
                                         );
                                     }
@@ -3108,7 +3098,7 @@ Rectangle {
                                 width: parent.width
                                 textFormat: Text.PlainText
                                 wrapMode: Text.WrapAnywhere
-                                text: logLoading ? tr("Caricamento...", "Loading...", "Chargement...") : selectedLogContent
+                                text: logLoading ? tr("Loading...") : selectedLogContent
                                 color: cText
                                 font.family: monoFont.name.length ? monoFont.name : "monospace"
                                 font.pixelSize: 18
@@ -3141,14 +3131,14 @@ Rectangle {
                             spacing: 4
 
                             Text {
-                                text: tr("Registrazione bus CAN", "CAN Bus Logging", "Enregistrement du bus CAN")
+                                text: tr("CAN Bus Logging")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 30
                             }
                             Text {
                                 text: canLogRunning
-                                      ? (canLogFile + " · " + canLogLines + tr(" righe (", " lines (", " lignes (") + formatBytes(canLogSize) + ")")
-                                      : tr("Spento — cattura TX/RX/SIG dal trace DLT (max 40 MB)", "Off — captures TX/RX/SIG from DLT trace (40 MB cap)", "Désactivé — capture TX/RX/SIG depuis la trace DLT (max 40 Mo)")
+                                      ? (canLogFile + " · " + tr("%1 lines (%2)", canLogLines, formatBytes(canLogSize)))
+                                      : tr("Off — captures TX/RX/SIG from DLT trace (40 MB cap)")
                                 color: canLogRunning ? cDanger : cTextSub
                                 font.family: canLogRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
                                 font.pixelSize: 20
@@ -3184,13 +3174,13 @@ Rectangle {
                                 playBeep();
                                 if (canLogRunning) {
                                     runAction(
-                                        tr("Arresto logger CAN...", "Stopping CAN logger...", "Arrêt du logger CAN..."),
+                                        tr("Stopping CAN logger..."),
                                         "/api/canlog/stop", "",
                                         function() { refreshCanPreview(); }
                                     );
                                 } else {
                                     runAction(
-                                        tr("Avvio logger CAN...", "Starting CAN logger...", "Démarrage du logger CAN..."),
+                                        tr("Starting CAN logger..."),
                                         "/api/canlog/start", "",
                                         function() { refreshCanPreview(); }
                                     );
@@ -3210,7 +3200,7 @@ Rectangle {
                             spacing: 11
 
                             Text {
-                                text: tr("Inserisci marker evento (MARK)", "Drop Event Marker (MARK)", "Insérer un marqueur (MARK)")
+                                text: tr("Drop Event Marker (MARK)")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_B"; font.pixelSize: 24
                             }
@@ -3241,7 +3231,7 @@ Rectangle {
                                             onClicked: {
                                                 playBeep();
                                                 runAction(
-                                                    tr("Salvataggio marker...", "Stamping marker...", "Insertion du marqueur..."),
+                                                    tr("Stamping marker..."),
                                                     "/api/canlog/mark", "extra=" + encodeURIComponent(modelData),
                                                     function() { refreshCanPreview(); }
                                                 );
@@ -3259,7 +3249,7 @@ Rectangle {
                                 opacity: canLogRunning ? 1.0 : 0.55
                                 Text {
                                     anchors.centerIn: parent
-                                    text: tr("+ Marker personalizzato (tastiera)", "+ Custom Marker (Keyboard)", "+ Marqueur personnalisé (clavier)")
+                                    text: tr("+ Custom Marker (Keyboard)")
                                     color: canLogRunning ? cTextStrong : cTextSub
                                     font.family: "HKMC_FONT_R"; font.pixelSize: 22
                                 }
@@ -3283,7 +3273,7 @@ Rectangle {
                             color: canExpMa.pressed ? "#0089C2" : cAccent
                             Text {
                                 anchors.centerIn: parent
-                                text: tr("Esporta catture CAN e log su USB", "Export CAN Captures & Logs to USB", "Exporter captures CAN et logs (USB)")
+                                text: tr("Export CAN Captures & Logs to USB")
                                 color: "#FFFFFF"
                                 font.family: "HKMC_FONT_B"; font.pixelSize: 24
                             }
@@ -3291,7 +3281,7 @@ Rectangle {
                                 id: canExpMa; anchors.fill: parent
                                 onClicked: {
                                     playBeep();
-                                    runAction(tr("Esportazione su USB...", "Exporting to USB...", "Export vers l'USB..."), "/api/logs/export", "");
+                                    runAction(tr("Exporting to USB..."), "/api/logs/export", "");
                                 }
                             }
                         }
@@ -3309,7 +3299,7 @@ Rectangle {
                         Text {
                             anchors.left: parent.left; anchors.leftMargin: 24
                             anchors.verticalCenter: parent.verticalCenter
-                            text: tr("Anteprima live (can-log.log)", "Live Preview (can-log.log)", "Aperçu en direct (can-log.log)")
+                            text: tr("Live Preview (can-log.log)")
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"; font.pixelSize: 24
                         }
@@ -3319,7 +3309,7 @@ Rectangle {
                             width: 150; height: 46; radius: 10
                             color: canRefMa.pressed ? cBtnPressed : cBtnBg
                             border.color: cBtnBorder; border.width: 1
-                            Text { anchors.centerIn: parent; text: tr("Aggiorna", "Refresh", "Actualiser"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                            Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
                             MouseArea {
                                 id: canRefMa; anchors.fill: parent
                                 onClicked: { playBeep(); fetchStatus(); refreshCanPreview(); }
@@ -3374,7 +3364,7 @@ Rectangle {
                         Text {
                             anchors.left: parent.left; anchors.leftMargin: 28
                             anchors.verticalCenter: parent.verticalCenter
-                            text: tr("Script su chiavetta USB", "Scripts on USB Stick", "Scripts sur clé USB")
+                            text: tr("Scripts on USB Stick")
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"; font.pixelSize: 24
                         }
@@ -3384,10 +3374,10 @@ Rectangle {
                             width: 150; height: 46; radius: 10
                             color: usbScanMa.pressed ? cBtnPressed : cBtnBg
                             border.color: cBtnBorder; border.width: 1
-                            Text { anchors.centerIn: parent; text: tr("Cerca USB", "Rescan USB", "Scanner USB"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+                            Text { anchors.centerIn: parent; text: tr("Rescan USB"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
                             MouseArea {
                                 id: usbScanMa; anchors.fill: parent
-                                onClicked: { playBeep(); fetchUsbFiles(); showToast(tr("Chiavette USB aggiornate.", "USB drives rescanned.", "Clés USB analysées."), false); }
+                                onClicked: { playBeep(); fetchUsbFiles(); showToast(tr("USB drives rescanned."), false); }
                             }
                         }
                         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: cDivider }
@@ -3458,7 +3448,7 @@ Rectangle {
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
                             visible: usbFilesModel.count === 0
-                            text: tr("Nessuno script .sh trovato su /media/usb.\nInserisci una chiavetta USB e premi 'Cerca USB'.", "No .sh scripts found on /media/usb.\nInsert a USB stick and tap 'Rescan USB'.", "Aucun script .sh trouvé sur /media/usb.\nInsérez une clé USB et touchez « Scanner USB ».")
+                            text: tr("No .sh scripts found on /media/usb.\nInsert a USB stick and tap 'Rescan USB'.")
                             color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 23
                         }
                     }
@@ -3488,7 +3478,7 @@ Rectangle {
                                 width: parent.width
                                 elide: Text.ElideRight
                                 textFormat: Text.PlainText
-                                text: selectedUsbName.length ? selectedUsbName : tr("Nessuno script selezionato", "No script selected", "Aucun script sélectionné")
+                                text: selectedUsbName.length ? selectedUsbName : tr("No script selected")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_B"; font.pixelSize: 25
                             }
@@ -3496,7 +3486,7 @@ Rectangle {
                                 width: parent.width
                                 elide: Text.ElideMiddle
                                 textFormat: Text.PlainText
-                                text: selectedUsbPath.length ? (selectedUsbPath + "  (" + formatBytes(selectedUsbSize) + ")") : tr("Copiato in /rw_data/ioniqapp/run (aggira noexec FAT) ed eseguito come root", "Copied to /rw_data/ioniqapp/run (bypasses FAT noexec) and executed as root", "Copié dans /rw_data/ioniqapp/run (contourne le noexec FAT) et exécuté en root")
+                                text: selectedUsbPath.length ? (selectedUsbPath + "  (" + formatBytes(selectedUsbSize) + ")") : tr("Copied to /rw_data/ioniqapp/run (bypasses FAT noexec) and executed as root")
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 19
                             }
@@ -3510,7 +3500,7 @@ Rectangle {
                             color: selectedUsbPath.length ? (usbExecMa.pressed ? "#0089C2" : cAccent) : cSwitchOff
                             Text {
                                 anchors.centerIn: parent
-                                text: tr("Esegui come root", "Run as root", "Exécuter en root")
+                                text: tr("Run as root")
                                 color: "#FFFFFF"
                                 font.family: "HKMC_FONT_B"; font.pixelSize: 24
                             }
@@ -3520,7 +3510,7 @@ Rectangle {
                                 onClicked: {
                                     playBeep();
                                     runAction(
-                                        tr("Avvio script USB...", "Starting USB script...", "Lancement du script USB..."),
+                                        tr("Starting USB script..."),
                                         "/api/usb/run", "extra=" + encodeURIComponent(selectedUsbPath),
                                         function() { usbOutRefreshTimer.restart(); }
                                     );
@@ -3541,7 +3531,7 @@ Rectangle {
                         Text {
                             anchors.left: parent.left
                             anchors.verticalCenter: parent.verticalCenter
-                            text: tr("Output ultima esecuzione (usb-run.log)", "Last Execution Output (usb-run.log)", "Sortie de la dernière exécution (usb-run.log)")
+                            text: tr("Last Execution Output (usb-run.log)")
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"; font.pixelSize: 22
                         }
@@ -3551,7 +3541,7 @@ Rectangle {
                             width: 150; height: 40; radius: 10
                             color: usbOutRefMa.pressed ? cBtnPressed : cBtnBg
                             border.color: cBtnBorder; border.width: 1
-                            Text { anchors.centerIn: parent; text: tr("Aggiorna", "Refresh", "Actualiser"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+                            Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
                             MouseArea {
                                 id: usbOutRefMa; anchors.fill: parent
                                 onClicked: { playBeep(); refreshUsbRunOutput(); }
@@ -3637,7 +3627,7 @@ Rectangle {
                             Text {
                                 width: parent.width
                                 elide: Text.ElideRight
-                                text: tr(modelData.it, modelData.en, modelData.fr)
+                                text: tr(modelData.label)
                                 color: parent.parent.sel ? cAccent : cTextStrong
                                 font.family: parent.parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
                                 font.pixelSize: 27
@@ -3650,8 +3640,8 @@ Rectangle {
                                       ? (bootLogoUsbMp4.length > 0
                                          ? ("USB: " + bootLogoUsbMp4)
                                          : (bootLogoCachedBytes > 0
-                                            ? (tr("In cache: custom_boot.mp4 (", "Cached: custom_boot.mp4 (", "En cache : custom_boot.mp4 (") + formatBytes(bootLogoCachedBytes) + ")")
-                                            : tr("Inserisci USB con file .mp4 (< 50 MB)", "Insert USB stick with .mp4 (< 50 MB)", "Insérez une clé USB avec un .mp4 (< 50 Mo)")))
+                                            ? (tr("Cached: custom_boot.mp4 (%1)", formatBytes(bootLogoCachedBytes)))
+                                            : tr("Insert USB stick with .mp4 (< 50 MB)")))
                                       : modelData.sub
                                 color: (parent.parent.isUsbRow && parent.parent.usbAvail) ? cTeal : cTextSub
                                 font.family: "HKMC_FONT_R"
@@ -3670,7 +3660,7 @@ Rectangle {
                             onClicked: {
                                 playBeep();
                                 runAction(
-                                    tr("Applicazione logo avvio...", "Applying boot logo...", "Application du logo de démarrage..."),
+                                    tr("Applying boot logo..."),
                                     "/api/bootlogo/set",
                                     "extra=" + encodeURIComponent(modelData.id)
                                 );
@@ -3692,7 +3682,7 @@ Rectangle {
                         spacing: 10
 
                         Text {
-                            text: tr("Animazione & Logo di Avvio", "Boot Logo & Splash Animation", "Logo et animation de démarrage")
+                            text: tr("Boot Logo & Splash Animation")
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"
                             font.pixelSize: 27
@@ -3712,10 +3702,10 @@ Rectangle {
 
                                 Repeater {
                                     model: [
-                                        { k: tr("Preset attivo", "Active preset", "Préréglage actif"), v: bootLogoLabel(bootLogoPreset), hi: bootLogoPreset !== "stock" },
-                                        { k: tr("Overlay bind-mount", "Bind-mount overlay", "Overlay bind-mount"), v: bootLogoMounted ? (bootLogoPreset === "usb" ? tr("Attivo (ro, tmpfs)", "Active (ro, tmpfs)", "Actif (ro, tmpfs)") : tr("Attivo (ro bind)", "Active (ro bind)", "Actif (bind ro)")) : tr("Originale (stock)", "Factory stock", "Origine constructeur"), hi: bootLogoMounted },
-                                        { k: tr("Video USB rilevato", "Detected USB .mp4", ".mp4 USB détecté"), v: bootLogoUsbMp4.length ? bootLogoUsbMp4.split("/").pop() : tr("Nessuno", "None", "Aucune"), hi: bootLogoUsbMp4.length > 0 },
-                                        { k: tr("Cache locale (.mp4)", "Cached custom .mp4", ".mp4 personnalisé en cache"), v: bootLogoCachedBytes > 0 ? formatBytes(bootLogoCachedBytes) : tr("Vuota", "Empty", "Vide"), hi: bootLogoCachedBytes > 0 }
+                                        { k: tr("Active preset"), v: bootLogoLabel(bootLogoPreset), hi: bootLogoPreset !== "stock" },
+                                        { k: tr("Bind-mount overlay"), v: bootLogoMounted ? (bootLogoPreset === "usb" ? tr("Active (ro, tmpfs)") : tr("Active (ro bind)")) : tr("Factory stock"), hi: bootLogoMounted },
+                                        { k: tr("Detected USB .mp4"), v: bootLogoUsbMp4.length ? bootLogoUsbMp4.split("/").pop() : tr("None"), hi: bootLogoUsbMp4.length > 0 },
+                                        { k: tr("Cached custom .mp4"), v: bootLogoCachedBytes > 0 ? formatBytes(bootLogoCachedBytes) : tr("Empty"), hi: bootLogoCachedBytes > 0 }
                                     ]
                                     delegate: Row {
                                         width: parent ? parent.width : 0
@@ -3743,11 +3733,7 @@ Rectangle {
 
                         Text {
                             width: parent.width
-                            text: tr(
-                                "Sovrascrive /app/bin/hyundaiENew.mp4 in sola lettura prima di ApplicationLauncher (zero scritture su '/'). I file .mp4 da USB vengono validati (header MP4, < 50 MB) e copiati su tmpfs.",
-                                "Overrides /app/bin/hyundaiENew.mp4 via read-only bind-mount before ApplicationLauncher (zero writes to '/'). Custom USB .mp4 files are header-validated (< 50 MB) and staged on tmpfs.",
-                                "Remplace /app/bin/hyundaiENew.mp4 par un bind-mount en lecture seule avant ApplicationLauncher (aucune écriture sur '/'). L'en-tête des .mp4 USB personnalisés est vérifié (< 50 Mo) et ils sont chargés en tmpfs."
-                            )
+                            text: tr("Overrides /app/bin/hyundaiENew.mp4 via read-only bind-mount before ApplicationLauncher (zero writes to '/'). Custom USB .mp4 files are header-validated (< 50 MB) and staged on tmpfs.")
                             color: cText
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 18
@@ -3767,7 +3753,7 @@ Rectangle {
                             color: blUsbMa.pressed ? "#0089C2" : cAccent
                             Text {
                                 anchors.centerIn: parent
-                                text: tr("Importa .mp4 da USB", "Import USB .mp4", "Importer .mp4 USB")
+                                text: tr("Import USB .mp4")
                                 color: "#FFFFFF"
                                 font.family: "HKMC_FONT_B"; font.pixelSize: 22
                             }
@@ -3776,7 +3762,7 @@ Rectangle {
                                 onClicked: {
                                     playBeep();
                                     runAction(
-                                        tr("Importazione video USB...", "Importing USB boot video...", "Import de la vidéo de démarrage USB..."),
+                                        tr("Importing USB boot video..."),
                                         "/api/bootlogo/set", "extra=usb"
                                     );
                                 }
@@ -3789,13 +3775,13 @@ Rectangle {
                             border.color: cBtnBorder; border.width: 1
                             Text {
                                 anchors.centerIn: parent
-                                text: tr("Cerca USB", "Scan USB", "Scanner USB")
+                                text: tr("Scan USB")
                                 color: cText
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 22
                             }
                             MouseArea {
                                 id: blRefMa; anchors.fill: parent
-                                onClicked: { playBeep(); fetchStatus(); showToast(tr("Chiavetta USB scansionata.", "USB drive rescanned.", "Clé USB analysée."), false); }
+                                onClicked: { playBeep(); fetchStatus(); showToast(tr("USB drive rescanned."), false); }
                             }
                         }
 
@@ -3805,7 +3791,7 @@ Rectangle {
                             border.color: bootLogoPreset !== "stock" ? cDanger : cBtnBorder; border.width: 1
                             Text {
                                 anchors.centerIn: parent
-                                text: tr("Ripristina Stock", "Restore Stock", "Rétablir origine")
+                                text: tr("Restore Stock")
                                 color: bootLogoPreset !== "stock" ? cDanger : cText
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 22
                             }
@@ -3814,7 +3800,7 @@ Rectangle {
                                 onClicked: {
                                     playBeep();
                                     runAction(
-                                        tr("Ripristino animazione stock...", "Restoring factory animation...", "Rétablissement de l'animation d'origine..."),
+                                        tr("Restoring factory animation..."),
                                         "/api/bootlogo/restore", ""
                                     );
                                 }
@@ -3842,7 +3828,7 @@ Rectangle {
                     Text {
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.verticalCenter: parent.verticalCenter
-                        text: tr("Lingua / Language", "Language / Lingua", "Langue / Language")
+                        text: tr("Language / Lingua")
                         color: cTextSub
                         font.family: "HKMC_FONT_B"
                         font.pixelSize: 26
@@ -3854,163 +3840,65 @@ Rectangle {
                     }
                 }
 
-                // Language Option 1: Italiano
-                Rectangle {
-                    width: parent.width; height: 112
-                    property bool selected: appLang === "it"
-                    color: langItMa.pressed ? cRowPressed : "transparent"
+                // Language list (I18n.languages); scrolls beyond 3 entries
+                ListView {
+                    width: parent.width; height: 336
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentHeight > height
+                    model: I18n.languages
+                    delegate: Rectangle {
+                        id: langRow
+                        width: parent ? parent.width : 0; height: 112
+                        property bool selected: appLang === modelData.code
+                        color: langMa.pressed ? cRowPressed : "transparent"
 
-                    // Hyundai OEM Radio Button
-                    Rectangle {
-                        id: radioIt
-                        anchors.left: parent.left; anchors.leftMargin: 36
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 40; height: 40; radius: 20
-                        color: "transparent"
-                        border.color: parent.selected ? cAccent : cBtnBorder
-                        border.width: parent.selected ? 3 : 2
+                        // Hyundai OEM Radio Button
+                        Rectangle {
+                            id: langRadio
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 40; height: 40; radius: 20
+                            color: "transparent"
+                            border.color: langRow.selected ? cAccent : cBtnBorder
+                            border.width: langRow.selected ? 3 : 2
+
+                            Rectangle {
+                                visible: langRow.selected
+                                anchors.centerIn: parent
+                                width: 20; height: 20; radius: 10
+                                color: cAccent
+                            }
+                        }
+
+                        Column {
+                            anchors.left: langRadio.right; anchors.leftMargin: 24
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 2
+                            Text {
+                                text: modelData.name
+                                color: langRow.selected ? cAccent : cTextStrong
+                                font.family: langRow.selected ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                font.pixelSize: 34
+                            }
+                            Text {
+                                text: modelData.hint
+                                color: cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 22
+                            }
+                        }
 
                         Rectangle {
-                            visible: parent.parent.selected
-                            anchors.centerIn: parent
-                            width: 20; height: 20; radius: 10
-                            color: cAccent
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: index === I18n.languages.length - 1 ? cDividerStrong : cDivider
                         }
-                    }
 
-                    Column {
-                        anchors.left: radioIt.right; anchors.leftMargin: 24
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-                        Text {
-                            text: "Italiano"
-                            color: parent.parent.selected ? cAccent : cTextStrong
-                            font.family: parent.parent.selected ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                            font.pixelSize: 34
+                        MouseArea {
+                            id: langMa; anchors.fill: parent
+                            onClicked: { playBeep(); setLanguage(modelData.code); }
                         }
-                        Text {
-                            text: "Italian"
-                            color: cTextSub
-                            font.family: "HKMC_FONT_R"
-                            font.pixelSize: 22
-                        }
-                    }
-
-                    Rectangle {
-                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-                        anchors.leftMargin: 32; anchors.rightMargin: 32
-                        height: 1; color: cDivider
-                    }
-
-                    MouseArea {
-                        id: langItMa; anchors.fill: parent
-                        onClicked: { playBeep(); setLanguage("it"); }
-                    }
-                }
-
-                // Language Option 2: English
-                Rectangle {
-                    width: parent.width; height: 112
-                    property bool selected: appLang === "en"
-                    color: langEnMa.pressed ? cRowPressed : "transparent"
-
-                    Rectangle {
-                        id: radioEn
-                        anchors.left: parent.left; anchors.leftMargin: 36
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 40; height: 40; radius: 20
-                        color: "transparent"
-                        border.color: parent.selected ? cAccent : cBtnBorder
-                        border.width: parent.selected ? 3 : 2
-
-                        Rectangle {
-                            visible: parent.parent.selected
-                            anchors.centerIn: parent
-                            width: 20; height: 20; radius: 10
-                            color: cAccent
-                        }
-                    }
-
-                    Column {
-                        anchors.left: radioEn.right; anchors.leftMargin: 24
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-                        Text {
-                            text: "English"
-                            color: parent.parent.selected ? cAccent : cTextStrong
-                            font.family: parent.parent.selected ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                            font.pixelSize: 34
-                        }
-                        Text {
-                            text: "Inglese"
-                            color: cTextSub
-                            font.family: "HKMC_FONT_R"
-                            font.pixelSize: 22
-                        }
-                    }
-
-                    Rectangle {
-                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-                        anchors.leftMargin: 32; anchors.rightMargin: 32
-                        height: 1; color: cDivider
-                    }
-
-                    MouseArea {
-                        id: langEnMa; anchors.fill: parent
-                        onClicked: { playBeep(); setLanguage("en"); }
-                    }
-                }
-
-                // Language Option 3: Français
-                Rectangle {
-                    width: parent.width; height: 112
-                    property bool selected: appLang === "fr"
-                    color: langFrMa.pressed ? cRowPressed : "transparent"
-
-                    Rectangle {
-                        id: radioFr
-                        anchors.left: parent.left; anchors.leftMargin: 36
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 40; height: 40; radius: 20
-                        color: "transparent"
-                        border.color: parent.selected ? cAccent : cBtnBorder
-                        border.width: parent.selected ? 3 : 2
-
-                        Rectangle {
-                            visible: parent.parent.selected
-                            anchors.centerIn: parent
-                            width: 20; height: 20; radius: 10
-                            color: cAccent
-                        }
-                    }
-
-                    Column {
-                        anchors.left: radioFr.right; anchors.leftMargin: 24
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-                        Text {
-                            text: "Français"
-                            color: parent.parent.selected ? cAccent : cTextStrong
-                            font.family: parent.parent.selected ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                            font.pixelSize: 34
-                        }
-                        Text {
-                            text: "French"
-                            color: cTextSub
-                            font.family: "HKMC_FONT_R"
-                            font.pixelSize: 22
-                        }
-                    }
-
-                    Rectangle {
-                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-                        anchors.leftMargin: 32; anchors.rightMargin: 32
-                        height: 1; color: cDividerStrong
-                    }
-
-                    MouseArea {
-                        id: langFrMa; anchors.fill: parent
-                        onClicked: { playBeep(); setLanguage("fr"); }
                     }
                 }
 
@@ -4025,7 +3913,7 @@ Rectangle {
                         spacing: 6
 
                         Text {
-                            text: tr("Informazioni sistema", "System Information", "Informations système")
+                            text: tr("System Information")
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"
                             font.pixelSize: 28
@@ -4037,7 +3925,7 @@ Rectangle {
                             font.pixelSize: 23
                         }
                         Text {
-                            text: tr("Tema attivo: ", "Active theme: ", "Thème actif : ") + (isDay ? tr("Giorno (automatico)", "Day (automatic)", "Jour (automatique)") : tr("Notte (automatico)", "Night (automatic)", "Nuit (automatique)")) + "  ·  Backend: " + (backendOnline ? "127.0.0.1:8787 OK" : "Offline")
+                            text: tr("Active theme: %1", isDay ? tr("Day (automatic)") : tr("Night (automatic)")) + "  ·  Backend: " + (backendOnline ? "127.0.0.1:8787 OK" : "Offline")
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 22
@@ -4063,7 +3951,7 @@ Rectangle {
                     spacing: 18
 
                     Text {
-                        text: tr("Preferenze dell'app", "App Preferences", "Préférences de l'app")
+                        text: tr("App Preferences")
                         color: cTextStrong
                         font.family: "HKMC_FONT_B"
                         font.pixelSize: 30
@@ -4071,11 +3959,7 @@ Rectangle {
 
                     Text {
                         width: parent.width
-                        text: tr(
-                            "Seleziona la lingua dell'interfaccia di IONIQ Control.\n\nLa scelta viene salvata in /rw_data/ioniqapp/settings.conf, si applica subito a tutte le schermate e alla tastiera touch, e viene mantenuta dopo il riavvio.",
-                            "Select the display language for IONIQ Control.\n\nYour preference is saved in /rw_data/ioniqapp/settings.conf, applies immediately to all screens and the touch keyboard, and persists across reboots.",
-                            "Sélectionnez la langue d'affichage d'IONIQ Control.\n\nVotre choix est enregistré dans /rw_data/ioniqapp/settings.conf, s'applique immédiatement à tous les écrans et au clavier tactile, et est conservé après redémarrage."
-                        )
+                        text: tr("Select the display language for IONIQ Control.\n\nYour preference is saved in /rw_data/ioniqapp/settings.conf, applies immediately to all screens and the touch keyboard, and persists across reboots.")
                         color: cText
                         font.family: "HKMC_FONT_R"
                         font.pixelSize: 23
@@ -4119,15 +4003,15 @@ Rectangle {
                 } else if (kbFlow === "manual_ssid") {
                     pendingSsid = value;
                     kbFlow = "manual_psk";
-                    touchKb.title = tr("Password Wi-Fi (opzionale)", "Wi-Fi Password (optional)", "Mot de passe Wi-Fi (facultatif)");
-                    touchKb.subtitle = tr("Passo 2/2: rete '", "Step 2/2: network '", "Étape 2/2 : réseau '") + pendingSsid + tr("' (vuoto per rete aperta)", "' (leave empty for open)", "' (laisser vide si ouvert)");
+                    touchKb.title = tr("Wi-Fi Password (optional)");
+                    touchKb.subtitle = tr("Step 2/2: network '%1' (leave empty for open)", pendingSsid);
                     touchKb.passwordMode = true;
                     touchKb.showPassword = false;
                     touchKb.allowEmpty = true;
                     touchKb.minLength = 8;
                     touchKb.maxLength = 63;
                     touchKb.allowHex64 = true;
-                    touchKb.confirmLabel = tr("Connetti", "Connect", "Connecter");
+                    touchKb.confirmLabel = tr("Connect");
                     touchKb.text = "";
                     touchKb.shifted = false;
                     touchKb.capsLock = false;
@@ -4138,7 +4022,7 @@ Rectangle {
                 } else if (kbFlow === "can_marker") {
                     kbVisible = false;
                     runAction(
-                        tr("Salvataggio marker...", "Stamping marker...", "Insertion du marqueur..."),
+                        tr("Stamping marker..."),
                         "/api/canlog/mark",
                         "extra=" + encodeURIComponent(value),
                         function() { refreshCanPreview(); }
@@ -4173,17 +4057,13 @@ Rectangle {
                 spacing: 20
 
                 Text {
-                    text: tr("Riavviare il sistema?", "Reboot head unit?", "Redémarrer le système multimédia ?")
+                    text: tr("Reboot head unit?")
                     color: cTextStrong
                     font.family: "HKMC_FONT_B"; font.pixelSize: 34
                 }
                 Text {
                     width: parent.width
-                    text: tr(
-                        "L'unita eseguira un riavvio pulito. Di norma non e necessario per passare tra CarPlay Wireless, Wi-Fi e SSH.",
-                        "The head unit will perform a clean reboot. Normally not required to switch between Wireless CarPlay, Wi-Fi and SSH.",
-                        "Le système multimédia va redémarrer proprement. Ce n'est normalement pas nécessaire pour basculer entre CarPlay sans fil, Wi-Fi et SSH."
-                    )
+                    text: tr("The head unit will perform a clean reboot. Normally not required to switch between Wireless CarPlay, Wi-Fi and SSH.")
                     color: cText
                     font.family: "HKMC_FONT_R"; font.pixelSize: 25
                     wrapMode: Text.WordWrap
@@ -4197,7 +4077,7 @@ Rectangle {
                         width: (parent.width - 18) / 2; height: 74; radius: 14
                         color: rbNoMa.pressed ? cBtnPressed : cBtnBg
                         border.color: cBtnBorder; border.width: 1
-                        Text { anchors.centerIn: parent; text: tr("Annulla", "Cancel", "Annuler"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 28 }
+                        Text { anchors.centerIn: parent; text: tr("Cancel"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 28 }
                         MouseArea {
                             id: rbNoMa; anchors.fill: parent
                             onClicked: { playBeep(); rebootModalVisible = false; }
@@ -4207,13 +4087,13 @@ Rectangle {
                     Rectangle {
                         width: (parent.width - 18) / 2; height: 74; radius: 14
                         color: rbYesMa.pressed ? "#A62E2E" : cDanger
-                        Text { anchors.centerIn: parent; text: tr("Riavvia ora", "Reboot now", "Redémarrer"); color: "#FFFFFF"; font.family: "HKMC_FONT_B"; font.pixelSize: 28 }
+                        Text { anchors.centerIn: parent; text: tr("Reboot now"); color: "#FFFFFF"; font.family: "HKMC_FONT_B"; font.pixelSize: 28 }
                         MouseArea {
                             id: rbYesMa; anchors.fill: parent
                             onClicked: {
                                 playBeep();
                                 rebootModalVisible = false;
-                                runAction(tr("Riavvio in corso...", "Rebooting...", "Redémarrage..."), "/api/system/reboot", "");
+                                runAction(tr("Rebooting..."), "/api/system/reboot", "");
                             }
                         }
                     }
@@ -4246,13 +4126,13 @@ Rectangle {
                 spacing: 10
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: busyLabel || tr("Attendere...", "Please wait...", "Veuillez patienter...")
+                    text: busyLabel || tr("Please wait...")
                     color: cTextStrong
                     font.family: "HKMC_FONT_B"; font.pixelSize: 30
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: tr("Operazione in corso sull'unita...", "Running on head unit...", "Exécution sur le système multimédia...")
+                    text: tr("Running on head unit...")
                     color: cAccent
                     font.family: "HKMC_FONT_R"; font.pixelSize: 23
                 }

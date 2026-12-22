@@ -33,7 +33,7 @@ jobs:
 
       - name: Build zero-proprietary-input bundle & ready-to-unzip USB zips
         run: |
-          sh -n backend/collect_logs.sh backend/ioniqapp-ctl.sh backend/ioniq-bootlogo.sh \
+          sh -n backend/collect_logs.sh backend/ioniq-lang.sh backend/ioniqapp-ctl.sh backend/ioniq-bootlogo.sh \
                 backend/ioniq-canlog.sh backend/ioniq-ota.sh backend/ioniq-popup.sh \
                 backend/ioniq-precond.sh backend/ioniq-rclimate.sh backend/ioniq-starkey.sh \
                 systemd/ioniqapp-boot.sh deploy/payload.sh

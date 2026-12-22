@@ -246,7 +246,11 @@ if [ "$MODE" = "collect" ]; then
     if [ -n "$PAYLOAD_SRC" ]; then
         COPYFILE_DISABLE=1 cp -X "$PAYLOAD_SRC" "$V/ioniqapp/payload.sh" 2>/dev/null || cp "$PAYLOAD_SRC" "$V/ioniqapp/payload.sh"
     fi
-    for helper in collect_logs.sh ioniq-popup.sh; do
+    helpers="collect_logs.sh ioniq-popup.sh ioniq-lang.sh"
+    for f in "$D"/usb/ioniqapp/bin/lang_*.txt "$D"/backend/lang_*.txt; do
+        [ -f "$f" ] && helpers="$helpers ${f##*/}"
+    done
+    for helper in $helpers; do
         if [ -f "$D/usb/ioniqapp/bin/$helper" ]; then
             cp "$D/usb/ioniqapp/bin/$helper" "$V/ioniqapp/bin/$helper"
         elif [ -f "$D/backend/$helper" ]; then
