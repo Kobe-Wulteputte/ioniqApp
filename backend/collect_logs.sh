@@ -285,7 +285,11 @@ redact_file() {
     command -v ip >/dev/null 2>&1 && {
         echo "-- ip addr wlan0 --"; ip addr show dev wlan0 2>&1 || true
         echo "-- ip route --"; ip route show 2>&1 || true
-        echo "-- can0 / can1 --"; ip -details link show can0 2>&1 || true; ip -details link show can1 2>&1 || true
+        echo "-- can0 / can1 / can2 (note: micom SPI can0 reports state DOWN even while RXing frames) --"
+        ip -s -details link show can0 2>&1 || true
+        ip -s -details link show can1 2>&1 || true
+        ip -s -details link show can2 2>&1 || true
+        [ -r /proc/net/can/stats ] && { echo "-- /proc/net/can/stats --"; cat /proc/net/can/stats 2>&1 || true; }
     }
     echo ""
 

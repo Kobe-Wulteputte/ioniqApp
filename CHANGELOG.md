@@ -2,6 +2,18 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.4.2] — 2026-12-22
+
+### Fixed
+- **CarPlay & Android Auto Shortcuts Preserving Media Playback (`#7` — reported by `@laserranger3000`, `backend/ioniqapp-ctl.sh`):**
+  - Updated `cmd_carplay_front` for Apple CarPlay (`110`) to send `reason=97` (`0x61 = eUSER_INPUT_TOUCH_MEDIAGATE_CARPLAY`, matching `AppHomeScreen`'s OEM Apple CarPlay tile) instead of `reason=41`. `AppProjection` now immediately emits `notify_resume` (eliminating the 10-second `ResponseHandler::rollbackTransition`) and retains CarPlay audio channel `[76]` instead of falling through `UpdateAvModeResponse` → `takeMainAudioByHUAVMode()` → `APP_DAB [77]` and stopping CarPlay playback.
+  - Fixed Android Auto foreground target from `appid=109` (`APP_IPOD2_AUDIO`) to `appid=111` (`APP_ANDROIDAUTO`) with OEM Home Screen `reason=98` (`0x62 = eUSER_INPUT_TOUCH_MEDIAGATE_ANDROIDAUTO`).
+- **USB Installer & UI Reboot Black-Screen Hang (`#8` — reported by `@laserranger3000`, `deploy/payload.sh`, `backend/ioniqapp-ctl.sh`):**
+  - Synchronous `/sbin/reboot` (`systemctl reboot`) inside `payload.sh` deadlocked `systemd`'s `umount.target` (`JobTimeoutSec=30min`) because `SINON` (`usbautomount`) blocks waiting for `payload.sh` to exit while `ApplicationManager` is already terminated (`SIGTERM`), leaving the screen black until a pinhole reset.
+  - `reboot_hu()` now detaches `/tmp/.iq-reboot.sh` (`cd /tmp`, closed FDs) and exits `payload.sh` immediately (`exit 0`), then lazy-unmounts `$usb_root`, runs `systemctl --no-block reboot`, and enforces `/bin/systemctl --force reboot || /sbin/reboot -f` after 3 seconds. Added the same `--force` fallback to UI-triggered `cmd_system_reboot`.
+- **Diagnostic Log Clarity (`backend/collect_logs.sh`):**
+  - Included packet counters (`ip -s -details link show can0/can1/can2`) and `/proc/net/can/stats` so Gen5W_L's micom SPI `can0` (`state DOWN` while actively receiving 50k+ CAN frames) is clearly visible in bug reports.
+
 ## [v2.4.1] — 2026-12-22
 
 ### Fixed

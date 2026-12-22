@@ -365,11 +365,15 @@ cmd_carplay_front() {
         com.lge.avn.appmanager.info.ask_carplay_play_enable_status 2>&1 | tail -n 1 | tr -s ' ')
     case "$_en" in
         *"int32 1"*)
+            # Reason 97 (0x61 = eUSER_INPUT_TOUCH_MEDIAGATE_CARPLAY) matches the OEM Home Screen
+            # Apple CarPlay tile (AppHomeScreen 0x78c486): AppProjection emits notify_resume
+            # immediately (no 10s rollbackTransition) and retains CarPlay audio channel [76]
+            # instead of falling back to takeMainAudioByHUAVMode() -> APP_DAB/FM.
             dbus-send --session --print-reply --reply-timeout=3000 \
                 --dest=com.lge.hyundai.avn.appmanager /transition \
                 com.lge.avn.appmanager.screentransition.request \
-                int32:304 int32:110 int32:41 int32:1 int32:0 >/dev/null 2>&1 || true
-            log "carplay_front: requested app 110 foreground"
+                int32:304 int32:110 int32:97 int32:1 int32:0 >/dev/null 2>&1 || true
+            log "carplay_front: requested app 110 (CarPlay, reason 97) foreground"
             printf '{"ok":true,"connected":true,"message":"%s"}\n' "$(msg carplay_switching)"
             return
             ;;
@@ -383,11 +387,13 @@ cmd_carplay_front() {
         *) [ -f /run/iap2bt/aa.active ] && _aa_ok=1 || _aa_ok=0 ;;
     esac
     if [ "$_aa_ok" = "1" ]; then
+        # APP_ANDROIDAUTO is appid 111 (0x6f) with OEM Home Screen reason 98 (0x62 =
+        # eUSER_INPUT_TOUCH_MEDIAGATE_ANDROIDAUTO, AppHomeScreen 0x78c4c6).
         dbus-send --session --print-reply --reply-timeout=3000 \
             --dest=com.lge.hyundai.avn.appmanager /transition \
             com.lge.avn.appmanager.screentransition.request \
-            int32:304 int32:109 int32:41 int32:1 int32:0 >/dev/null 2>&1 || true
-        log "carplay_front: requested app 109 (Android Auto) foreground"
+            int32:304 int32:111 int32:98 int32:1 int32:0 >/dev/null 2>&1 || true
+        log "carplay_front: requested app 111 (Android Auto, reason 98) foreground"
         printf '{"ok":true,"connected":true,"message":"%s"}\n' "$(msg androidauto_switching)"
     else
         log "carplay_front: no active CarPlay or Android Auto session (cp=$_en aa=$_aa_en)"
@@ -2374,10 +2380,11 @@ cmd_wifi_forget() {
 
 cmd_system_reboot() {
     log "system_reboot requested from UI"
+    _rb_cmd='cd /tmp 2>/dev/null || true; sync; sleep 1; /bin/systemctl --no-block reboot 2>/dev/null || systemctl --no-block reboot 2>/dev/null || /sbin/reboot 2>/dev/null || true; sleep 3; sync; /bin/systemctl --force reboot 2>/dev/null || /sbin/reboot -f 2>/dev/null || reboot -f 2>/dev/null'
     if command -v setsid >/dev/null 2>&1; then
-        setsid /bin/sh -c 'sync; sleep 1; /sbin/reboot 2>/dev/null || systemctl reboot 2>/dev/null || reboot' </dev/null >/dev/null 2>&1 &
+        setsid /bin/sh -c "$_rb_cmd" </dev/null >/dev/null 2>&1 &
     else
-        ( sync; sleep 1; /sbin/reboot 2>/dev/null || systemctl reboot 2>/dev/null || reboot ) </dev/null >/dev/null 2>&1 &
+        ( eval "$_rb_cmd" ) </dev/null >/dev/null 2>&1 &
     fi
     printf '{"ok":true,"message":"Riavvio dell unita in corso..."}\n'
 }
