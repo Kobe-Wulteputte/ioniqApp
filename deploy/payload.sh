@@ -325,6 +325,14 @@ if [ "$DO_DEPLOY" = "1" ]; then
         log "REFUSED: stock QML anchor verification failed on this firmware (0 themes matched) - unit untouched"
         [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true
         notify_popup "IONIQ Tools - Unsupported Firmware" "Stock QML anchors did not match. No changes were made (see IONIQAPP-INSTALL.log)."
+        printf '1\n' > "$usb_root/collect-ioniqapp" 2>/dev/null || true
+        if { has_marker deploy || has_marker deploy-all; } && { [ "${IONIQAIO_NO_CHAIN:-0}" = "1" ] || has_carplay_payload; }; then
+            consume_marker deploy-ioniqapp
+            printf '1\n' > "$usb_root/collect" 2>/dev/null || true
+            log "handing over to addioCable deploy despite IONIQ Tools QML refusal (collect armed)"
+            "$BB" sync 2>/dev/null || sync 2>/dev/null || true
+            chain_next
+        fi
         exit 1
     fi
     log "preflight & on-car QML anchor patch OK (themes=$PATCHED_THEMES failed=$PATCH_FAILED)"

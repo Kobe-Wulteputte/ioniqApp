@@ -35,7 +35,7 @@ jobs:
         run: |
           sh -n backend/collect_logs.sh backend/ioniq-lang.sh backend/ioniqapp-ctl.sh backend/ioniq-bootlogo.sh \
                 backend/ioniq-canlog.sh backend/ioniq-ota.sh backend/ioniq-popup.sh \
-                backend/ioniq-precond.sh backend/ioniq-rclimate.sh backend/ioniq-starkey.sh \
+                backend/ioniq-precond.sh backend/ioniq-rclimate.sh backend/ioniq-sli.sh backend/ioniq-starkey.sh \
                 systemd/ioniqapp-boot.sh deploy/payload.sh
           bash -n install.sh uninstall.sh scripts/make-release.sh deploy/make_usb.sh deploy/install_ssh.sh
           make release

@@ -2,13 +2,22 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
-## [Unreleased]
+## [v2.4.0] — 2026-12-22
 
 ### Added
-- **French (`Français`) language:** IONIQ Control UI, touch keyboard, and all backend messages and system pop-ups that already had English and Italian text are now available in French via **Settings → Language** (`LANG=fr` in `/rw_data/ioniqapp/settings.conf`). English remains the default. Backend messages that exist only in Italian are unchanged.
+- **French (`Français`) language & 1-file-per-language `i18n` catalog (`@kelyaenn`, PR #4):**
+  - IONIQ Control UI, touch keyboard, backend messages, and native system pop-ups are now available in **English** (default), **Français**, and **Italiano** via **Settings → Language** (`LANG=fr` in `/rw_data/ioniqapp/settings.conf`).
+  - Translations live in `ui/lang_<code>.js` (keyed by English text) and `backend/lang_<code>.txt` (keyed by message ID), checked at build time by `make check-i18n` (`scripts/check_i18n.py`).
 
-### Changed
-- **One file per language:** translations moved out of the code into `ui/lang_<code>.js` (keyed by the English text) and `backend/lang_<code>.txt` (keyed by message name). `make check-i18n`, also run by `make release`, reports missing or unused texts. To add a language, see `ui/I18n.js`.
+### Fixed
+- **AIO `deploy-all` continuation on QML refusal (`deploy/payload.sh`):** When `ioniq-qmlpatch` refuses an unrecognized or externally modified QML tree during a combined `IONIQ-AIO-USB-Install.zip` (`deploy-all`) run, `payload.sh` now arms `collect` / `collect-ioniqapp` and hands off cleanly to `addioCable` (`chain_next`) instead of aborting before `addioCable` deploys.
+
+## [v2.3.0] — 2026-12-22
+
+### Added
+- **Hyundai, Kia & Genesis Multi-Theme Support (`#3` — reported by `@skinkie`):** Automatically patches and stages all present Gen5W_L QML theme trees (`qml_eco3.0` for `-gui:3` Hyundai EVs, `qml_new2.0` / `new_qml` for `-gui:1` Kia Niro/Sportage/EV6/Ceed/Sorento & Hyundai `new2.0`, and `qml_genesis` for `-gui:2` Genesis), adapts Status Bar icons for Kia's always-dark bar, and expands the Home grid when the last page has `< 2` free slots.
+- **Event-Driven EU Speed Limit Information (`SLI`) on Ignition (`#1` — requested by `@prat89`):** Added `ioniq-sli.sh` and UI controls (`Off` | `OEM` | `CAN 4AE` + `Test` in **Vehicle & Controls**) firing once per ignition cycle on `ApplicationManager` `ign_status` (`0 → 1`) signals with zero 15-second CAN polling loops and zero `/` writes.
+- **English default UI (`#2` — `@thewillwilson`):** Changed default UI language from Italian to English on fresh installs.
 
 ## [v2.2.1] — 2026-12-22
 
