@@ -1,0 +1,45 @@
+name: "New Car / Firmware Compatibility or Feature Request"
+description: "Report a new Hyundai/Kia/Genesis Linux Gen5W_L firmware version (if preflight refused) or propose a new feature."
+title: "[Compatibility / Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Testing a new Hyundai / Kia / Genesis Gen5W_L model or firmware?
+        `IONIQ Tools` patches 5 stock `eco3.0` QML files on-car using fail-closed anchor checks (`ioniq-qmlpatch`). If preflight refused your firmware (leaving your car untouched), attach **`IONIQAPP-INSTALL.log`** and **`ioniqApp-bugreport.txt`** (via **`IONIQ-Tools-USB-Collect-Logs.zip`**) so we can add anchor support for your software version!
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: "Request Type"
+      options:
+        - "New Car Model / Firmware Version Compatibility"
+        - "New Feature / UI Enhancement"
+    validations:
+      required: true
+
+  - type: input
+    id: car
+    attributes:
+      label: "Car Brand, Model, Year & Region"
+      placeholder: "e.g. 2024 Hyundai IONIQ 5 N (EU), 2023 Kia EV6 GT-Line (AUS), 2024 Hyundai Kona EV"
+    validations:
+      required: false
+
+  - type: input
+    id: firmware
+    attributes:
+      label: "Software & Model String (Settings -> General -> Version Info)"
+      placeholder: "e.g. NE_E.EUR.S5W_L.001.001.260820"
+    validations:
+      required: false
+
+  - type: textarea
+    id: details
+    attributes:
+      label: "Details & Attachments"
+      description: "Describe what you tested or would like added, and drag-and-drop `IONIQAPP-INSTALL.log` / `ioniqApp-bugreport.txt` / screen photos here."
+      placeholder: "Drag and drop logs or describe the feature here..."
+    validations:
+      required: true

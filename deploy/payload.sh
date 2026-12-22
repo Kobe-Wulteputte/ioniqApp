@@ -1,12 +1,18 @@
 #!/bin/sh
-# payload.sh - Offline USB installer / live updater / uninstaller for IONIQ Control (SINON compatible).
-# Coexists cleanly with ioniq6-carplay: if no ioniqapp marker is present, hands over to payload.carplay.sh.
+# payload.sh - Offline USB installer / live updater / log collector / uninstaller for IONIQ Tools.
+# Coexists cleanly with addioCable (ioniq6-carplay): if no ioniqapp-only marker terminates early,
+# hands over to payload.carplay.sh (and collects BOTH reports when generic collect/collect.txt is used!).
 #
-# Markers at USB stick root (renamed to <marker>.done after running):
-#   deploy-ioniqapp         install/update /rw_data/ioniqapp + service, start & reload Home live (NO reboot!)
+# Markers at USB stick root (also accepts .txt in any letter case, e.g. Windows "New -> Text Document"):
+#   deploy-ioniqapp         patch QML on-car, install/update /rw_data/ioniqapp + service, reload Home live (NO reboot!)
 #   deploy-ioniqapp-reboot  same as above, then cleanly reboot the head unit
+#   collect-ioniqapp        1-step privacy-redacted diagnostic dump -> ioniqApp-bugreport.txt (NO reboot!)
+#   diag-ioniqapp           alias for collect-ioniqapp (+ optional lan.sh recovery if present on stick)
 #   uninstall-ioniqapp      stop service, remove unit & /rw_data/ioniqapp, reload Home live (NO reboot!)
 set -u
+
+PATH=/usr/sbin:/sbin:/usr/bin:/bin:$PATH
+export PATH
 
 usb_root=${1:-}
 if [ -z "$usb_root" ] || [ ! -d "$usb_root" ]; then
@@ -18,7 +24,7 @@ if [ ! -f "$usb_root/payload.sh" ]; then
     done
 fi
 
-# Stage static busybox if available on stick
+# Stage static busybox if available on stick (exFAT has no execute bit)
 if [ -f "$usb_root/sinon-busybox" ]; then BB="$usb_root/sinon-busybox"
 elif [ -f "$usb_root/busybox" ]; then BB="$usb_root/busybox"
 else BB=/bin/busybox; fi
@@ -36,52 +42,52 @@ reboot_hu() {
     /sbin/reboot 2>/dev/null || systemctl reboot 2>/dev/null || reboot
 }
 
-# ---- DIAGNOSTICS + LAN/SSH RECOVERY (read-only on /rw_data/ioniqapp) ---------
-if [ -f "$usb_root/diag-ioniqapp" ]; then
-    DLOG="$usb_root/IONIQAPP-DIAG.log"
-    {
-        echo "=== IONIQAPP DIAG $(date 2>/dev/null || echo 0) ==="
-        uname -a; uptime
-        echo "=== /tmp/ioniqapp-boot.log ==="
-        cat /tmp/ioniqapp-boot.log 2>&1 || true
-        echo "=== /tmp/ioniqapp.log ==="
-        cat /tmp/ioniqapp.log 2>&1 || true
-        echo "=== systemctl status ioniqapp.service ==="
-        systemctl status ioniqapp.service --no-pager 2>&1 || true
-        echo "=== /proc/mounts (AppHome/AppStandby/rw_data/run) ==="
-        grep -E 'AppHomeScreen|AppStandbyClock|ioniqapp|/rw_data|/run' /proc/mounts 2>&1 || true
-        echo "=== ls /rw_data/ioniqapp & /run/ioniqapp ==="
-        ls -la /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/qml /run/ioniqapp /run/ioniqapp/qml 2>&1 || true
-        echo "=== qml_stock.sha256 & live Confirm sha ==="
-        cat /rw_data/ioniqapp/qml/qml_stock.sha256 2>&1 || true
-        sha256sum /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml 2>&1 || true
-        echo "=== ps ==="
-        ps -ef 2>/dev/null | grep -E 'ioniq|AppStandby|AppHome|AppLauncher|wpa|dropbear|iap2' | grep -v grep || true
-        echo "=== /proc/net/tcp (8787=2253, 8788=2254, 2222=08AE) ==="
-        grep -E ':(2253|2254|08AE) ' /proc/net/tcp 2>&1 || true
-        echo "=== wlan0 ==="
-        ip addr show wlan0 2>&1 || true
-        iw dev wlan0 info 2>&1 || true
-        echo "=== SMACK denials (recent) ==="
-        grep -E 'standby|ioniq|Confirm|home|dropbear' /log_data/audit/audit.log 2>/dev/null | tail -30 || true
-        echo "=== DLT (latest 4 files) ==="
-        for f in $(ls -t /log_data/dltlog/*.dlt 2>/dev/null | head -4); do
-            echo "--- $f ---"
-            strings "$f" 2>/dev/null | grep -E 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|confirmSkPressed|is_standby_agree_pressed|ignoreActionConfirm|AppStandbyClockEngine' | tail -40 || true
-        done
-    } > "$DLOG" 2>&1
-    mv "$usb_root/diag-ioniqapp" "$usb_root/diag-ioniqapp.done" 2>/dev/null || true
-    "$BB" sync 2>/dev/null || sync 2>/dev/null || true
-    # Bring up home Wi-Fi + Dropbear SSH (:2222) so live SSH debugging works immediately
-    if [ -f "$usb_root/lan.sh" ]; then
-        /bin/sh "$usb_root/lan.sh" "$usb_root" >> "$DLOG" 2>&1 || true
-    fi
-    "$BB" sync 2>/dev/null || sync 2>/dev/null || true
-    exit 0
-fi
+# Case-insensitive marker helpers (supports Windows 'New -> Text Document' saving <marker>.txt)
+find_marker() {
+    _fm_want=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    for _fm_f in "$usb_root"/*; do
+        [ -f "$_fm_f" ] || continue
+        _fm_b=$(basename "$_fm_f" | tr 'A-Z' 'a-z')
+        if [ "$_fm_b" = "$_fm_want" ] || [ "$_fm_b" = "${_fm_want}.txt" ]; then
+            printf '%s\n' "$_fm_f"
+            return 0
+        fi
+    done
+    return 1
+}
+has_marker() { [ -n "$(find_marker "$1")" ]; }
+consume_marker() {
+    _cm_want=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
+    for _cm_f in "$usb_root"/*; do
+        [ -f "$_cm_f" ] || continue
+        _cm_b=$(basename "$_cm_f" | tr 'A-Z' 'a-z')
+        if [ "$_cm_b" = "$_cm_want" ] || [ "$_cm_b" = "${_cm_want}.txt" ]; then
+            mv -f "$_cm_f" "$usb_root/$1.done" 2>/dev/null || rm -f "$_cm_f" 2>/dev/null || true
+        fi
+    done
+}
 
-# ---- UNINSTALL (live, instant rollback) --------------------------------------
-if [ -f "$usb_root/uninstall-ioniqapp" ]; then
+notify_popup() {
+    _t=$1; _b=$2
+    if [ -x /rw_data/ioniqapp/bin/ioniq-popup.sh ]; then
+        /bin/sh /rw_data/ioniqapp/bin/ioniq-popup.sh "$_t" "$_b" 9000 >/dev/null 2>&1 || true
+    elif [ -f "$usb_root/ioniqapp/bin/ioniq-popup.sh" ]; then
+        /bin/sh "$usb_root/ioniqapp/bin/ioniq-popup.sh" "$_t" "$_b" 9000 >/dev/null 2>&1 || true
+    fi
+}
+
+chain_next() {
+    if [ -f "$usb_root/payload.carplay.sh" ]; then
+        exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
+    fi
+    if [ -f "$usb_root/payload.wifi.sh" ]; then
+        exec /bin/sh "$usb_root/payload.wifi.sh" "$usb_root"
+    fi
+    exit 0
+}
+
+# ---- 1. UNINSTALL (top priority: live, instant rollback, zero reboot) ------------------------
+if has_marker uninstall-ioniqapp || { [ ! -f "$usb_root/payload.carplay.sh" ] && [ ! -d "$usb_root/iap2" ] && has_marker uninstall; }; then
     log "=== uninstall-ioniqapp start usb_root=$usb_root ==="
     [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh stop 2>/dev/null || true
     pkill -x ioniqappd 2>/dev/null || true
@@ -103,23 +109,73 @@ if [ -f "$usb_root/uninstall-ioniqapp" ]; then
         "$BB" sync 2>/dev/null || sync 2>/dev/null || true
         mount -o remount,ro / 2>/dev/null || true
     fi
+    notify_popup "IONIQ Tools - Uninstalled" "IONIQ Control & Terminal removed cleanly (100% factory stock, no reboot needed)."
     rm -rf /rw_data/ioniqapp
     pkill -x AppHomeScreen 2>/dev/null || true
-    mv "$usb_root/uninstall-ioniqapp" "$usb_root/uninstall-ioniqapp.done" 2>/dev/null || true
-    log "uninstalled cleanly (AppHomeScreen reloaded, no reboot needed)"
-    if [ -f "$usb_root/payload.carplay.sh" ]; then
-        exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
+    consume_marker deploy-ioniqapp
+    consume_marker deploy-ioniqapp-reboot
+    consume_marker collect-ioniqapp
+    consume_marker uninstall-ioniqapp
+    if [ ! -f "$usb_root/payload.carplay.sh" ] && [ ! -d "$usb_root/iap2" ]; then
+        consume_marker uninstall
     fi
-    exit 0
+    echo "IONIQ Tools (ioniqApp) uninstalled cleanly at $(date 2>/dev/null || echo 0) (Home Screen reloaded live)." > "$usb_root/IONIQAPP-UNINSTALLED.txt" 2>/dev/null || true
+    log "uninstalled cleanly (AppHomeScreen reloaded, IONIQAPP-UNINSTALLED.txt written, no reboot needed)"
+    chain_next
 fi
 
-# ---- INSTALL / LIVE UPDATE ---------------------------------------------------
+# ---- 2. PRIVACY-REDACTED LOG & BUG-REPORT COLLECTOR (no reboot) ------------------------------
+WANT_IQ_COLLECT=0
+GENERIC_COLLECT=0
+if has_marker collect-ioniqapp || has_marker diag-ioniqapp || has_marker collect-ioniqapp-keep; then
+    WANT_IQ_COLLECT=1
+elif has_marker collect || has_marker logs || has_marker collect-keep; then
+    WANT_IQ_COLLECT=1
+    GENERIC_COLLECT=1
+fi
+
+if [ "$WANT_IQ_COLLECT" = "1" ]; then
+    COLLECTOR=""
+    for _c in \
+        "$usb_root/ioniqapp/bin/collect_logs.sh" \
+        "$usb_root/scripts/collect_ioniqapp_logs.sh" \
+        /rw_data/ioniqapp/bin/collect_logs.sh; do
+        [ -f "$_c" ] && { COLLECTOR="$_c"; break; }
+    done
+    if [ -n "$COLLECTOR" ]; then
+        /bin/sh "$COLLECTOR" "$usb_root" >> "$LOG" 2>&1 || true
+        log "collect: generated privacy-redacted ioniqApp-bugreport.txt + ioniqApp-logs.tar.gz + IONIQAPP-LOGS-READY.txt"
+    else
+        log "collect: collect_logs.sh not found on stick or unit"
+    fi
+    if has_marker diag-ioniqapp && [ -f "$usb_root/lan.sh" ]; then
+        /bin/sh "$usb_root/lan.sh" "$usb_root" >> "$LOG" 2>&1 || true
+    fi
+    if ! has_marker collect-ioniqapp-keep; then
+        consume_marker collect-ioniqapp
+        consume_marker diag-ioniqapp
+    fi
+    # If generic collect/logs was used on a standalone IONIQ Tools stick (no chained CarPlay), consume it here;
+    # if payload.carplay.sh IS present, leave generic collect intact so addioCable collects its report too!
+    if [ "$GENERIC_COLLECT" = "1" ] && [ ! -f "$usb_root/payload.carplay.sh" ]; then
+        if ! has_marker collect-keep; then
+            consume_marker collect
+            consume_marker logs
+        fi
+    fi
+    "$BB" sync 2>/dev/null || sync 2>/dev/null || true
+    if ! has_marker deploy-ioniqapp && ! has_marker deploy-ioniqapp-reboot; then
+        chain_next
+    fi
+fi
+
+# ---- 3. INSTALL / LIVE UPDATE (zero-proprietary-input on-car QML patch + SHA check) ----------
 DO_DEPLOY=0
 DO_REBOOT=0
 MARKER=""
-if [ -f "$usb_root/deploy-ioniqapp-reboot" ]; then
+if has_marker deploy-ioniqapp-reboot; then
     DO_DEPLOY=1; DO_REBOOT=1; MARKER="deploy-ioniqapp-reboot"
-elif [ -f "$usb_root/deploy-ioniqapp" ]; then
+elif has_marker deploy-ioniqapp; then
     DO_DEPLOY=1; DO_REBOOT=0; MARKER="deploy-ioniqapp"
 fi
 
@@ -131,7 +187,12 @@ if [ "$DO_DEPLOY" = "1" ]; then
         exit 1
     fi
 
-    if [ -f "$usb_root/ioniqapp/SHA256SUMS" ] && command -v sha256sum >/dev/null 2>&1; then
+    # Fail-closed bundle integrity check
+    if [ ! -f "$usb_root/ioniqapp/SHA256SUMS" ]; then
+        log "ERROR: missing ioniqapp/SHA256SUMS on stick (fail-closed) - unit untouched"
+        exit 1
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
         if ! ( cd "$usb_root/ioniqapp" && sha256sum -c SHA256SUMS >> "$LOG" 2>&1 ); then
             log "ERROR: ioniqapp/SHA256SUMS check FAILED - unit untouched"
             exit 1
@@ -139,71 +200,62 @@ if [ "$DO_DEPLOY" = "1" ]; then
         log "ioniqapp/SHA256SUMS verified OK"
     fi
 
-    # Preflight: verify ALL 5 stock QML hashes match before modifying /rw_data/ioniqapp
-    if [ -f "$usb_root/ioniqapp/qml/qml_stock.sha256" ]; then
-        STOCK_MENU_SHA=""
-        STOCK_HOME_SHA=""
-        STOCK_CONFIRM_PROFILE_SHA=""
-        STOCK_CONFIRM_SHA=""
-        STOCK_STATUSBAR_SHA=""
-        . "$usb_root/ioniqapp/qml/qml_stock.sha256"
-        DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
-        DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
-        DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
-        DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
-        DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
-        WAS_INSTALLED=0
-        [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && WAS_INSTALLED=1
-        for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP" "$DST_SBAR"; do
-            while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
-        done
-        PREFLIGHT_OK=1
-        cur_menu=$(sha256sum "$DST_MENU" 2>/dev/null | awk '{print $1}')
-        cur_home=$(sha256sum "$DST_HOME" 2>/dev/null | awk '{print $1}')
-        cur_cprof=$(sha256sum "$DST_CPROF" 2>/dev/null | awk '{print $1}')
-        cur_csimp=$(sha256sum "$DST_CSIMP" 2>/dev/null | awk '{print $1}')
-        cur_sbar=$(sha256sum "$DST_SBAR" 2>/dev/null | awk '{print $1}')
-        if [ -z "$STOCK_MENU_SHA" ] || [ "$cur_menu" != "$STOCK_MENU_SHA" ]; then
-            log "REFUSED: QMenuPageNoDrag.qml sha mismatch ($cur_menu != $STOCK_MENU_SHA)"
-            PREFLIGHT_OK=0
-        fi
-        if [ -z "$STOCK_HOME_SHA" ] || [ "$cur_home" != "$STOCK_HOME_SHA" ]; then
-            log "REFUSED: QHMI_HomeScreenMain_Advanced.qml sha mismatch ($cur_home != $STOCK_HOME_SHA)"
-            PREFLIGHT_OK=0
-        fi
-        if [ -f "$DST_CPROF" ] && { [ -z "$STOCK_CONFIRM_PROFILE_SHA" ] || [ "$cur_cprof" != "$STOCK_CONFIRM_PROFILE_SHA" ]; }; then
-            log "REFUSED: Confirm_Profile.qml sha mismatch ($cur_cprof != $STOCK_CONFIRM_PROFILE_SHA)"
-            PREFLIGHT_OK=0
-        fi
-        if [ -f "$DST_CSIMP" ] && { [ -z "$STOCK_CONFIRM_SHA" ] || [ "$cur_csimp" != "$STOCK_CONFIRM_SHA" ]; }; then
-            log "REFUSED: Confirm.qml sha mismatch ($cur_csimp != $STOCK_CONFIRM_SHA)"
-            PREFLIGHT_OK=0
-        fi
-        if [ -f "$DST_SBAR" ] && [ -n "$STOCK_STATUSBAR_SHA" ] && [ "$cur_sbar" != "$STOCK_STATUSBAR_SHA" ]; then
-            log "REFUSED: Statusbar/main.qml sha mismatch ($cur_sbar != $STOCK_STATUSBAR_SHA)"
-            PREFLIGHT_OK=0
-        fi
-        if [ "$PREFLIGHT_OK" != "1" ]; then
-            # Restore existing install mounts if we unmounted them during preflight
-            [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true
-            exit 1
-        fi
-        log "preflight QML stock SHA verified OK (all 5 files)"
+    if [ ! -f "$usb_root/ioniqapp/bin/ioniq-qmlpatch" ]; then
+        log "ERROR: missing ioniqapp/bin/ioniq-qmlpatch on stick - unit untouched"
+        exit 1
     fi
 
-    # Stop previous daemons cleanly (waits for exit + SIGKILL) before replacing files
-    [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh stop 2>/dev/null || true
-    for _m in \
-        /app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
-        /app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml \
-        /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
-        /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
-        /app/share/Statusbar/qml_eco3.0/main.qml; do
+    # Stage static ioniq-qmlpatch into /tmp (exFAT mounts have no execute permission)
+    PATCHER=/tmp/.iq-qmlpatch.$$
+    if ! cp -f "$usb_root/ioniqapp/bin/ioniq-qmlpatch" "$PATCHER" || ! chmod 755 "$PATCHER"; then
+        rm -f "$PATCHER" 2>/dev/null || true
+        log "ERROR: failed to stage ioniq-qmlpatch in /tmp - unit untouched"
+        exit 1
+    fi
+    command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$PATCHER" 2>/dev/null || true
+
+    DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
+    DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
+    DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
+    DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
+    DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
+
+    if [ ! -f "$DST_MENU" ] || [ ! -f "$DST_HOME" ]; then
+        rm -f "$PATCHER" 2>/dev/null || true
+        log "REFUSED: unsupported head unit (missing /app/share/AppHomeScreen/qml_eco3.0) - unit untouched"
+        exit 1
+    fi
+
+    WAS_INSTALLED=0
+    [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && WAS_INSTALLED=1
+
+    # Unmount any existing QML overlays so ioniq-qmlpatch inspects genuine stock QML on '/'
+    for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP" "$DST_SBAR"; do
         while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
     done
 
+    STBY_DIR=""; [ -d /app/share/AppStandbyClock/qml_eco3.0 ] && STBY_DIR=/app/share/AppStandbyClock/qml_eco3.0
+    SBAR_DIR=""; [ -d /app/share/Statusbar/qml_eco3.0 ] && SBAR_DIR=/app/share/Statusbar/qml_eco3.0
+    QML_TMP=/tmp/.iq-patched-qml.$$
+    rm -rf "$QML_TMP"
+
+    if ! "$PATCHER" /app/share/AppHomeScreen/qml_eco3.0 "$QML_TMP" "$STBY_DIR" "$SBAR_DIR" >> "$LOG" 2>&1; then
+        rm -f "$PATCHER" 2>/dev/null || true
+        rm -rf "$QML_TMP" 2>/dev/null || true
+        log "REFUSED: stock QML anchor verification failed on this firmware - unit untouched"
+        [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true
+        notify_popup "IONIQ Tools - Unsupported Firmware" "Stock QML anchors did not match. No changes were made (see IONIQAPP-INSTALL.log)."
+        exit 1
+    fi
+    rm -f "$PATCHER" 2>/dev/null || true
+    log "preflight & on-car QML anchor patch OK"
+
+    # Stop previous daemons cleanly (waits for exit + SIGKILL) before replacing files
+    [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh stop 2>/dev/null || true
+
     mkdir -p /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home
     rm -rf /rw_data/ioniqapp/omp /rw_data/ioniqapp/bin/omp 2>/dev/null || true
+
     # Atomic binary copy (avoids ETXTBSY even if an old binary inode is still mapped)
     COPY_OK=1
     for f in "$usb_root/ioniqapp/bin/"*; do
@@ -215,11 +267,13 @@ if [ "$DO_DEPLOY" = "1" ]; then
         fi
     done
     cp -f "$usb_root/ioniqapp/ui/"* /rw_data/ioniqapp/ui/ || COPY_OK=0
-    cp -f "$usb_root/ioniqapp/qml/"* /rw_data/ioniqapp/qml/ || COPY_OK=0
+    cp -f "$QML_TMP/"* /rw_data/ioniqapp/qml/ || COPY_OK=0
+    rm -rf "$QML_TMP" 2>/dev/null || true
     if [ "$COPY_OK" != "1" ]; then
         log "ERROR: file copy failed - keeping marker intact"
         exit 1
     fi
+
     chmod 755 /rw_data/ioniqapp/bin/*
     chmod 644 /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*
     printf '0\n' > /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
@@ -229,6 +283,7 @@ if [ "$DO_DEPLOY" = "1" ]; then
             [ -e "$_p" ] && chsmack -a '_' "$_p" 2>/dev/null || true
         done
     fi
+
     # Seed sinon-busybox (for udhcpc/wget) into /rw_data/ioniqapp/bin/busybox if present on stick
     if [ ! -x /rw_data/ioniqapp/bin/busybox ] && [ -f "$usb_root/sinon-busybox" ]; then
         cp -f "$usb_root/sinon-busybox" /rw_data/ioniqapp/bin/busybox.new 2>/dev/null && \
@@ -271,10 +326,12 @@ if [ "$DO_DEPLOY" = "1" ]; then
         log "ioniqapp.service already up to date"
     fi
 
-    mv "$usb_root/$MARKER" "$usb_root/$MARKER.done" 2>/dev/null || true
+    consume_marker "$MARKER"
+    # Auto-arm collect-ioniqapp (non-empty 2B file) so next USB insert collects diagnostic logs in 1 step!
+    printf '1\n' > "$usb_root/collect-ioniqapp" 2>/dev/null || true
 
     if [ "$DO_REBOOT" = "1" ]; then
-        log "installed /rw_data/ioniqapp -> rebooting as requested"
+        log "installed /rw_data/ioniqapp -> rebooting as requested (collect-ioniqapp armed for next insert)"
         reboot_hu
         exit 0
     fi
@@ -285,20 +342,13 @@ if [ "$DO_DEPLOY" = "1" ]; then
     health=$("$BB" wget -qO- http://127.0.0.1:8787/health 2>/dev/null || echo "no-wget")
     log "daemon health: $health"
     pkill -x AppHomeScreen 2>/dev/null || true
-    log "DONE: IONIQ Control installed & Home Screen reloaded (no reboot needed!)"
+    pkill -x Statusbar 2>/dev/null || true
+    notify_popup "IONIQ Tools - Installed" "IONIQ Control & Terminal installed live! Unplug USB stick and swipe to last Home page."
+    log "DONE: IONIQ Tools installed & Home Screen reloaded (no reboot needed; collect-ioniqapp armed)"
     cat /tmp/ioniqapp-boot.log >> "$LOG" 2>/dev/null || true
     "$BB" sync 2>/dev/null || sync 2>/dev/null || true
-    if [ -f "$usb_root/payload.carplay.sh" ]; then
-        exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
-    fi
-    exit 0
+    chain_next
 fi
 
-# ---- Hand over to existing CarPlay / Wi-Fi payload if present ----------------
-if [ -f "$usb_root/payload.carplay.sh" ]; then
-    exec /bin/sh "$usb_root/payload.carplay.sh" "$usb_root"
-fi
-if [ -f "$usb_root/payload.wifi.sh" ]; then
-    exec /bin/sh "$usb_root/payload.wifi.sh" "$usb_root"
-fi
-log "no ioniqapp marker and no chained payload - nothing to do"
+# ---- 4. Hand over to existing CarPlay / Wi-Fi payload if present -----------------------------
+chain_next

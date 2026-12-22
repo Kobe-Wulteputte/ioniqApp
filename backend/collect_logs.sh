@@ -1,0 +1,471 @@
+#!/bin/sh
+# collect_logs.sh - 1-step, privacy-safe USB diagnostic collector for IONIQ Tools (Gen5W_L Linux 4.1).
+# Usage:
+#   sh /path/to/collect_logs.sh <usb_root>
+#   sh /path/to/collect_logs.sh --redact-stdin   (stream redactor mode)
+#
+# Collects system summary, IONIQ Tools logs, QML bind-mount state, Smack audit entries,
+# DLT extracts, and kernel/crash info, automatically redacting Wi-Fi passwords/PSKs,
+# SSH keys, MAC addresses (preserving OUI + last byte), VINs, and phone numbers, then writes:
+#   - <usb_root>/ioniqApp-bugreport.txt    (single self-contained file for GitHub Issues)
+#   - <usb_root>/ioniqApp-logs.tar.gz      (full redacted archive)
+#   - <usb_root>/IONIQAPP-LOGS-READY.txt   (written last after sync)
+set -u
+
+PATH=/usr/sbin:/sbin:/usr/bin:/bin:$PATH
+export PATH
+
+# Overridable paths (defaults are real Gen5W_L head-unit paths; overridable for host testing)
+RW_IQ="${COLLECT_RW_IQ:-/rw_data/ioniqapp}"
+RUN_IQ="${COLLECT_RUN_IQ:-/run/ioniqapp}"
+RW_OM="${COLLECT_RW_OM:-/rw_data/om}"
+RUN_OM="${COLLECT_RUN_OM:-/run/iap2bt}"
+LOG_DATA="${COLLECT_LOG_DATA:-/log_data}"
+ETC_DIR="${COLLECT_ETC_DIR:-/etc}"
+APP_DIR="${COLLECT_APP_DIR:-/app}"
+TMP_SRC="${COLLECT_TMP_DIR:-/tmp}"
+
+# ---- Secret discovery (RAM only; never printed or saved) -----------------------------------
+IONIQ_SECRETS=""
+add_secret() {
+    _s=$(printf '%s' "$1" | tr -d '\r\n')
+    [ "${#_s}" -ge 4 ] || return 0
+    case "
+$IONIQ_SECRETS
+" in
+        *"
+$_s
+"*) return 0 ;;
+    esac
+    if [ -z "$IONIQ_SECRETS" ]; then
+        IONIQ_SECRETS="$_s"
+    else
+        IONIQ_SECRETS="$IONIQ_SECRETS
+$_s"
+    fi
+}
+
+# Saved Wi-Fi PSKs from /rw_data/ioniqapp/wifi_saved.tsv (format: SSID<TAB>PSK<TAB>SEC)
+if [ -f "$RW_IQ/wifi_saved.tsv" ]; then
+    while IFS='	' read -r _ssid _psk _sec; do
+        [ -n "${_psk:-}" ] && add_secret "$_psk"
+    done < "$RW_IQ/wifi_saved.tsv"
+fi
+
+# Active wpa_supplicant / CarPlay / Android Auto PSKs
+for _cf in "$TMP_SRC/ioniqapp-wpa.conf" "$RUN_IQ/wpa.conf" "$RW_OM/iap2/wpa5.conf"; do
+    if [ -f "$_cf" ]; then
+        _p=$(sed -n 's/^[[:space:]]*\(wpa_passphrase\|psk\)=\"\?\([^\"]*\)\"\?$/\2/p' "$_cf" 2>/dev/null | head -n 1)
+        [ -n "$_p" ] && add_secret "$_p"
+    fi
+done
+[ -f "$RW_OM/iap2/ap.psk" ] && add_secret "$(head -n 1 "$RW_OM/iap2/ap.psk" 2>/dev/null || true)"
+[ -f "$RW_OM/iap2/AP.txt" ] && add_secret "$(head -n 1 "$RW_OM/iap2/AP.txt" 2>/dev/null || true)"
+if [ -f "$RUN_OM/aa.env" ]; then
+    _p=$(sed -n 's/^psk=//p' "$RUN_OM/aa.env" 2>/dev/null | head -n 1)
+    [ -n "$_p" ] && add_secret "$_p"
+fi
+export IONIQ_SECRETS
+
+# ---- Privacy & secret redaction helper (BusyBox 1.23 awk safe: uses ENVIRON, no -v) --------
+redact_stream() {
+    awk '
+    BEGIN {
+        n_sec = split(ENVIRON["IONIQ_SECRETS"], sec, "\n")
+        hx = "[0-9A-Fa-f][0-9A-Fa-f]"
+        mac_re = hx ":" hx ":" hx ":" hx ":" hx ":" hx
+        vc = "[A-HJ-NPR-Z0-9]"
+        vin_re = "(KMH|KNA|KNM|KNC|TMA|5NM|5XY|5XX|MAL)" vc vc vc vc vc vc vc vc vc vc vc vc vc vc
+    }
+    function replace_literal(str, pat, rep,    idx, out, plen) {
+        plen = length(pat)
+        if (plen == 0) return str
+        out = ""
+        while ((idx = index(str, pat)) > 0) {
+            out = out substr(str, 1, idx - 1) rep
+            str = substr(str, idx + plen)
+        }
+        return out str
+    }
+    function mask_macs(str,    out, m) {
+        out = ""
+        while (match(str, mac_re)) {
+            m = substr(str, RSTART, RLENGTH)
+            out = out substr(str, 1, RSTART - 1) substr(m, 1, 8) ":xx:xx:" substr(m, 16, 2)
+            str = substr(str, RSTART + RLENGTH)
+        }
+        return out str
+    }
+    function redact_kv_psk(str,    out, lead, m) {
+        out = ""
+        while (match(str, /(^|[^A-Za-z0-9_])[Pp][Ss][Kk][[:space:]]*=[[:space:]]*("[^"]*"|[^[:space:];,"]+)/)) {
+            m = substr(str, RSTART, RLENGTH)
+            lead = substr(m, 1, 1)
+            if (lead ~ /[Pp]/) { lead = "" }
+            out = out substr(str, 1, RSTART - 1) lead "psk=<PSK-REDACTED>"
+            str = substr(str, RSTART + RLENGTH)
+        }
+        return out str
+    }
+    {
+        line = $0
+        for (i = 1; i <= n_sec; i++) {
+            if (length(sec[i]) >= 4) {
+                line = replace_literal(line, sec[i], "<PSK-REDACTED>")
+            }
+        }
+        gsub(/wpa_passphrase[[:space:]]*=[[:space:]]*"[^"]*"/, "wpa_passphrase=\"<PSK-REDACTED>\"", line)
+        gsub(/wpa_passphrase[[:space:]]*=[[:space:]]*[^[:space:];,"]+/, "wpa_passphrase=<PSK-REDACTED>", line)
+        gsub(/passphrase[[:space:]]*=[[:space:]]*"[^"]*"/, "passphrase=\"<PSK-REDACTED>\"", line)
+        gsub(/passphrase[[:space:]]*=[[:space:]]*[^[:space:];,"]+/, "passphrase=<PSK-REDACTED>", line)
+        gsub(/passphrase[[:space:]]*:[[:space:]]*"[^"]*"/, "passphrase: \"<PSK-REDACTED>\"", line)
+        gsub(/password[[:space:]]*=[[:space:]]*"[^"]*"/, "password=\"<PSK-REDACTED>\"", line)
+        gsub(/password[[:space:]]*=[[:space:]]*[^[:space:];,"]+/, "password=<PSK-REDACTED>", line)
+        line = redact_kv_psk(line)
+        gsub(/IQ_PSK=[^[:space:]]+/, "IQ_PSK=<PSK-REDACTED>", line)
+        gsub(/ssh-(rsa|ed25519|dss|ecdsa)[[:space:]]+[A-Za-z0-9+\/=]+/, "ssh-key <SSH-KEY-REDACTED>", line)
+        line = mask_macs(line)
+        gsub(vin_re, "<VIN-REDACTED>", line)
+        gsub(/ATD[0-9+*#]+/, "ATD<PHONE-REDACTED>", line)
+        gsub(/\+CLIP:[[:space:]]*"[^"]*"/, "+CLIP: \"<PHONE-REDACTED>\"", line)
+        print line
+    }
+    '
+}
+
+if [ "${1:-}" = "--redact-stdin" ]; then
+    redact_stream
+    exit 0
+fi
+
+USB=${1:-}
+if [ -z "$USB" ] || [ ! -d "$USB" ]; then
+    echo "usage: $0 <usb_root>" >&2
+    exit 1
+fi
+
+STAGE="/tmp/ioniqcollect.$$"
+trap 'rm -rf "$STAGE"' EXIT INT TERM
+mkdir -p "$STAGE/logs" || exit 1
+
+sha_cmd() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$@" 2>&1
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$@" 2>&1
+    else
+        ls -la "$@" 2>&1
+    fi
+}
+
+redact_file() {
+    _src=$1; _dst=$2; _max=${3:-0}
+    [ -f "$_src" ] || return 0
+    if [ "$_max" -gt 0 ] 2>/dev/null; then
+        ( tail -c "$_max" "$_src" 2>/dev/null || cat "$_src" 2>/dev/null ) | redact_stream > "$_dst"
+    else
+        redact_stream < "$_src" > "$_dst"
+    fi
+}
+
+# ---- 1. Build 01-summary.txt ---------------------------------------------------------------
+{
+    echo "=== IONIQ Tools (ioniqApp) Diagnostic Summary ==="
+    echo "Timestamp: $(date 2>/dev/null || echo unknown)"
+    echo "Uptime: $(cat /proc/uptime 2>/dev/null || uptime 2>/dev/null || echo unknown)"
+    echo "Kernel: $(uname -a 2>/dev/null || echo unknown)"
+    echo ""
+
+    echo "== Firmware & Platform =="
+    [ -f "$ETC_DIR/version.txt" ] && { echo "-- $ETC_DIR/version.txt --"; cat "$ETC_DIR/version.txt" 2>/dev/null; }
+    for vf in "$APP_DIR"/share/version/* "$APP_DIR"/share/version/MAINCONFIG.json; do
+        [ -f "$vf" ] && { echo "-- $vf (head) --"; head -n 30 "$vf" 2>/dev/null; break; }
+    done
+    [ -f "$APP_DIR/data/vbt/VBTConfig.json" ] && { echo "-- VBTConfig.json --"; cat "$APP_DIR/data/vbt/VBTConfig.json" 2>/dev/null; }
+    [ -f /proc/cmdline ] && { echo "-- /proc/cmdline --"; cat /proc/cmdline 2>/dev/null; }
+    echo ""
+
+    echo "== Installed ioniqApp Hashes & Layout =="
+    for f in \
+        "$RW_IQ/bin/ioniqappd" \
+        "$RW_IQ/bin/ioniqtermd" \
+        "$RW_IQ/bin/ioniq-qmlpatch" \
+        "$RW_IQ/bin/ioniqapp-ctl.sh" \
+        "$RW_IQ/bin/ioniqapp-boot.sh" \
+        "$RW_IQ/ui/IoniqControlApp.qml" \
+        "$RW_IQ/ui/IoniqTerminalApp.qml"; do
+        if [ -f "$f" ]; then
+            sha_cmd "$f"
+        else
+            echo "absent: $f"
+        fi
+    done
+    echo "-- ls $RW_IQ & $RUN_IQ --"
+    ls -la "$RW_IQ" "$RW_IQ/bin" "$RW_IQ/ui" "$RW_IQ/qml" "$RUN_IQ" "$RUN_IQ/qml" 2>&1 || true
+    echo ""
+
+    echo "== QML Stock Hashes & Active Bind-Mounts =="
+    [ -f "$RW_IQ/qml/qml_stock.sha256" ] && { echo "-- qml_stock.sha256 --"; cat "$RW_IQ/qml/qml_stock.sha256" 2>/dev/null; }
+    echo "-- Live /app/share QML hashes --"
+    for qf in \
+        "$APP_DIR/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml" \
+        "$APP_DIR/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml" \
+        "$APP_DIR/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml" \
+        "$APP_DIR/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml" \
+        "$APP_DIR/share/Statusbar/qml_eco3.0/main.qml"; do
+        [ -f "$qf" ] && sha_cmd "$qf" || echo "absent: $qf"
+    done
+    echo "-- Relevant /proc/mounts --"
+    [ -r /proc/mounts ] && grep -E 'AppHomeScreen|AppStandbyClock|Statusbar|hyundaiENew|ioniqapp|/rw_data|/run' /proc/mounts 2>/dev/null || true
+    echo ""
+
+    echo "== IONIQ Tools Feature Configuration =="
+    for cf in settings.conf boot_attempts skip_confirm ota_block no_statusbar starkey_mode rclimate_seats rclimate_log boot_logo mock disabled; do
+        if [ -f "$RW_IQ/$cf" ]; then
+            printf '%s=%s\n' "$cf" "$(tr '\n' ' ' < "$RW_IQ/$cf" 2>/dev/null)"
+        fi
+    done
+    if [ -f "$RW_IQ/custom_boot.mp4" ]; then
+        echo "custom_boot.mp4=$(wc -c < "$RW_IQ/custom_boot.mp4" 2>/dev/null | tr -d ' ') bytes"
+    fi
+    if [ -f "$RW_IQ/wifi_saved.tsv" ]; then
+        echo "-- Saved Wi-Fi SSIDs (PSKs omitted) --"
+        awk -F '\t' '$1 != "" { printf "  ssid=%s sec=%s has_psk=%s\n", $1, ($3 != "" ? $3 : "WPA2"), ($2 != "" ? "yes" : "no") }' "$RW_IQ/wifi_saved.tsv" 2>/dev/null || true
+    fi
+    echo ""
+
+    echo "== Jailbreak & Smack (UNECE=1) State =="
+    ls -ld /rw_data/sinon* /rw_data/eris* /rw_data/lan 2>/dev/null | head -n 20 || true
+    [ -f /sys/fs/smackfs/enforce ] && echo "smackfs/enforce: $(cat /sys/fs/smackfs/enforce 2>/dev/null)"
+    [ -f /sys/fs/smackfs/bringup-switch ] && echo "smackfs/bringup-switch: $(cat /sys/fs/smackfs/bringup-switch 2>/dev/null)"
+    if command -v chsmack >/dev/null 2>&1; then
+        echo "-- chsmack --"
+        chsmack "$RW_IQ" "$RW_IQ"/bin/* "$RW_IQ"/ui/* "$RW_IQ"/qml/* "$RUN_IQ" "$RUN_IQ"/qml/* 2>/dev/null | head -n 60 || true
+    fi
+    if [ -f "$LOG_DATA/audit/audit.log" ]; then
+        echo "-- Recent Smack AVC denials --"
+        grep 'lsm=SMACK' "$LOG_DATA/audit/audit.log" 2>/dev/null | tail -n 30 || true
+    fi
+    echo ""
+
+    echo "== Key Processes & Localhost Listeners =="
+    for pdir in /proc/[0-9]*; do
+        [ -r "$pdir/comm" ] || continue
+        _comm=$(cat "$pdir/comm" 2>/dev/null || true)
+        _cmd=$(tr '\0' ' ' < "$pdir/cmdline" 2>/dev/null || true)
+        case "$_comm $_cmd" in
+            *ioniq*|*AppHomeScreen*|*AppStandbyClock*|*Statusbar*|*ApplicationManager*|*NotificationManager*|*AppDMClient*|*micommanager*|*CANService*|*dropbear*|*wpa_supplicant*|*udhcpc*|*iap2bt*|*AppProjection*)
+                _pid=${pdir#/proc/}
+                _rss=$(awk '/^VmRSS:/{print $2 " " $3}' "$pdir/status" 2>/dev/null || true)
+                _smk=$(tr -d '\0\n' < "$pdir/attr/current" 2>/dev/null || true)
+                echo "PID=$_pid COMM=$_comm RSS=[${_rss:-?}] SMACK=[${_smk:-?}] CMD=$_cmd"
+                ;;
+        esac
+    done
+    echo "-- TCP listeners (:8787=2253, :8788=2254, :2222=08AE) --"
+    [ -r /proc/net/tcp ] && grep -iE ':(2253|2254|08AE) ' /proc/net/tcp /proc/net/tcp6 2>/dev/null || true
+    echo ""
+
+    echo "== Wi-Fi, Network & SocketCAN =="
+    command -v wpa_cli >/dev/null 2>&1 && { echo "-- wpa_cli status --"; wpa_cli -p /var/run/wpa_supplicant -i wlan0 status 2>&1 || true; }
+    command -v iw >/dev/null 2>&1 && { echo "-- iw dev wlan0 info --"; iw dev wlan0 info 2>&1 || true; }
+    command -v wl >/dev/null 2>&1 && { echo "-- wl status/chanspec --"; wl -i wlan0 status 2>&1 || true; wl -i wlan0 chanspec 2>&1 || true; }
+    command -v ip >/dev/null 2>&1 && {
+        echo "-- ip addr wlan0 --"; ip addr show dev wlan0 2>&1 || true
+        echo "-- ip route --"; ip route show 2>&1 || true
+        echo "-- can0 / can1 --"; ip -details link show can0 2>&1 || true; ip -details link show can1 2>&1 || true
+    }
+    echo ""
+
+    echo "== Systemd Services =="
+    if command -v systemctl >/dev/null 2>&1; then
+        for svc in ioniqapp.service om-iap2-boot.service om-hudshim-early.service ApplicationLauncher.service; do
+            echo "-- $svc --"
+            systemctl is-enabled "$svc" 2>&1 || true
+            systemctl is-active "$svc" 2>&1 || true
+            systemctl status --no-pager -n 12 "$svc" 2>&1 || true
+        done
+        echo "-- failed units --"
+        systemctl --failed --no-legend 2>&1 | head -n 20 || true
+    fi
+} | redact_stream > "$STAGE/01-summary.txt"
+
+# ---- 2. Copy & redact individual logs into staging logs/ -----------------------------------
+for f in IONIQAPP-INSTALL.log INSTALL.log CONTROL.log SINON.log ERIS.log; do
+    redact_file "$USB/$f" "$STAGE/logs/$f" 204800
+done
+
+redact_file "$TMP_SRC/ioniqapp-boot.log" "$STAGE/logs/ioniqapp-boot.log" 204800
+redact_file "$TMP_SRC/ioniqapp.log" "$STAGE/logs/ioniqapp.log" 262144
+
+if [ -d "$RW_IQ/logs" ]; then
+    for lf in "$RW_IQ/logs"/*.log "$RW_IQ/logs"/*.txt; do
+        [ -f "$lf" ] || continue
+        redact_file "$lf" "$STAGE/logs/$(basename "$lf")" 204800
+    done
+    _newest_can=$(ls -t "$RW_IQ/logs/can"/*.txt 2>/dev/null | head -n 1 || true)
+    if [ -n "$_newest_can" ] && [ -f "$_newest_can" ]; then
+        redact_file "$_newest_can" "$STAGE/logs/latest-can-capture-tail.txt" 65536
+    fi
+fi
+
+# Include coexisting addioCable logs when present (many users run both suites together)
+redact_file "$RW_OM/iap2-bridge-boot.log" "$STAGE/logs/iap2-bridge-boot.log" 131072
+redact_file "$RW_OM/iap2bt.log" "$STAGE/logs/iap2bt.log" 196608
+redact_file "$RUN_OM/hud-shim.log" "$STAGE/logs/hud-shim.log" 131072
+
+# ---- 3. Decoded DLT extracts (newest 2 .dlt files) -----------------------------------------
+_dlt_files=""
+for _dd in "$LOG_DATA/dltlog" "$LOG_DATA/standarddlt"; do
+    [ -d "$_dd" ] || continue
+    _found=$(ls -t "$_dd"/*.dlt 2>/dev/null | head -n 2 || true)
+    if [ -n "$_found" ]; then
+        _dlt_files="$_found"
+        break
+    fi
+done
+if [ -n "$_dlt_files" ]; then
+    if command -v dlt-convert >/dev/null 2>&1; then
+        {
+            for _df in $_dlt_files; do
+                echo "--- DLT: $_df ---"
+                dlt-convert -a "$_df" 2>/dev/null || true
+            done
+        } | grep -aE 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|AppHomeScreen|AppStandbyClock|Statusbar|NotificationManager|AppDMClient|TmsRemoteApp|Qml|qml|dropbear|wlan0|wpa_supplicant|SigNum|segfault|backtrace' \
+          | tail -n 350 | redact_stream > "$STAGE/logs/dlt-ioniqapp-hmi.txt"
+    elif command -v strings >/dev/null 2>&1; then
+        {
+            for _df in $_dlt_files; do
+                echo "--- DLT (strings): $_df ---"
+                strings "$_df" 2>/dev/null || true
+            done
+        } | grep -E 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|AppHomeScreen|AppStandbyClock|Statusbar|AppDMClient|TmsRemoteApp|Qml|segfault' \
+          | tail -n 300 | redact_stream > "$STAGE/logs/dlt-ioniqapp-hmi.txt"
+    fi
+fi
+
+# ---- 4. Kernel & crash summary (safe: uses dmesg, NEVER /dev/kmsg or LayerManagerControl) --
+{
+    echo "== Backtraces & Ramoops =="
+    ls -lt "$LOG_DATA/backtrace" 2>/dev/null | head -n 20 || echo "no $LOG_DATA/backtrace"
+    ls -lt "$LOG_DATA/ramoops" 2>/dev/null | head -n 20 || echo "no $LOG_DATA/ramoops"
+    _newest_bt=$(ls -t "$LOG_DATA/backtrace"/* 2>/dev/null | head -n 1 || true)
+    if [ -n "$_newest_bt" ] && [ -f "$_newest_bt" ]; then
+        echo "-- newest backtrace ($_newest_bt, last 8 KB) --"
+        tail -c 8192 "$_newest_bt" 2>/dev/null | tr -cd '\11\12\15\40-\176'
+        echo ""
+    fi
+    echo "== dmesg (last 300 lines) =="
+    dmesg 2>/dev/null | tail -n 300 || echo "dmesg unavailable"
+} | redact_stream > "$STAGE/logs/kernel-and-crashes.txt"
+
+# ---- 5. Assemble single-file ioniqApp-bugreport.txt (capped < 512 KB for GitHub Issues) ----
+append_section() {
+    _title=$1; _file=$2; _maxbytes=$3
+    [ -s "$_file" ] || return 0
+    echo ""
+    echo "===== $_title ====="
+    ( tail -c "$_maxbytes" "$_file" 2>/dev/null || cat "$_file" 2>/dev/null )
+    echo ""
+}
+
+{
+    cat <<'EOF'
+================================================================================
+  IONIQ Tools (ioniqApp) Diagnostic Bug Report (Privacy-Redacted)
+================================================================================
+Wi-Fi passwords/PSKs, SSH keys, VINs, phone numbers, and unique device MAC
+addresses have been automatically redacted from this report.
+
+Attach THIS file (ioniqApp-bugreport.txt) directly to your GitHub Issue at:
+  https://github.com/LocalPaperAI/ioniqApp/issues/new/choose
+================================================================================
+
+EOF
+    cat "$STAGE/01-summary.txt"
+    append_section "IONIQAPP-INSTALL.log" "$STAGE/logs/IONIQAPP-INSTALL.log" 24576
+    append_section "ioniqapp-boot.log" "$STAGE/logs/ioniqapp-boot.log" 32768
+    append_section "ioniqapp.log (tail)" "$STAGE/logs/ioniqapp.log" 65536
+    for _af in ota-block.log precond.log remote-climate.log starkey.log bootlogo.log popup.log can-log.log usb-run.log; do
+        append_section "$_af" "$STAGE/logs/$_af" 20480
+    done
+    append_section "iap2-bridge-boot.log (coexisting CarPlay)" "$STAGE/logs/iap2-bridge-boot.log" 24576
+    append_section "iap2bt.log (coexisting CarPlay tail)" "$STAGE/logs/iap2bt.log" 32768
+    append_section "dlt-ioniqapp-hmi.txt" "$STAGE/logs/dlt-ioniqapp-hmi.txt" 49152
+    append_section "kernel-and-crashes.txt" "$STAGE/logs/kernel-and-crashes.txt" 40960
+} > "$USB/ioniqApp-bugreport.txt"
+
+# ---- 6. Build ioniqApp-logs.tar.gz ---------------------------------------------------------
+tar -czf "$USB/ioniqApp-logs.tar.gz" -C "$STAGE" . 2>/dev/null || true
+sync 2>/dev/null || true
+
+# ---- 7. Write IONIQAPP-LOGS-READY.txt LAST after sync --------------------------------------
+_fw=$(head -n 1 "$ETC_DIR/version.txt" 2>/dev/null | tr -d '\r\n' || true)
+[ -n "$_fw" ] || _fw="unknown"
+
+cat > "$USB/IONIQAPP-LOGS-READY.txt" <<EOF
+IONIQ Tools (ioniqApp) Diagnostic Logs Ready!
+=============================================
+Timestamp: $(date 2>/dev/null || echo unknown)
+Firmware:  $_fw
+
+All Wi-Fi passwords, SSH keys, VINs, phone numbers, and unique device MACs
+have been automatically redacted.
+
+HOW TO SHARE YOUR LOGS:
+  Drag and drop 'ioniqApp-bugreport.txt' (or 'ioniqApp-logs.tar.gz') into
+  your GitHub Issue:
+    https://github.com/LocalPaperAI/ioniqApp/issues/new/choose
+
+You can safely unplug this USB stick from your car now.
+EOF
+
+sync 2>/dev/null || true
+
+# ---- 8. Best-effort native head-unit popup (unless suppressed by in-app UI caller) ---------
+show_popup() {
+    [ "${COLLECT_NO_POPUP:-0}" = "1" ] && return 0
+    _lang="en"
+    if [ -f "$RW_IQ/settings.conf" ]; then
+        _l=$(sed -n 's/^LANG=//p' "$RW_IQ/settings.conf" 2>/dev/null | tr -d '\r' | head -n 1)
+        [ "$_l" = "it" ] && _lang="it"
+    fi
+    if [ "$_lang" = "it" ]; then
+        _T="IONIQ Tools - Log pronti"
+        _B="Report diagnostico salvato su USB (password e dati privati rimossi). Puoi rimuovere la USB."
+    else
+        _T="IONIQ Tools - Logs Ready"
+        _B="Diagnostic report saved to USB (passwords & private info removed). You can unplug the USB stick now."
+    fi
+    if [ -x "$RW_IQ/bin/ioniq-popup.sh" ]; then
+        /bin/sh "$RW_IQ/bin/ioniq-popup.sh" "$_T" "$_B" 10000 >/dev/null 2>&1 || true
+        return 0
+    fi
+    command -v dbus-send >/dev/null 2>&1 || return 0
+    [ -f /tmp/session_appmgr.env ] && . /tmp/session_appmgr.env 2>/dev/null || true
+    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/session_appmgr 2>/dev/null || true)
+    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+        for _sp in $(pidof NotificationManager ApplicationManager AppHomeScreen 2>/dev/null || true); do
+            [ -r "/proc/$_sp/environ" ] || continue
+            DBUS_SESSION_BUS_ADDRESS=$(tr '\0' '\n' < "/proc/$_sp/environ" 2>/dev/null | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p' | head -n 1)
+            [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && break
+        done
+    fi
+    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || return 0
+    export DBUS_SESSION_BUS_ADDRESS
+    _MS=10000
+    _le() { echo "$(($1 & 255)),$(($1 >> 8 & 255)),$(($1 >> 16 & 255)),$(($1 >> 24 & 255))"; }
+    _bytes() { printf %s "$1" | od -An -v -tu1 | tr -s ' \n' ',' | sed 's/^,//; s/,$//'; }
+    _p="$(_le 1),$(_le 1),$(_le 0),$(_le 1028),$(_le "$_MS"),$(_le "$(printf %s "$_T" | wc -c)"),$(_le "$(printf %s "$_B" | wc -c)"),$(_le 1),$(_le 0),$(_le 0)"
+    _tb=$(_bytes "$_T"); _bb=$(_bytes "$_B")
+    [ -n "$_tb" ] && _p="$_p,$_tb"
+    [ -n "$_bb" ] && _p="$_p,$_bb"
+    dbus-send --session --print-reply --reply-timeout=2000 \
+        --dest=com.lge.hkmc.avn.appfunc.NotificationManager \
+        /com/lge/hkmc/avn/appfunc/notification \
+        com.lge.hkmc.avn.appfunc.appInterface.NotifySystemPopupRequest \
+        int32:250 "array:byte:$_p" >/dev/null 2>&1 || true
+}
+show_popup
+
+exit 0

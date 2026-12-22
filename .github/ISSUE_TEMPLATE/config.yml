@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "📖 How to Grab Logs From Your Car (10 Seconds, No Terminal)"
+    url: https://github.com/LocalPaperAI/ioniqApp/blob/main/docs/REPORTING-ISSUES.md
+    about: "Step-by-step guide to safely export a privacy-redacted ioniqApp-bugreport.txt onto your USB stick (from the app or via USB)."
+  - name: "📦 Download Ready-to-Use USB Packages (Install / Collect-Logs / Uninstall)"
+    url: https://github.com/LocalPaperAI/ioniqApp/releases/latest
+    about: "Download IONIQ-Tools-USB-Install.zip, IONIQ-Tools-USB-Collect-Logs.zip, or IONIQ-Tools-USB-Uninstall.zip."

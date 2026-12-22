@@ -1,0 +1,102 @@
+name: "Bug Report (IONIQ Control / Terminal / Wi-Fi / Pre-cond. / Boot Logo)"
+description: "Report an UI, Wi-Fi/SSH, CarPlay toggle, Auto-Confirm, OTA Blocker, Pre-conditioning, Boot Logo, or USB install issue with your auto-redacted log report."
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Before submitting — grab `ioniqApp-bugreport.txt` from your car (~10 seconds, no terminal!)
+        Pick whichever option is easiest right after reproducing the issue (car **ON**, parked):
+        - **From the screen:** Open **IONIQ Control → Tools & Logs → Logs & Export** and tap **Export All to USB**, **or**
+        - **Via USB marker (even if the UI isn't open):** Download **`IONIQ-Tools-USB-Collect-Logs.zip`** from [**Latest Release**](https://github.com/LocalPaperAI/ioniqApp/releases/latest) and unzip onto your USB stick *(or create an empty **`collect-ioniqapp.txt`** file on your existing IONIQ Tools USB stick)*, plug it in for **10–15 seconds** until **"IONIQ Tools - Logs Ready"** pops up (no reboot!), then drag **`ioniqApp-bugreport.txt`** into the **Logs** box below.
+
+        *(Wi-Fi passwords/PSKs, SSH keys, VINs, phone numbers, and unique device MAC addresses are automatically redacted on the car — you can open `ioniqApp-bugreport.txt` in Notepad/TextEdit to review it first. Full guide: [`docs/REPORTING-ISSUES.md`](https://github.com/LocalPaperAI/ioniqApp/blob/main/docs/REPORTING-ISSUES.md).)*
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: "Which feature is affected?"
+      options:
+        - "Wireless CarPlay live toggle / Cluster-HUD TBT filter"
+        - "Wi-Fi Scan / Connect / Saved Networks / DHCP"
+        - "Dropbear SSH (:2222)"
+        - "Auto-Confirm Boot Safety Disclaimer (AppStandbyClock)"
+        - "Block OTA Updates (AppDMClient offline guard)"
+        - "Manual Battery Pre-conditioning (0x4ED / 0x0C7)"
+        - "Top Status Bar Quick-Action Icons or Physical ★ Button"
+        - "Bluelink Remote Climate Auto-Heat Front Seats"
+        - "Custom Boot Logo / USB .mp4 Splash Animation"
+        - "CAN Bus Logger / Log Viewer / Run Script from USB"
+        - "Standalone Terminal App (PTY / Touch Keyboard)"
+        - "USB Install / Live Update / Preflight Check"
+        - "Other"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: "IONIQ Tools (ioniqApp) Version"
+      description: "Which release or commit did you install? (Please test the latest release first if possible.)"
+      placeholder: "e.g. v2.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: car
+    attributes:
+      label: "Car Model, Model Year & Region"
+      placeholder: "e.g. 2024 Hyundai IONIQ 6 (EU), 2023 Hyundai IONIQ 5 (AU), 2025 Hyundai Inster (UK)"
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: "Car Software Version (Settings -> General -> Version Info)"
+      placeholder: "e.g. CE_E.EUR.S5W_L.001.001.260128 (or 260820)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: jailbreak
+    attributes:
+      label: "Which jailbreak & companion mods are installed?"
+      options:
+        - "SINON + addioCable (Wireless CarPlay / Android Auto)"
+        - "SINON (standalone, no addioCable)"
+        - "ERIS + addioCable"
+        - "ERIS (standalone)"
+        - "Other / Not sure"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: "What happened & steps to reproduce?"
+      description: "Tell us what you tapped or ran, what appeared on the car screen, and whether restarting or re-plugging changed anything."
+      placeholder: |
+        1. Installed v2.1.0 via USB stick (live reload succeeded).
+        2. Opened IONIQ Control -> ...
+        3. Expected ..., instead saw ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Attach ioniqApp-bugreport.txt (and optional photos/screenshots)"
+      description: "Drag and drop `ioniqApp-bugreport.txt` (and/or `ioniqApp-logs.tar.gz`) from your USB stick directly into this box so GitHub uploads it as a clickable link."
+      placeholder: "Drag and drop ioniqApp-bugreport.txt here..."
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: "Checklist"
+      options:
+        - label: "I attached `ioniqApp-bugreport.txt` (or `IONIQAPP-INSTALL.log` if installation was refused) and removed any personal photos/plates I don't want public."
+          required: true

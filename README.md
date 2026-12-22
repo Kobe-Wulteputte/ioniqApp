@@ -6,11 +6,13 @@
 
 *Seamless Home Grid apps for Wireless CarPlay, SSH, Wi-Fi management, Auto-Confirm boot disclaimer, and a real PTY terminal — indistinguishable from factory Hyundai UI, with zero rootfs modifications.*
 
-[![Target](https://img.shields.io/badge/Target-Hyundai%20Gen5W__L%20260128-00A4E4?style=flat-square)](docs/ARCHITECTURE.md)
+[![Target](https://img.shields.io/badge/Target-Hyundai%20Gen5W__L%20(260128%20%7C%20260820)-00A4E4?style=flat-square)](docs/ARCHITECTURE.md)
 [![UI](https://img.shields.io/badge/UI-Qt%205.4%20QML%20eco3.0%20(1920x720)-14D4B6?style=flat-square)](#screenshots)
 [![Backend](https://img.shields.io/badge/Daemons-Static%20C%20(x86__64%20musl)-334155?style=flat-square)](#architecture)
 [![Security](https://img.shields.io/badge/Smack-UNECE%3D1%20Enforcing-22C55E?style=flat-square)](#safety--reversibility)
-[![Install](https://img.shields.io/badge/Updates-Live%20USB%20%2F%20SSH%20(No%20Reboot)-F59E0B?style=flat-square)](#installation)
+[![Releases](https://img.shields.io/badge/USB%20Packages-Ready--to--Unzip%20(No%20Reboot)-F59E0B?style=flat-square)](https://github.com/LocalPaperAI/ioniqApp/releases/latest)
+
+[Highlights](#highlights) · [Screenshots](#screenshots) · [3-Step USB Install](#installation) · [How to Report a Bug](#troubleshooting--reporting-an-issue) · [Architecture](#architecture) · [Build From Source](#building-from-source)
 
 <br>
 
@@ -145,11 +147,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deep technical details (Sma
 
 ## Safety & Reversibility
 
-- **Read-only `/` preserved** — Proprietary binaries (`/app/bin/*`) are never modified. Only 2 Home QML files (and optionally 2 Confirm QML files when Auto-Confirm is enabled) are bind-mounted from `tmpfs` after verifying exact stock SHA-256 hashes.
-- **Fail-closed firmware guard** — If an OTA firmware update changes any stock QML file, `ioniqapp-boot.sh` refuses to bind-mount stale QML so the head unit boots cleanly to stock UI.
+- **Read-only `/` & zero proprietary files** — Proprietary binaries (`/app/bin/*`) are never modified, and release packages contain **zero Hyundai/LG files**. Static `ioniq-qmlpatch` patches your car's own stock QML files on-unit into `/rw_data/ioniqapp/qml` with exact anchor checks and stages them via `tmpfs`.
+- **Fail-closed firmware & self-heal guard** — If an OTA firmware update changes stock QML incompatibly (or if 2 consecutive boots fail to keep `AppHomeScreen` alive), `ioniqapp-boot.sh` refuses to bind-mount stale QML so the head unit boots cleanly to 100% stock UI.
 - **Localhost-only & hardened daemons** — `ioniqappd` (`:8787`) and `ioniqtermd` (`:8788`) bind strictly to `127.0.0.1`, reject cross-origin `Origin:` headers (`403`), enforce `GET`/`POST` methods (`405`), close all inherited FDs across `fork`/`exec`, and pass Wi-Fi credentials strictly via environment variables.
 - **Enforcing Smack (`UNECE=1`) clean** — Zero Smack denials; `KillMode=none` on `ioniqapp.service` ensures restarting the service never drops active SSH, Wi-Fi, or CarPlay sessions.
-- **One-step rollback** — Remove cleanly via `./deploy/make_usb.sh --uninstall /Volumes/<STICK>` or `./deploy/install_ssh.sh --uninstall` with zero reboot.
+- **One-step rollback** — Remove cleanly via **`IONIQ-Tools-USB-Uninstall.zip`**, `./uninstall.sh`, `uninstall-ioniqapp.txt`, or `./deploy/install_ssh.sh --uninstall` with zero reboot.
 
 ---
 
@@ -157,81 +159,88 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for deep technical details (Sma
 
 ```text
 ioniqApp/
-├── Makefile                  # Build static musl daemons, icons, patched QML & release bundle
+├── install.sh                # Guided USB installer / updater / log collector / uninstaller
+├── uninstall.sh              # 1-step guided USB uninstaller (live rollback, zero reboot)
+├── Makefile                  # Build static musl binaries, icons & zero-proprietary bundle
+├── scripts/
+│   └── make-release.sh       # Builds release tarball + ready-to-unzip USB .zip packages
 ├── backend/
 │   ├── ioniqappd.c           # Static localhost HTTP/1.0 control daemon (:8787)
 │   ├── ioniqtermd.c          # Static localhost PTY + VT100/ANSI terminal daemon (:8788)
-│   ├── ioniqapp-ctl.sh       # Root controller (CarPlay live, Dropbear SSH, Wi-Fi, Confirm)
+│   ├── ioniq-qmlpatch.c      # Static on-car anchor-verified QML patcher + SHA-256 generator
+│   ├── collect_logs.sh       # Privacy-redacted diagnostic collector (ioniqApp-bugreport.txt)
+│   ├── ioniqapp-ctl.sh       # Root controller (CarPlay, SSH, Wi-Fi, Confirm, Vehicle, Tools)
+│   ├── ioniq-*.sh            # Helpers (precond, ota, starkey, rclimate, canlog, bootlogo, popup)
 │   └── udhcpc.script         # Minimal BusyBox udhcpc hook (preserves IPv6 link-local)
 ├── ui/
-│   ├── IoniqControlApp.qml   # OOTB eco3.0 Control UI (Day/Night, IT/EN, 4 tabs)
-│   ├── IoniqTerminalApp.qml  # OOTB eco3.0 Terminal UI (FIFO input, quick keys)
+│   ├── IoniqControlApp.qml   # OOTB eco3.0 Control UI (Day/Night, IT/EN, 6 tabs)
+│   ├── IoniqTerminalApp.qml  # OOTB eco3.0 Terminal UI (PTY grid, quick keys)
 │   ├── TouchKeyboard.qml     # Full-width car touch keyboard
-│   ├── gen_icon.py           # Generates OOTB transparent gradient icon for IONIQ Control
-│   └── gen_term_icon.py      # Generates OOTB transparent gradient icon for Terminal
-├── patch/
-│   └── patch_qml.py          # Anchor-verified QML patcher + stock SHA-256 generator
+│   └── gen_*.py              # Pure-Python generators for Home & Status Bar icons
 ├── systemd/
 │   ├── ioniqapp.service      # Oneshot boot unit (Before=ApplicationLauncher.service)
-│   └── ioniqapp-boot.sh      # tmpfs QML staging, SHA verification & daemon launcher
+│   └── ioniqapp-boot.sh      # On-car QML refresh, tmpfs staging & daemon launcher
 ├── deploy/
-│   ├── payload.sh            # SINON USB installer / live updater / diagnostics / uninstaller
-│   ├── make_usb.sh           # Arms exFAT USB stick (coexists with ioniq6-carplay)
+│   ├── payload.sh            # USB installer / live updater / log collector / uninstaller
+│   ├── make_usb.sh           # CLI wrapper around ./install.sh
 │   ├── install_ssh.sh        # Live SSH deploy & rollback (~3s, no reboot)
 │   └── deploy_vm.sh          # Fast deploy to remote Gen5W QEMU/KVM test bench
 └── docs/
+    ├── INSTALL.md            # End-user USB zip & CLI install/update/uninstall guide
+    ├── REPORTING-ISSUES.md   # 10-second privacy-redacted bug report guide
     ├── ARCHITECTURE.md       # Technical deep dive & hardware/firmware notes
     └── screenshots/          # Verified 1920×720 Gen5W screenshots
 ```
 
 ---
 
-## Quick Start
-
-### Prerequisites (macOS / Linux)
-- [`zig`](https://ziglang.org/) (used as zero-setup `x86_64-linux-musl` static cross-compiler)
-- `python3` (with Pillow for icon generation)
-- Extracted Gen5W_L firmware rootfs at `~/dev/ioniq6/hu-rootfs` (or pass `ROOTFS=/path/to/hu-rootfs`)
-
-### Build Release Bundle
-```sh
-make release
-```
-Produces a SHA-256 verified bundle in `build/release/ioniqapp/`.
-
----
-
 ## Installation
 
-### Option A — Live USB Stick (Offline, SINON)
-Coexists cleanly with `ioniq6-carplay` (chains `payload.carplay.sh` automatically and keeps checksums separate in `ioniqapp/SHA256SUMS`):
+### Option A — Ready-to-Use USB Zip *(Recommended · No Building or Terminal Needed)*
+Works on **Windows, macOS, Linux, Chromebook, Android, and iPhone/iPad**, and coexists cleanly with `addioCable` (`ioniq6-carplay`):
+
+1. Download **`IONIQ-Tools-USB-Install.zip`** from [**GitHub Releases (Latest)**](https://github.com/LocalPaperAI/ioniqApp/releases/latest).
+   - *(If your USB stick already has `addioCable`'s `payload.sh`, rename it once to **`payload.carplay.sh`** so both suites stay chained on the same stick.)*
+2. Unzip and copy all files inside (`payload.sh`, `ioniqapp/`, `deploy-ioniqapp`, `SHA256SUMS`) directly onto the **top folder** of your FAT32/exFAT jailbreak USB stick.
+3. With your car **ON** (`READY` mode, parked, Home screen loaded), plug in the USB stick and wait **~5–10 seconds** — **"IONIQ Tools - Installed"** pops up and the Home screen reloads **live without rebooting**!
+4. Unplug the USB stick, swipe to the last Home page, and open **IONIQ Control** or **Terminal**.
+
+**Uninstall anytime (live, ~5 seconds, no reboot):**
+Download **`IONIQ-Tools-USB-Uninstall.zip`** from [**Releases**](https://github.com/LocalPaperAI/ioniqApp/releases/latest) (or create an empty **`uninstall-ioniqapp.txt`** file on your USB stick) and plug it into the car. See [docs/INSTALL.md](docs/INSTALL.md) for the full guide.
+
+### Option B — Guided CLI / Build From Source (`macOS` / `Linux`)
+Zero proprietary car firmware files are needed to build from source (`zig` + `llvm`/`binutils` + `python3`):
 
 ```sh
-make usb STICK=/Volumes/IONIQ6
-```
-1. Safely eject the USB stick and plug it into the car (ignition/ACC ON).
-2. Wait ~5 seconds — installs/updates `/rw_data/ioniqapp` and reloads `AppHomeScreen` **live without rebooting** (log written to `IONIQAPP-INSTALL.log`).
-3. Swipe to the last Home page and open **IONIQ Control** or **Terminal**.
-
-Uninstall via USB (live, no reboot):
-```sh
-make usb-uninstall STICK=/Volumes/IONIQ6
+./install.sh                     # Guided: auto-detects USB stick, builds if needed, preserves payload.carplay.sh
+./install.sh --collect           # Arm 1-step privacy-redacted log collector on USB stick
+./uninstall.sh                   # Arm 1-step live factory rollback on USB stick
+./scripts/make-release.sh        # Build release tarball + all 3 IONIQ-Tools-USB-*.zip packages in dist/
 ```
 
-### Option B — Live SSH Update (~3 seconds, No Reboot)
+### Option C — Live SSH Update (~3 seconds, No Reboot)
 ```sh
 make update-ssh HOST=sinon@192.168.68.150
-```
-Uninstall via SSH:
-```sh
 ./deploy/install_ssh.sh --uninstall sinon@192.168.68.150
 ```
 
-### Option C — Test on Gen5W QEMU/KVM VM
+### Option D — Test on Gen5W QEMU/KVM VM
 ```sh
 make vm
 ```
 See [AGENTS.md](AGENTS.md) for the `gen5w-vm` MCP workflow and visual/touch verification bench.
+
+---
+
+## Troubleshooting & Reporting an Issue
+
+Need help or testing a new Hyundai/Kia/Genesis `eco3.0` software version? Grab a **privacy-redacted `ioniqApp-bugreport.txt`** in **~10 seconds (no reboot)**:
+
+1. **From the screen:** Plug in a USB stick and tap **IONIQ Control → Tools & Logs → Export All to USB**, **or**
+2. **Via USB stick:** Unzip **`IONIQ-Tools-USB-Collect-Logs.zip`** from [**Releases**](https://github.com/LocalPaperAI/ioniqApp/releases/latest) *(or create an empty **`collect-ioniqapp.txt`** file on your existing stick)* and plug it into the car for ~10 seconds until **"IONIQ Tools - Logs Ready"** pops up.
+3. Open a [**New GitHub Issue**](https://github.com/LocalPaperAI/ioniqApp/issues/new/choose) and drag **`ioniqApp-bugreport.txt`** straight from your USB stick into the form!
+
+*(Saved Wi-Fi passwords, CarPlay PSKs, SSH keys, VINs, phone numbers, and middle MAC bytes are automatically scrubbed on the car before writing to USB. Full details: [**docs/REPORTING-ISSUES.md**](docs/REPORTING-ISSUES.md).)*
 
 ---
 
@@ -261,7 +270,7 @@ See [AGENTS.md](AGENTS.md) for the `gen5w-vm` MCP workflow and visual/touch veri
 | `ioniqappd` | `POST` | `/api/statusbar/enable` / `disable` | Bind or unbind top Status Bar quick-action icons |
 | `ioniqappd` | `POST` | `/api/popup/test` | Send a native Hyundai `NotificationManager` toast notification |
 | `ioniqappd` | `POST` | `/api/canlog/start` / `stop` / `mark` | Start/stop DLT CAN bus capture or stamp a `MARK` event |
-| `ioniqappd` | `POST` | `/api/logs/export` / `delete` | Export logs to FAT/exFAT USB or delete a non-active log |
+| `ioniqappd` | `POST` | `/api/logs/export` / `delete` | Export privacy-redacted `ioniqApp-bugreport.txt` + `ioniqApp-logs.tar.gz` to USB or delete a log |
 | `ioniqappd` | `POST` | `/api/usb/run` | Stage & execute a selected USB script as root (`usb-run.log` + pop-up) |
 | `ioniqappd` | `POST` | `/api/bootlogo/set` / `restore` | Apply built-in or USB custom `.mp4` boot logo (`extra`/`preset=...`) or restore stock |
 | `ioniqappd` | `POST` | `/api/ssh/enable` / `disable` | Start/stop Dropbear SSH on port `2222` |
@@ -282,7 +291,7 @@ See [AGENTS.md](AGENTS.md) for the `gen5w-vm` MCP workflow and visual/touch veri
 ## Real-Car Notes
 
 - **iPhone Personal Hotspot**: Stock `wpa_supplicant v2.5` + `bcmdhd` requires WPA2 / 2.4 GHz compatibility — enable **Settings → Personal Hotspot → Maximize Compatibility** on iOS.
-- **USB Diagnostics**: Place a non-empty `diag-ioniqapp` file at the USB root to dump `/tmp/ioniqapp-boot.log`, `/tmp/ioniqapp.log`, `/proc/mounts`, Smack audit entries, and recent `AppStandbyClock` DLT traces to `IONIQAPP-DIAG.log` without modifying `/rw_data/ioniqapp`.
+- **Windows `.txt` USB Markers**: Creating `collect-ioniqapp.txt`, `uninstall-ioniqapp.txt`, `deploy-ioniqapp.txt`, or `diag-ioniqapp.txt` via Windows *New → Text Document* works automatically in any letter case.
 
 ---
 

@@ -1,0 +1,116 @@
+name: Build & Publish USB Packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      create_release_tag:
+        description: 'Optional tag to publish as a GitHub Release (e.g. v2.1.0). Leave empty to only build workflow artifacts.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-usb-packages:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install LLVM / binutils & Python
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends llvm binutils python3
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.0
+
+      - name: Build zero-proprietary-input bundle & ready-to-unzip USB zips
+        run: |
+          sh -n backend/collect_logs.sh backend/ioniqapp-ctl.sh backend/ioniq-bootlogo.sh \
+                backend/ioniq-canlog.sh backend/ioniq-ota.sh backend/ioniq-popup.sh \
+                backend/ioniq-precond.sh backend/ioniq-rclimate.sh backend/ioniq-starkey.sh \
+                systemd/ioniqapp-boot.sh deploy/payload.sh
+          bash -n install.sh uninstall.sh scripts/make-release.sh deploy/make_usb.sh deploy/install_ssh.sh
+          make release
+          ./scripts/make-release.sh --zips-dir dist/zips
+
+      - name: Verify zero-proprietary-QML, zero-0-byte & SHA256SUMS integrity inside USB zips
+        run: |
+          set -euo pipefail
+          TI=$(mktemp -d)
+          python3 -m zipfile -e dist/zips/IONIQ-Tools-USB-Install.zip "$TI"
+          test -f "$TI/payload.sh"
+          test -f "$TI/deploy-ioniqapp"
+          test -f "$TI/ioniqapp/bin/ioniqappd"
+          test -f "$TI/ioniqapp/bin/ioniqtermd"
+          test -f "$TI/ioniqapp/bin/ioniq-qmlpatch"
+          test -f "$TI/ioniqapp/bin/collect_logs.sh"
+          test ! -d "$TI/ioniqapp/qml"
+          test -z "$(find "$TI/ioniqapp" -type f -size 0)"
+          ( cd "$TI/ioniqapp" && sha256sum -c SHA256SUMS >/dev/null )
+          ( cd "$TI" && sha256sum -c SHA256SUMS >/dev/null )
+          rm -rf "$TI"
+
+          TC=$(mktemp -d)
+          python3 -m zipfile -e dist/zips/IONIQ-Tools-USB-Collect-Logs.zip "$TC"
+          test -f "$TC/payload.sh"
+          test -f "$TC/collect-ioniqapp"
+          test -f "$TC/ioniqapp/bin/collect_logs.sh"
+          rm -rf "$TC"
+
+          TU=$(mktemp -d)
+          python3 -m zipfile -e dist/zips/IONIQ-Tools-USB-Uninstall.zip "$TU"
+          test -f "$TU/payload.sh"
+          test -f "$TU/uninstall-ioniqapp"
+          rm -rf "$TU"
+
+          ( cd dist/zips && sha256sum -c SHA256SUMS.txt && cat SHA256SUMS.txt )
+
+      - name: Upload USB zip artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: IONIQ-Tools-USB-Packages
+          path: |
+            dist/zips/IONIQ-Tools-USB-Install.zip
+            dist/zips/IONIQ-Tools-USB-Collect-Logs.zip
+            dist/zips/IONIQ-Tools-USB-Uninstall.zip
+            dist/zips/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.create_release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ inputs.create_release_tag != '' && inputs.create_release_tag || github.ref_name }}
+        run: |
+          cat <<'NOTES' > /tmp/release-notes.md
+          ## Ready-to-Use USB Stick Packages (No Building · No Reboot · No Terminal Required)
+
+          Works on **Windows, macOS, Linux, Chromebook, Android, and iPhone/iPad** with any rooted **Hyundai/Kia Linux Gen5W_L (`eco3.0`, `1920×720` — `260128`, `260820`, etc.)** head unit (**IONIQ 6**, **IONIQ 5**, **Inster**).
+
+          ### Which file should I download?
+          - **`IONIQ-Tools-USB-Install.zip`** *(Recommended)* — Installs or live-updates **IONIQ Control** (Wireless CarPlay live toggle, SSH, Wi-Fi manager, Auto-Confirm boot disclaimer, OTA Blocker, Manual Battery Pre-conditioning, Status Bar & `★` shortcuts, Bluelink Remote Climate auto-heated seats, Custom Boot Logo, CAN Logger, USB Script Runner) + **Terminal** in **~5 seconds with zero reboot**.
+          - **`IONIQ-Tools-USB-Collect-Logs.zip`** — Collects a privacy-redacted **`ioniqApp-bugreport.txt`** in **~10 seconds (no reboot)** to attach to a [GitHub Issue](https://github.com/LocalPaperAI/ioniqApp/issues/new/choose).
+          - **`IONIQ-Tools-USB-Uninstall.zip`** — Completely removes IONIQ Tools live in **~5 seconds (no reboot)** and restores 100% factory stock UI.
+
+          ### 3-Step Live Install / Update (Coexists with `addioCable`)
+          1. *(If your USB stick already has `addioCable` Wireless CarPlay/Android Auto, rename its `payload.sh` to **`payload.carplay.sh`** once so both suites stay chained on the same stick — `./install.sh` does this automatically on Mac/Linux.)*
+          2. Download **`IONIQ-Tools-USB-Install.zip`**, unzip it, and copy **all files inside** (`payload.sh`, `ioniqapp/`, `deploy-ioniqapp`, `SHA256SUMS`) directly onto the top folder of your FAT32/exFAT jailbreak USB stick.
+          3. With your car **ON** (`READY` mode, parked, Home screen loaded), plug in the USB stick for **~5–10 seconds** until **"IONIQ Tools - Installed"** pops up — unplug the stick, swipe to the last Home page, and open **IONIQ Control** or **Terminal**!
+
+          *(Zero proprietary Hyundai/LG files are included in these packages; stock QML is verified and patched directly on the head unit via `ioniq-qmlpatch`.)*
+          NOTES
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            gh release upload "$REL_TAG" dist/zips/*.zip dist/zips/SHA256SUMS.txt --clobber
+          else
+            gh release create "$REL_TAG" dist/zips/*.zip dist/zips/SHA256SUMS.txt \
+              --target "${{ github.sha }}" \
+              --title "IONIQ Tools $REL_TAG — Ready-to-Install USB Packages" \
+              --notes-file /tmp/release-notes.md
+          fi

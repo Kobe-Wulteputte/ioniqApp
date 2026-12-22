@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install_ssh.sh - Install, live-update (~3s, no reboot), or uninstall IONIQ Control over SSH.
+# install_ssh.sh - Install, live-update (~3s, no reboot), or uninstall IONIQ Tools over SSH.
 # Usage:
 #   ./deploy/install_ssh.sh [user@host]          (default: sinon@192.168.68.150, PORT=2222)
 #   ./deploy/install_ssh.sh --uninstall [user@host]
@@ -21,7 +21,7 @@ PORT=${SSH_PORT:-2222}
 SSH_OPTS=(-p "$PORT" -o ConnectTimeout=10)
 
 if [ "$MODE" = "uninstall" ]; then
-    echo "Uninstalling IONIQ Control from $TARGET (port $PORT)..."
+    echo "Uninstalling IONIQ Tools from $TARGET (port $PORT)..."
     ssh "${SSH_OPTS[@]}" "$TARGET" 'sh -s' <<'EOF'
 set -u
 /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh stop 2>/dev/null || true
@@ -46,8 +46,9 @@ if [ -f /etc/systemd/system/ioniqapp.service ] || [ -L /etc/systemd/system/multi
 fi
 rm -rf /rw_data/ioniqapp
 pkill -x AppHomeScreen 2>/dev/null || true
+pkill -x Statusbar 2>/dev/null || true
 sync
-echo "IONIQ Control uninstalled cleanly."
+echo "IONIQ Tools uninstalled cleanly."
 EOF
     exit 0
 fi
@@ -57,7 +58,7 @@ if [ "$NO_BUILD" = "0" ] || [ ! -f "$D/build/release/ioniqapp/SHA256SUMS" ]; the
     make -C "$D" release
 fi
 
-echo "Deploying IONIQ Control to $TARGET (port $PORT)..."
+echo "Deploying IONIQ Tools to $TARGET (port $PORT)..."
 REMOTE_SCRIPT='
 set -eu
 TMP=/tmp/ioniqapp-stage
@@ -69,41 +70,29 @@ if command -v sha256sum >/dev/null 2>&1 && [ -f "$TMP/ioniqapp/SHA256SUMS" ]; th
     ( cd "$TMP/ioniqapp" && sha256sum -c SHA256SUMS )
 fi
 
-# Preflight: verify all 5 stock QML hashes before replacing /rw_data/ioniqapp
-if [ -f "$TMP/ioniqapp/qml/qml_stock.sha256" ]; then
-    STOCK_MENU_SHA=""
-    STOCK_HOME_SHA=""
-    STOCK_CONFIRM_PROFILE_SHA=""
-    STOCK_CONFIRM_SHA=""
-    STOCK_STATUSBAR_SHA=""
-    . "$TMP/ioniqapp/qml/qml_stock.sha256"
-    DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
-    DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
-    DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
-    DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
-    DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
-    WAS_INSTALLED=0
-    [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && WAS_INSTALLED=1
-    for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP" "$DST_SBAR"; do
-        while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
-    done
-    PF_OK=1
-    [ -n "$STOCK_MENU_SHA" ] && [ "$(sha256sum "$DST_MENU" | awk "{print \$1}")" = "$STOCK_MENU_SHA" ] || { echo "REFUSED: QMenuPageNoDrag.qml sha mismatch" >&2; PF_OK=0; }
-    [ -n "$STOCK_HOME_SHA" ] && [ "$(sha256sum "$DST_HOME" | awk "{print \$1}")" = "$STOCK_HOME_SHA" ] || { echo "REFUSED: QHMI_HomeScreenMain_Advanced.qml sha mismatch" >&2; PF_OK=0; }
-    if [ -f "$DST_CPROF" ]; then
-        [ -n "$STOCK_CONFIRM_PROFILE_SHA" ] && [ "$(sha256sum "$DST_CPROF" | awk "{print \$1}")" = "$STOCK_CONFIRM_PROFILE_SHA" ] || { echo "REFUSED: Confirm_Profile.qml sha mismatch" >&2; PF_OK=0; }
-    fi
-    if [ -f "$DST_CSIMP" ]; then
-        [ -n "$STOCK_CONFIRM_SHA" ] && [ "$(sha256sum "$DST_CSIMP" | awk "{print \$1}")" = "$STOCK_CONFIRM_SHA" ] || { echo "REFUSED: Confirm.qml sha mismatch" >&2; PF_OK=0; }
-    fi
-    if [ -f "$DST_SBAR" ] && [ -n "$STOCK_STATUSBAR_SHA" ]; then
-        [ "$(sha256sum "$DST_SBAR" | awk "{print \$1}")" = "$STOCK_STATUSBAR_SHA" ] || { echo "REFUSED: Statusbar/main.qml sha mismatch" >&2; PF_OK=0; }
-    fi
-    if [ "$PF_OK" != "1" ]; then
-        [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true
-        rm -rf "$TMP"
-        exit 1
-    fi
+chmod 755 "$TMP/ioniqapp/bin/ioniq-qmlpatch"
+command -v chsmack >/dev/null 2>&1 && chsmack -a "_" "$TMP/ioniqapp/bin/ioniq-qmlpatch" 2>/dev/null || true
+
+DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
+DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
+DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
+DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
+DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
+WAS_INSTALLED=0
+[ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && WAS_INSTALLED=1
+
+for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP" "$DST_SBAR"; do
+    while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
+done
+
+STBY_DIR=""; [ -d /app/share/AppStandbyClock/qml_eco3.0 ] && STBY_DIR=/app/share/AppStandbyClock/qml_eco3.0
+SBAR_DIR=""; [ -d /app/share/Statusbar/qml_eco3.0 ] && SBAR_DIR=/app/share/Statusbar/qml_eco3.0
+QML_TMP="$TMP/qml_patched"
+if ! "$TMP/ioniqapp/bin/ioniq-qmlpatch" /app/share/AppHomeScreen/qml_eco3.0 "$QML_TMP" "$STBY_DIR" "$SBAR_DIR"; then
+    echo "REFUSED: stock QML anchor verification failed - unit untouched" >&2
+    [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true
+    rm -rf "$TMP"
+    exit 1
 fi
 
 # Stop previous instance cleanly before updating files
@@ -118,7 +107,7 @@ for f in "$TMP/ioniqapp/bin/"*; do
     mv -f "/rw_data/ioniqapp/bin/$bn.new" "/rw_data/ioniqapp/bin/$bn"
 done
 cp -f "$TMP/ioniqapp/ui/"* /rw_data/ioniqapp/ui/
-cp -f "$TMP/ioniqapp/qml/"* /rw_data/ioniqapp/qml/
+cp -f "$QML_TMP/"* /rw_data/ioniqapp/qml/
 chmod 755 /rw_data/ioniqapp/bin/*
 chmod 644 /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*
 printf "0\n" > /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
@@ -146,11 +135,12 @@ fi
 /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start
 rm -rf "$TMP"
 
-# Restart AppHomeScreen so the updated UI appears immediately (~3s, no reboot)
+# Restart AppHomeScreen & Statusbar so updated UI appears immediately (~3s, no reboot)
 pkill -x AppHomeScreen 2>/dev/null || true
+pkill -x Statusbar 2>/dev/null || true
 sync
 sleep 1
-echo "IONIQ Control live!"
+echo "IONIQ Tools live!"
 tail -10 /tmp/ioniqapp-boot.log 2>/dev/null || true
 '
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$D/build/release" -cf - ioniqapp | ssh "${SSH_OPTS[@]}" "$TARGET" "$REMOTE_SCRIPT"

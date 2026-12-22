@@ -1,4 +1,4 @@
-# Makefile for IONIQ Control + Terminal (Gen5W_L 260128)
+# Makefile for IONIQ Tools — IONIQ Control + Terminal (Gen5W_L eco3.0, zero proprietary inputs)
 ROOTFS ?= $(HOME)/dev/ioniq6/hu-rootfs
 QML_DIR ?= $(ROOTFS)/app/share/AppHomeScreen/qml_eco3.0
 STANDBY_QML_DIR ?= $(ROOTFS)/app/share/AppStandbyClock/qml_eco3.0
@@ -9,7 +9,8 @@ BUILD := build
 STAGE := $(BUILD)/release/ioniqapp
 SILVERMONT_FLAGS := -mcpu=silvermont -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2
 OBJDUMP := $(shell command -v /opt/homebrew/opt/llvm/bin/llvm-objdump || command -v llvm-objdump || command -v objdump || true)
-.PHONY: all daemon termd check-abi icons qml release usb usb-uninstall update-ssh vm clean
+SHA256_CMD := $(shell command -v shasum >/dev/null 2>&1 && echo "shasum -a 256" || echo "sha256sum")
+.PHONY: all daemon termd qmlpatch check-abi icons qml release packages usb usb-collect usb-uninstall update-ssh vm clean
 
 all: release
 
@@ -22,11 +23,14 @@ daemon: $(BUILD)
 termd: $(BUILD)
 	zig cc -target x86_64-linux-musl $(SILVERMONT_FLAGS) -O2 -s -Wall -Wextra -static backend/ioniqtermd.c -o $(BUILD)/ioniqtermd
 
-check-abi: daemon termd
+qmlpatch: $(BUILD)
+	zig cc -target x86_64-linux-musl $(SILVERMONT_FLAGS) -O2 -s -Wall -Wextra -static backend/ioniq-qmlpatch.c -o $(BUILD)/ioniq-qmlpatch
+
+check-abi: daemon termd qmlpatch
 	@if [ -z "$(OBJDUMP)" ]; then \
 		echo "ERROR: llvm-objdump/objdump not found for Silvermont ABI check" >&2; exit 1; \
 	fi
-	@for bin in $(BUILD)/ioniqappd $(BUILD)/ioniqtermd; do \
+	@for bin in $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/ioniq-qmlpatch; do \
 		bad=$$("$(OBJDUMP)" -d -M intel "$$bin" | grep -E '\b(ymm[0-9]+|zmm[0-9]+|v[a-z0-9]+pd|v[a-z0-9]+ps|v[a-z0-9]+sd|v[a-z0-9]+ss|vmov|vpxor|vpadd|vpbroadcast|vzeroupper|vfmadd|vfmsub|vfnmadd|andn|bextr|blsi|blsmsk|blsr|tzcnt|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|adcx|adox)\b' | head -n 10 || true); \
 		if [ -n "$$bad" ]; then \
 			echo "FAIL: Forbidden non-Silvermont ISA in $$bin:" >&2; \
@@ -34,20 +38,25 @@ check-abi: daemon termd
 		fi; \
 		echo "ABI OK (Silvermont clean): $$bin"; \
 	done
+
 icons: $(BUILD)
 	python3 ui/gen_icon.py $(BUILD)/icon_ioniq_control.png
 	python3 ui/gen_term_icon.py $(BUILD)/icon_ioniq_terminal.png
 	python3 ui/gen_bar_icons.py $(BUILD)/bar_precond.png $(BUILD)/bar_carplay.png
 
+# Optional offline QML patch test when an extracted rootfs is available locally
 qml: $(BUILD)
 	python3 patch/patch_qml.py "$(QML_DIR)" "$(BUILD)/qml_patched" "$(STANDBY_QML_DIR)" "$(STATUSBAR_QML_DIR)"
 
-release: daemon termd check-abi icons qml
+# Zero-proprietary-input release bundle: patches stock QML on-car via static ioniq-qmlpatch
+release: daemon termd qmlpatch check-abi icons
 	rm -rf $(STAGE)
-	mkdir -p $(STAGE)/bin $(STAGE)/ui $(STAGE)/qml $(STAGE)/systemd
+	mkdir -p $(STAGE)/bin $(STAGE)/ui $(STAGE)/systemd
 	cp $(BUILD)/ioniqappd $(STAGE)/bin/ioniqappd
 	cp $(BUILD)/ioniqtermd $(STAGE)/bin/ioniqtermd
+	cp $(BUILD)/ioniq-qmlpatch $(STAGE)/bin/ioniq-qmlpatch
 	cp backend/ioniqapp-ctl.sh $(STAGE)/bin/ioniqapp-ctl.sh
+	cp backend/collect_logs.sh $(STAGE)/bin/collect_logs.sh
 	cp backend/ioniq-popup.sh $(STAGE)/bin/ioniq-popup.sh
 	cp backend/ioniq-precond.sh $(STAGE)/bin/ioniq-precond.sh
 	cp backend/ioniq-ota.sh $(STAGE)/bin/ioniq-ota.sh
@@ -65,27 +74,27 @@ release: daemon termd check-abi icons qml
 	cp $(BUILD)/icon_ioniq_terminal.png $(STAGE)/ui/
 	cp $(BUILD)/bar_precond.png $(STAGE)/ui/
 	cp $(BUILD)/bar_carplay.png $(STAGE)/ui/
-	cp $(BUILD)/qml_patched/QMenuPageNoDrag.qml $(STAGE)/qml/
-	cp $(BUILD)/qml_patched/QHMI_HomeScreenMain_Advanced.qml $(STAGE)/qml/
-	cp $(BUILD)/qml_patched/Screen_AppStandbyClock_Confirm_Profile.qml $(STAGE)/qml/
-	cp $(BUILD)/qml_patched/Screen_AppStandbyClock_Confirm.qml $(STAGE)/qml/
-	cp $(BUILD)/qml_patched/Statusbar_main.qml $(STAGE)/qml/
-	cp $(BUILD)/qml_patched/qml_stock.sha256 $(STAGE)/qml/
 	cp systemd/ioniqapp.service $(STAGE)/systemd/
-	( cd $(STAGE) && find bin ui qml systemd -type f | sort | xargs shasum -a 256 > SHA256SUMS )
-	@echo "Release bundle ready in $(STAGE)"
+	( cd $(STAGE) && find bin ui systemd -type f | sort | xargs $(SHA256_CMD) > SHA256SUMS )
+	@echo "Release bundle ready in $(STAGE) (zero proprietary firmware files)"
+
+packages: release
+	./scripts/make-release.sh
 
 usb: release
-	./deploy/make_usb.sh "$(STICK)"
+	./install.sh "$(STICK)"
+
+usb-collect: release
+	./install.sh --collect "$(STICK)"
 
 usb-uninstall:
-	./deploy/make_usb.sh --uninstall "$(STICK)"
+	./install.sh --uninstall "$(STICK)"
 
 update-ssh: release
 	./deploy/install_ssh.sh "$(HOST)"
 
-vm: daemon termd icons
+vm: release
 	./deploy/deploy_vm.sh --mock
 
 clean:
-	rm -rf $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/icon_*.png $(BUILD)/bar_*.png $(BUILD)/qml_patched $(BUILD)/release
+	rm -rf $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/ioniq-qmlpatch $(BUILD)/icon_*.png $(BUILD)/bar_*.png $(BUILD)/qml_patched $(BUILD)/release

@@ -781,6 +781,31 @@ cmd_logs_export() {
         fi
         return
     fi
+    _col=$(helper_path collect_logs.sh)
+    if [ -z "$_sel" ] && [ -f "$_col" ]; then
+        # Generate full privacy-redacted ioniqApp-bugreport.txt + ioniqApp-logs.tar.gz + IONIQAPP-LOGS-READY.txt
+        COLLECT_NO_POPUP=1 /bin/sh "$_col" "$_usb" >/dev/null 2>&1 || true
+        # Also export any full CAN capture .txt files (redacted) if present
+        if ls "$LOG_DIR"/can/*.txt >/dev/null 2>&1; then
+            _cdest="$_usb/ioniq-can-$(date '+%Y%m%d-%H%M%S' 2>/dev/null || echo 0)"
+            mkdir -p "$_cdest" 2>/dev/null || true
+            for _cf in "$LOG_DIR"/can/*.txt; do
+                [ -f "$_cf" ] && /bin/sh "$_col" --redact-stdin < "$_cf" > "$_cdest/${_cf##*/}" 2>/dev/null || true
+            done
+        fi
+        sync 2>/dev/null || true
+        _kb=$(( ($(wc -c < "$_usb/ioniqApp-bugreport.txt" 2>/dev/null | tr -d ' ' || echo 0) + 1023) / 1024 ))
+        log "logs_export: wrote privacy-redacted ioniqApp-bugreport.txt (${_kb} KB) + ioniqApp-logs.tar.gz to $_usb"
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":true,"count":2,"kb":%d,"folder":"ioniqApp-bugreport.txt","message":"Saved privacy-redacted ioniqApp-bugreport.txt (%d KB) & logs archive to USB."}\n' \
+                "$_kb" "$_kb"
+        else
+            printf '{"ok":true,"count":2,"kb":%d,"folder":"ioniqApp-bugreport.txt","message":"Salvato ioniqApp-bugreport.txt (%d KB, dati privati rimossi) e archivio log su USB."}\n' \
+                "$_kb" "$_kb"
+        fi
+        return
+    fi
+
     _dest="$_usb/ioniq-logs-$(date '+%Y%m%d-%H%M%S' 2>/dev/null || echo 0)"
     mkdir -p "$_dest" 2>/dev/null || true
     _n=0; _kb=0
@@ -790,11 +815,14 @@ cmd_logs_export() {
         _sub=${_k%%/*}
         _bn=${_k#*/}
         mkdir -p "$_dest/$_sub" 2>/dev/null || true
-        if cp -f "$_src" "$_dest/$_sub/$_bn" 2>/dev/null; then
-            _n=$((_n + 1))
-            _s=$(wc -c < "$_src" 2>/dev/null | tr -d ' ' || echo 0)
-            _kb=$((_kb + _s / 1024))
+        if [ -f "$_col" ]; then
+            /bin/sh "$_col" --redact-stdin < "$_src" > "$_dest/$_sub/$_bn" 2>/dev/null || cp -f "$_src" "$_dest/$_sub/$_bn" 2>/dev/null || return 0
+        else
+            cp -f "$_src" "$_dest/$_sub/$_bn" 2>/dev/null || return 0
         fi
+        _n=$((_n + 1))
+        _s=$(wc -c < "$_dest/$_sub/$_bn" 2>/dev/null | tr -d ' ' || echo 0)
+        _kb=$((_kb + _s / 1024))
     }
     if [ -n "$_sel" ]; then
         _p=$(resolve_log_path "$_sel" 2>/dev/null || echo "")
@@ -819,10 +847,10 @@ cmd_logs_export() {
     _dir_short=${_dest#"$_usb"/}
     log "logs_export: copied $_n files (${_kb} KB) to $_dest"
     if [ "$lang" = "en" ]; then
-        printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"Exported %d file(s) (%d KB) to USB (%s)."}\n' \
+        printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"Exported %d redacted file(s) (%d KB) to USB (%s)."}\n' \
             "$_n" "$_kb" "$(jesc "$_dir_short")" "$_n" "$_kb" "$(jesc "$_dir_short")"
     else
-        printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"Esportati %d file (%d KB) su USB (%s)."}\n' \
+        printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"Esportati %d file redatti (%d KB) su USB (%s)."}\n' \
             "$_n" "$_kb" "$(jesc "$_dir_short")" "$_n" "$_kb" "$(jesc "$_dir_short")"
     fi
 }

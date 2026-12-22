@@ -155,6 +155,35 @@ do_start() {
     STOCK_STATUSBAR_SHA=""
     [ -f "$META" ] && . "$META"
 
+    # Auto-generate or refresh on-car patched QML if missing or after a compatible firmware OTA
+    NEED_QML_PATCH=0
+    if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ]; then
+        NEED_QML_PATCH=1
+    elif ! is_mounted "$DST_MENU" && ! is_mounted "$DST_HOME"; then
+        [ "$(sha_of "$DST_MENU")" != "$STOCK_MENU_SHA" ] && NEED_QML_PATCH=1
+        [ "$(sha_of "$DST_HOME")" != "$STOCK_HOME_SHA" ] && NEED_QML_PATCH=1
+    fi
+    if [ "$NEED_QML_PATCH" = "1" ] && [ -x "$BASE/bin/ioniq-qmlpatch" ]; then
+        while is_mounted "$DST_HOME"; do umount -l "$DST_HOME" 2>/dev/null || break; done
+        while is_mounted "$DST_MENU"; do umount -l "$DST_MENU" 2>/dev/null || break; done
+        do_unbind_confirm
+        do_unbind_statusbar
+        _stby_dir=""; [ -d /app/share/AppStandbyClock/qml_eco3.0 ] && _stby_dir=/app/share/AppStandbyClock/qml_eco3.0
+        _sbar_dir=""; [ -d /app/share/Statusbar/qml_eco3.0 ] && _sbar_dir=/app/share/Statusbar/qml_eco3.0
+        _ptmp=/tmp/ioniqapp-qmlpatch.$$
+        if "$BASE/bin/ioniq-qmlpatch" /app/share/AppHomeScreen/qml_eco3.0 "$_ptmp" "$_stby_dir" "$_sbar_dir" >> "$LOG" 2>&1; then
+            mkdir -p "$BASE/qml" 2>/dev/null || true
+            cp -f "$_ptmp"/* "$BASE/qml/" 2>> "$LOG" || true
+            chmod 644 "$BASE/qml"/* 2>/dev/null || true
+            label_floor "$BASE/qml" "$BASE/qml"/* || true
+            . "$META"
+            log "on-car QML patch generated/refreshed cleanly"
+        else
+            log "WARN: on-car QML patch failed (incompatible firmware anchors) - keeping stock UI"
+        fi
+        rm -rf "$_ptmp" 2>/dev/null || true
+    fi
+
     # Self-heal boot_attempts guard: if >= 2 consecutive boots failed to keep AppHomeScreen alive,
     # skip QML bind-mounts so the unit boots cleanly to stock UI (daemons still start for recovery).
     ATTEMPTS_FILE="$BASE/boot_attempts"

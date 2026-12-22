@@ -1,0 +1,1088 @@
+/*
+ * ioniq-qmlpatch.c - Zero-dependency, anchor-verified on-car QML patcher for Gen5W_L (eco3.0).
+ *
+ * Patches stock read-only firmware QML files on the head unit into /rw_data/ioniqapp/qml
+ * so release bundles & public USB zips contain ZERO proprietary Hyundai/LG files, build
+ * anywhere (including GitHub Actions CI without a firmware dump), and support multiple
+ * Gen5W_L firmware versions (260128, 260820, etc.) while failing closed on anchor mismatch.
+ *
+ * Usage:
+ *   ioniq-qmlpatch <AppHomeScreen_qml_eco3.0_dir> <out_dir> \
+ *                  [AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url]
+ */
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+/* ---- Minimal FIPS 180-4 SHA-256 -------------------------------------------- */
+typedef struct {
+    uint32_t state[8];
+    uint64_t bitcount;
+    uint8_t buffer[64];
+} Sha256Ctx;
+
+static const uint32_t K256[64] = {
+    0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+    0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+    0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+    0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+    0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+    0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+    0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+    0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u
+};
+
+static uint32_t rotr32(uint32_t x, uint32_t n) {
+    return (x >> n) | (x << (32u - n));
+}
+
+static void sha256_transform(Sha256Ctx *ctx, const uint8_t data[64]) {
+    uint32_t w[64];
+    for (int i = 0; i < 16; i++) {
+        w[i] = ((uint32_t)data[i * 4] << 24) |
+               ((uint32_t)data[i * 4 + 1] << 16) |
+               ((uint32_t)data[i * 4 + 2] << 8) |
+               ((uint32_t)data[i * 4 + 3]);
+    }
+    for (int i = 16; i < 64; i++) {
+        uint32_t s0 = rotr32(w[i - 15], 7) ^ rotr32(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        uint32_t s1 = rotr32(w[i - 2], 17) ^ rotr32(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a = ctx->state[0], b = ctx->state[1], c = ctx->state[2], d = ctx->state[3];
+    uint32_t e = ctx->state[4], f = ctx->state[5], g = ctx->state[6], h = ctx->state[7];
+    for (int i = 0; i < 64; i++) {
+        uint32_t S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+        uint32_t ch = (e & f) ^ ((~e) & g);
+        uint32_t temp1 = h + S1 + ch + K256[i] + w[i];
+        uint32_t S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+        uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+        uint32_t temp2 = S0 + maj;
+        h = g; g = f; f = e; e = d + temp1;
+        d = c; c = b; b = a; a = temp1 + temp2;
+    }
+    ctx->state[0] += a; ctx->state[1] += b; ctx->state[2] += c; ctx->state[3] += d;
+    ctx->state[4] += e; ctx->state[5] += f; ctx->state[6] += g; ctx->state[7] += h;
+}
+
+static void sha256_bytes(const uint8_t *data, size_t len, char hex_out[65]) {
+    Sha256Ctx ctx;
+    ctx.state[0] = 0x6a09e667u; ctx.state[1] = 0xbb67ae85u;
+    ctx.state[2] = 0x3c6ef372u; ctx.state[3] = 0xa54ff53au;
+    ctx.state[4] = 0x510e527fu; ctx.state[5] = 0x9b05688cu;
+    ctx.state[6] = 0x1f83d9abu; ctx.state[7] = 0x5be0cd19u;
+    ctx.bitcount = 0;
+
+    size_t idx = 0;
+    while (len > 0) {
+        size_t take = 64 - idx;
+        if (take > len) take = len;
+        memcpy(ctx.buffer + idx, data, take);
+        idx += take;
+        data += take;
+        len -= take;
+        ctx.bitcount += (uint64_t)take * 8u;
+        if (idx == 64) {
+            sha256_transform(&ctx, ctx.buffer);
+            idx = 0;
+        }
+    }
+    ctx.buffer[idx++] = 0x80u;
+    if (idx > 56) {
+        memset(ctx.buffer + idx, 0, 64 - idx);
+        sha256_transform(&ctx, ctx.buffer);
+        idx = 0;
+    }
+    memset(ctx.buffer + idx, 0, 56 - idx);
+    for (int i = 0; i < 8; i++) {
+        ctx.buffer[63 - i] = (uint8_t)(ctx.bitcount >> (i * 8));
+    }
+    sha256_transform(&ctx, ctx.buffer);
+
+    static const char *hx = "0123456789abcdef";
+    for (int i = 0; i < 8; i++) {
+        uint32_t v = ctx.state[i];
+        hex_out[i * 8 + 0] = hx[(v >> 28) & 0xf];
+        hex_out[i * 8 + 1] = hx[(v >> 24) & 0xf];
+        hex_out[i * 8 + 2] = hx[(v >> 20) & 0xf];
+        hex_out[i * 8 + 3] = hx[(v >> 16) & 0xf];
+        hex_out[i * 8 + 4] = hx[(v >> 12) & 0xf];
+        hex_out[i * 8 + 5] = hx[(v >> 8) & 0xf];
+        hex_out[i * 8 + 6] = hx[(v >> 4) & 0xf];
+        hex_out[i * 8 + 7] = hx[v & 0xf];
+    }
+    hex_out[64] = '\0';
+}
+
+/* ---- File & String Helpers ------------------------------------------------- */
+static int file_exists(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static int mkdir_p(const char *dir) {
+    char tmp[1024];
+    size_t len = strlen(dir);
+    if (len == 0 || len >= sizeof(tmp)) return -1;
+    memcpy(tmp, dir, len + 1);
+    if (tmp[len - 1] == '/') tmp[len - 1] = '\0';
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(tmp, 0755) != 0 && errno != EEXIST) return -1;
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0755) != 0 && errno != EEXIST) return -1;
+    return 0;
+}
+
+static char *read_entire_file(const char *path, size_t *out_len) {
+    FILE *fp = fopen(path, "rb");
+    if (!fp) {
+        fprintf(stderr, "ERROR: Missing firmware QML file: %s (%s)\n", path, strerror(errno));
+        return NULL;
+    }
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
+    long sz = ftell(fp);
+    if (sz < 0 || sz > 16 * 1024 * 1024) { fclose(fp); return NULL; }
+    if (fseek(fp, 0, SEEK_SET) != 0) { fclose(fp); return NULL; }
+    char *buf = (char *)malloc((size_t)sz + 1);
+    if (!buf) { fclose(fp); return NULL; }
+    size_t rd = fread(buf, 1, (size_t)sz, fp);
+    fclose(fp);
+    if (rd != (size_t)sz) { free(buf); return NULL; }
+    buf[sz] = '\0';
+    if (out_len) *out_len = (size_t)sz;
+    return buf;
+}
+
+static int write_entire_file(const char *path, const char *data, size_t len) {
+    char tmp[1024];
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", path) >= (int)sizeof(tmp)) return -1;
+    FILE *fp = fopen(tmp, "wb");
+    if (!fp) {
+        fprintf(stderr, "ERROR: Cannot write %s: %s\n", tmp, strerror(errno));
+        return -1;
+    }
+    if (len > 0 && fwrite(data, 1, len, fp) != len) {
+        fclose(fp);
+        remove(tmp);
+        return -1;
+    }
+    if (fclose(fp) != 0) {
+        remove(tmp);
+        return -1;
+    }
+    chmod(tmp, 0644);
+    if (rename(tmp, path) != 0) {
+        remove(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+static int count_substr(const char *hay, const char *needle) {
+    size_t nlen = strlen(needle);
+    if (nlen == 0) return 0;
+    int cnt = 0;
+    const char *p = hay;
+    while ((p = strstr(p, needle)) != NULL) {
+        cnt++;
+        p += nlen;
+    }
+    return cnt;
+}
+
+static char *replace_exact(char *src, const char *old_s, const char *new_s,
+                           int expected_count, const char *label) {
+    if (!src) return NULL;
+    int cnt = count_substr(src, old_s);
+    if (cnt != expected_count) {
+        fprintf(stderr, "ERROR: Anchor mismatch for %s: expected %d occurrence(s), found %d\n",
+                label, expected_count, cnt);
+        free(src);
+        return NULL;
+    }
+    size_t slen = strlen(src);
+    size_t olen = strlen(old_s);
+    size_t nlen = strlen(new_s);
+    size_t out_cap = slen + (size_t)cnt * (nlen > olen ? (nlen - olen) : 0) + 1;
+    char *out = (char *)malloc(out_cap);
+    if (!out) { free(src); return NULL; }
+
+    char *w = out;
+    const char *r = src;
+    const char *hit;
+    while ((hit = strstr(r, old_s)) != NULL) {
+        size_t chunk = (size_t)(hit - r);
+        memcpy(w, r, chunk);
+        w += chunk;
+        memcpy(w, new_s, nlen);
+        w += nlen;
+        r = hit + olen;
+    }
+    size_t tail = strlen(r);
+    memcpy(w, r, tail);
+    w += tail;
+    *w = '\0';
+    free(src);
+    return out;
+}
+
+static char *replace_last_brace(char *src, const char *append_block, int keep_tail_from_brace,
+                                const char *label) {
+    if (!src) return NULL;
+    size_t len = strlen(src);
+    size_t end = len;
+    if (keep_tail_from_brace) {
+        while (end > 0 && (src[end - 1] == ' ' || src[end - 1] == '\t' ||
+                           src[end - 1] == '\r' || src[end - 1] == '\n')) {
+            end--;
+        }
+    }
+    long idx = -1;
+    for (long i = (long)end - 1; i >= 0; i--) {
+        if (src[i] == '}') { idx = i; break; }
+    }
+    if (idx < 0) {
+        fprintf(stderr, "ERROR: No closing brace in %s\n", label);
+        free(src);
+        return NULL;
+    }
+    size_t alen = strlen(append_block);
+    size_t tlen = keep_tail_from_brace ? (len - (size_t)idx) : 0;
+    char *out = (char *)malloc((size_t)idx + alen + tlen + 1);
+    if (!out) { free(src); return NULL; }
+    memcpy(out, src, (size_t)idx);
+    memcpy(out + idx, append_block, alen);
+    if (tlen > 0) memcpy(out + idx + alen, src + idx, tlen);
+    out[(size_t)idx + alen + tlen] = '\0';
+    free(src);
+    return out;
+}
+
+/* ---- 1. QMenuPageNoDrag.qml ------------------------------------------------ */
+static char *patch_menu_page(char *src, const char *ui_base) {
+    src = replace_exact(
+        src,
+        "    property var pageModel\n",
+        "    property var pageModel\n"
+        "    property bool enableIoniqControlTile: false\n"
+        "    property int ioniqControlSlot: -1\n"
+        "    property int ioniqTermSlot: -1\n"
+        "    function recomputeIoniqSlots() {\n"
+        "        ioniqControlSlot = -1;\n"
+        "        ioniqTermSlot = -1;\n"
+        "        if (!enableIoniqControlTile || !pageModel) return;\n"
+        "        var cnt = 0;\n"
+        "        if (typeof pageModel.count === \"number\") cnt = pageModel.count;\n"
+        "        else if (typeof pageModel.length === \"number\") cnt = pageModel.length;\n"
+        "        for (var i = 0; i < cnt; i++) {\n"
+        "            var it = (typeof pageModel.get === \"function\") ? pageModel.get(i) : pageModel[i];\n"
+        "            var vis = (it && it.visible === true);\n"
+        "            if (!vis) {\n"
+        "                if (ioniqControlSlot === -1) ioniqControlSlot = i;\n"
+        "                else if (ioniqTermSlot === -1) { ioniqTermSlot = i; break; }\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "    onPageModelChanged: recomputeIoniqSlots()\n"
+        "    onEnableIoniqControlTileChanged: recomputeIoniqSlots()\n",
+        1,
+        "QMenuPageNoDrag.pageModel"
+    );
+    if (!src) return NULL;
+
+    char tile_repl[4096];
+    int n = snprintf(
+        tile_repl, sizeof(tile_repl),
+        "        property bool atPressState: true\n"
+        "        property bool isCustomTile: root.enableIoniqControlTile && !(model.visible === true) && (root.ioniqControlSlot === index)\n"
+        "        property bool isTermTile: root.enableIoniqControlTile && !(model.visible === true) && (root.ioniqTermSlot === index)\n"
+        "        Component.onCompleted: {\n"
+        "            if (root.enableIoniqControlTile && !(model.visible === true)) {\n"
+        "                if (root.ioniqControlSlot === -1 || index < root.ioniqControlSlot) {\n"
+        "                    if (root.ioniqControlSlot !== -1 && (root.ioniqTermSlot === -1 || root.ioniqControlSlot < root.ioniqTermSlot)) {\n"
+        "                        root.ioniqTermSlot = root.ioniqControlSlot;\n"
+        "                    }\n"
+        "                    root.ioniqControlSlot = index;\n"
+        "                } else if (index !== root.ioniqControlSlot && (root.ioniqTermSlot === -1 || index < root.ioniqTermSlot)) {\n"
+        "                    root.ioniqTermSlot = index;\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+        "\n"
+        "        Item {\n"
+        "            id: ioniqControlTile\n"
+        "            anchors.fill: parent\n"
+        "            visible: itemContent.isCustomTile || itemContent.isTermTile\n"
+        "            z: 20\n"
+        "\n"
+        "            Q_ThemeImage {\n"
+        "                anchors.centerIn: parent\n"
+        "                themeSource: defineModel.home_bg_icon_n\n"
+        "            }\n"
+        "\n"
+        "            Q_ThemeImage {\n"
+        "                anchors.fill: parent\n"
+        "                themeSource: root.imageP\n"
+        "                fillMode: Image.TileHorizontally\n"
+        "                visible: customTileMa.pressed && customTileMa.containsMouse\n"
+        "            }\n"
+        "\n"
+        "            Image {\n"
+        "                id: customTileIcon\n"
+        "                anchors.top: parent.top\n"
+        "                anchors.topMargin: 51\n"
+        "                anchors.horizontalCenter: parent.horizontalCenter\n"
+        "                width: 99\n"
+        "                height: 99\n"
+        "                smooth: true\n"
+        "                source: itemContent.isTermTile ? \"%s/icon_ioniq_terminal.png\" : \"%s/icon_ioniq_control.png\"\n"
+        "            }\n"
+        "\n"
+        "            QText {\n"
+        "                anchors.horizontalCenter: parent.horizontalCenter\n"
+        "                anchors.verticalCenter: customTileIcon.bottom\n"
+        "                anchors.verticalCenterOffset: 38\n"
+        "                width: parent.width - 10\n"
+        "                horizontalAlignment: Text.AlignHCenter\n"
+        "                verticalAlignment: Text.AlignVCenter\n"
+        "                color: HomeThemeHelper.normalTextColor\n"
+        "                font.pixelSize: 39\n"
+        "                lineHeightMode: Text.FixedHeight\n"
+        "                lineHeight: 39\n"
+        "                text: itemContent.isTermTile ? \"Terminal\" : \"IONIQ Control\"\n"
+        "            }\n"
+        "\n"
+        "            MouseArea {\n"
+        "                id: customTileMa\n"
+        "                anchors.fill: parent\n"
+        "                enabled: itemContent.isCustomTile || itemContent.isTermTile\n"
+        "                onClicked: {\n"
+        "                    QML_Handler.qmlSendEvtKey(HMIEVENTS.EVT_HOME_SOUND_BEEP_PLAY)\n"
+        "                    root.itemClicked(itemContent.isTermTile ? 99002 : 99001, false)\n"
+        "                }\n"
+        "            }\n"
+        "        }\n",
+        ui_base, ui_base
+    );
+    if (n <= 0 || n >= (int)sizeof(tile_repl)) { free(src); return NULL; }
+
+    return replace_exact(
+        src,
+        "        property bool atPressState: true\n",
+        tile_repl,
+        1,
+        "QMenuPageNoDrag.delegate"
+    );
+}
+
+/* ---- 2. QHMI_HomeScreenMain_Advanced.qml ----------------------------------- */
+static char *patch_home_main(char *src, const char *ui_base) {
+    src = replace_exact(
+        src,
+        "QRootScreen {\n",
+        "QRootScreen {\n"
+        "    property bool ioniqControlOpen: false\n"
+        "    property bool ioniqTerminalOpen: false\n"
+        "    property int ioniqStarLastCount: -1\n",
+        1,
+        "QHMI_HomeScreenMain_Advanced.QRootScreen"
+    );
+    src = replace_exact(
+        src,
+        "                    pageIndex: allMenuIndex\n",
+        "                    pageIndex: allMenuIndex\n"
+        "                    enableIoniqControlTile: (allMenuIndex === totalPagesNormalMode - 1)\n",
+        3,
+        "QHMI_HomeScreenMain_Advanced.pageIndex"
+    );
+    src = replace_exact(
+        src,
+        "                    onItemClicked: {\n"
+        "                        QML_Handler.qmlSendEvtKey(HMIEVENTS.EVT_MAIN_LIST_ITEMCLICKED, _itemID)\n"
+        "                    }\n",
+        "                    onItemClicked: {\n"
+        "                        if (_itemID === 99001) {\n"
+        "                            ioniqTerminalOpen = false\n"
+        "                            ioniqControlOpen = true\n"
+        "                        } else if (_itemID === 99002) {\n"
+        "                            ioniqControlOpen = false\n"
+        "                            ioniqTerminalOpen = true\n"
+        "                        } else {\n"
+        "                            QML_Handler.qmlSendEvtKey(HMIEVENTS.EVT_MAIN_LIST_ITEMCLICKED, _itemID)\n"
+        "                        }\n"
+        "                    }\n",
+        3,
+        "QHMI_HomeScreenMain_Advanced.onItemClicked"
+    );
+    src = replace_exact(
+        src,
+        "        onRequestUpdatePageIndexChanged: {\n",
+        "        onRequestUpdatePageIndexChanged: {\n"
+        "            ioniqControlOpen = false\n"
+        "            ioniqTerminalOpen = false\n",
+        1,
+        "QHMI_HomeScreenMain_Advanced.onRequestUpdatePageIndexChanged"
+    );
+    if (!src) return NULL;
+
+    char loader_block[4096];
+    int n = snprintf(
+        loader_block, sizeof(loader_block),
+        "\n"
+        "    Loader {\n"
+        "        id: ioniqControlLoader\n"
+        "        anchors.fill: parent\n"
+        "        z: 9999\n"
+        "        active: ioniqControlOpen\n"
+        "        visible: ioniqControlOpen\n"
+        "        source: ioniqControlOpen ? \"%s/IoniqControlApp.qml\" : \"\"\n"
+        "    }\n"
+        "\n"
+        "    Connections {\n"
+        "        target: ioniqControlLoader.item\n"
+        "        ignoreUnknownSignals: true\n"
+        "        onCloseRequested: ioniqControlOpen = false\n"
+        "    }\n"
+        "\n"
+        "    Loader {\n"
+        "        id: ioniqTerminalLoader\n"
+        "        anchors.fill: parent\n"
+        "        z: 9999\n"
+        "        active: ioniqTerminalOpen\n"
+        "        visible: ioniqTerminalOpen\n"
+        "        source: ioniqTerminalOpen ? \"%s/IoniqTerminalApp.qml\" : \"\"\n"
+        "    }\n"
+        "\n"
+        "    Connections {\n"
+        "        target: ioniqTerminalLoader.item\n"
+        "        ignoreUnknownSignals: true\n"
+        "        onCloseRequested: ioniqTerminalOpen = false\n"
+        "    }\n"
+        "\n"
+        "    function ioniqCheckStarKey() {\n"
+        "        var xhr = new XMLHttpRequest()\n"
+        "        xhr.open(\"GET\", \"http://127.0.0.1:8787/api/starkey/poll\", true)\n"
+        "        xhr.onreadystatechange = function() {\n"
+        "            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return\n"
+        "            try {\n"
+        "                var d = JSON.parse(xhr.responseText)\n"
+        "                if (!d || !d.ok) return\n"
+        "                var cnt = parseInt(d.count, 10)\n"
+        "                var ts = parseInt(d.ts, 10)\n"
+        "                if (isNaN(cnt)) return\n"
+        "                var nowS = Math.floor(Date.now() / 1000)\n"
+        "                if (ioniqStarLastCount === -1) {\n"
+        "                    ioniqStarLastCount = cnt\n"
+        "                    if (cnt > 0 && ts > 0 && Math.abs(nowS - ts) <= 4) {\n"
+        "                        ioniqTerminalOpen = false\n"
+        "                        ioniqControlOpen = true\n"
+        "                    }\n"
+        "                } else if (cnt !== ioniqStarLastCount) {\n"
+        "                    ioniqStarLastCount = cnt\n"
+        "                    if (cnt > 0) {\n"
+        "                        ioniqTerminalOpen = false\n"
+        "                        ioniqControlOpen = true\n"
+        "                    }\n"
+        "                }\n"
+        "            } catch (e) {}\n"
+        "        }\n"
+        "        try { xhr.send(null) } catch (e) {}\n"
+        "    }\n"
+        "\n"
+        "    Timer {\n"
+        "        id: ioniqStarTimer\n"
+        "        interval: 650\n"
+        "        repeat: true\n"
+        "        triggeredOnStart: true\n"
+        "        running: !ioniqControlOpen && !ioniqTerminalOpen && !(typeof AppHomeModel !== \"undefined\" && AppHomeModel.isAtOtherApp)\n"
+        "        onTriggered: ioniqCheckStarKey()\n"
+        "    }\n"
+        "}\n",
+        ui_base, ui_base
+    );
+    if (n <= 0 || n >= (int)sizeof(loader_block)) { free(src); return NULL; }
+
+    return replace_last_brace(src, loader_block, 0, "QHMI_HomeScreenMain_Advanced.qml");
+}
+
+/* ---- 3. Screen_AppStandbyClock_Confirm_Profile.qml ------------------------- */
+static char *patch_confirm_profile(char *src) {
+    src = replace_exact(
+        src,
+        "    property bool isPressedConfirm: false\n",
+        "    property bool isPressedConfirm: false\n"
+        "    property bool ioniqAutoConfirmSent: false\n"
+        "    property bool ioniqShowFallbackUi: false\n"
+        "    property bool ioniqArmed: true\n",
+        1,
+        "Confirm_Profile.isPressedConfirm"
+    );
+    src = replace_exact(
+        src,
+        "    QThemeImage {\n        id: bg\n",
+        "    QThemeImage {\n        id: bg\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+        1,
+        "Confirm_Profile.bg"
+    );
+    src = replace_exact(
+        src,
+        "    QItem{\n        id: txtArea\n",
+        "    QItem{\n        id: txtArea\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+        1,
+        "Confirm_Profile.txtArea"
+    );
+    src = replace_exact(
+        src,
+        "    QItem{\n        id: userProfileArea\n",
+        "    QItem{\n        id: userProfileArea\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+        1,
+        "Confirm_Profile.userProfileArea"
+    );
+
+    static const char *auto_block =
+        "\n"
+        "    function ioniqDisarmAndReveal(reason) {\n"
+        "        ioniqShowFallbackUi = true;\n"
+        "        ioniqAutoConfirmSent = true;\n"
+        "        ioniqArmed = false;\n"
+        "        ioniqAutoConfirmPoll.stop();\n"
+        "        ioniqAutoConfirmFallback.stop();\n"
+        "        if (reason) console.log(\"[3] [IONIQAPP] auto-confirm disarmed: \" + reason);\n"
+        "    }\n"
+        "\n"
+        "    function ioniqCheckManualGuards() {\n"
+        "        if (AppStandbyClockModel.isCalling) {\n"
+        "            ioniqDisarmAndReveal(\"isCalling\");\n"
+        "            return true;\n"
+        "        }\n"
+        "        if (AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID !== 0) {\n"
+        "            ioniqDisarmAndReveal(\"popup\");\n"
+        "            return true;\n"
+        "        }\n"
+        "        var mp = AppStandbyClockModel.modelProfile;\n"
+        "        if (mp && mp.crtDriver !== -1 && mp.firstDriverID !== -1 && mp.crtDriver !== mp.firstDriverID) {\n"
+        "            ioniqDisarmAndReveal(\"manualProfileSwitch\");\n"
+        "            return true;\n"
+        "        }\n"
+        "        return false;\n"
+        "    }\n"
+        "\n"
+        "    function ioniqTryAutoConfirm(isRetry) {\n"
+        "        if (!ioniqArmed) {\n"
+        "            ioniqShowFallbackUi = true;\n"
+        "            return;\n"
+        "        }\n"
+        "        if (ioniqCheckManualGuards()) return;\n"
+        "        if (!AppStandbyClockModel.enableBtn) return;\n"
+        "        if (ioniqAutoConfirmSent && !isRetry) return;\n"
+        "        ioniqAutoConfirmSent = true;\n"
+        "        isPressedConfirm = true;\n"
+        "        var mp = AppStandbyClockModel.modelProfile;\n"
+        "        console.log(\"[3] [IONIQAPP] auto-confirm profile disclaimer (retry=\" + (isRetry ? 1 : 0)\n"
+        "                    + \", crt=\" + (mp ? mp.crtDriver : \"null\")\n"
+        "                    + \", first=\" + (mp ? mp.firstDriverID : \"null\") + \")\");\n"
+        "        QML_Handler.qmlSendEvtKey(HMIEVENTS.KEY_EVT_CONFIRMSCREEN_BUTTON_CONFIRM_CLICKED);\n"
+        "    }\n"
+        "\n"
+        "    Timer {\n"
+        "        id: ioniqAutoConfirmPoll\n"
+        "        interval: 150\n"
+        "        repeat: true\n"
+        "        running: true\n"
+        "        property int ticks: 0\n"
+        "        onTriggered: {\n"
+        "            ticks += 1;\n"
+        "            if (!ioniqArmed) {\n"
+        "                stop();\n"
+        "                ioniqAutoConfirmFallback.stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "                return;\n"
+        "            }\n"
+        "            if (AppStandbyClockModel.appIDFromAppMainFront !== 10 &&\n"
+        "                AppStandbyClockModel.appIDFromAppMainFront !== 0) {\n"
+        "                stop();\n"
+        "                ioniqAutoConfirmFallback.stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "                isPressedConfirm = false;\n"
+        "                ioniqArmed = false;\n"
+        "                return;\n"
+        "            }\n"
+        "            // Check manual Change User / call / popup immediately on tick 1 (0ms reveal, no 750ms blank!)\n"
+        "            if (ioniqCheckManualGuards()) return;\n"
+        "            // Wait ~750ms (ticks >= 5) so inter_show_window_fg finishes DRAW FINISHED cleanly\n"
+        "            if (ticks >= 5 && !ioniqAutoConfirmSent && AppStandbyClockModel.enableBtn) {\n"
+        "                ioniqTryAutoConfirm(false);\n"
+        "            } else if (ioniqAutoConfirmSent && (ticks === 10 || ticks === 16 || ticks === 22 || ticks === 30)) {\n"
+        "                ioniqTryAutoConfirm(true);\n"
+        "            }\n"
+        "            if (ticks >= 34) {\n"
+        "                stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "\n"
+        "    Timer {\n"
+        "        id: ioniqAutoConfirmFallback\n"
+        "        interval: 5500\n"
+        "        repeat: false\n"
+        "        running: true\n"
+        "        onTriggered: {\n"
+        "            if (!ioniqShowFallbackUi) {\n"
+        "                console.log(\"[3] [IONIQAPP] auto-confirm 5.5s fallback reveal\");\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "\n"
+        "    Connections {\n"
+        "        target: AppStandbyClockModel\n"
+        "        onEnableBtnChanged: {\n"
+        "            if (ioniqArmed && AppStandbyClockModel.enableBtn && !ioniqAutoConfirmSent && ioniqAutoConfirmPoll.ticks >= 5) {\n"
+        "                ioniqTryAutoConfirm(false);\n"
+        "            }\n"
+        "        }\n"
+        "        onConfirmIsStartChanged: {\n"
+        "            // Confirm accepted by C++ engine (loading/PIN/transition started): stop retry spam!\n"
+        "            ioniqAutoConfirmPoll.stop();\n"
+        "        }\n"
+        "        onAccStatusChanged: {\n"
+        "            if (!AppStandbyClockModel.accStatus) {\n"
+        "                ioniqArmed = true;\n"
+        "            }\n"
+        "        }\n"
+        "        onIsPowerOffChanged: {\n"
+        "            if (AppStandbyClockModel.isPowerOff) {\n"
+        "                ioniqArmed = true;\n"
+        "            }\n"
+        "        }\n"
+        "        onAppIDFromAppMainFrontChanged: {\n"
+        "            if (AppStandbyClockModel.appIDFromAppMainFront !== 10 &&\n"
+        "                AppStandbyClockModel.appIDFromAppMainFront !== 0) {\n"
+        "                // Left foreground cleanly: restore visible default & disarm until next ACC/Power OFF\n"
+        "                ioniqAutoConfirmPoll.stop();\n"
+        "                ioniqAutoConfirmFallback.stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "                isPressedConfirm = false;\n"
+        "                ioniqArmed = false;\n"
+        "            } else if (AppStandbyClockModel.appIDFromAppMainFront === 10) {\n"
+        "                if (ioniqArmed) {\n"
+        "                    // Genuine warm ACC/Power wake: re-run auto-confirm cleanly\n"
+        "                    ioniqAutoConfirmSent = false;\n"
+        "                    ioniqShowFallbackUi = false;\n"
+        "                    isPressedConfirm = false;\n"
+        "                    ioniqAutoConfirmPoll.ticks = 0;\n"
+        "                    ioniqAutoConfirmPoll.restart();\n"
+        "                    ioniqAutoConfirmFallback.restart();\n"
+        "                } else {\n"
+        "                    // Manual Change User while powered on: reveal immediately, zero auto-dismiss\n"
+        "                    ioniqShowFallbackUi = true;\n"
+        "                    ioniqAutoConfirmSent = true;\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}\n";
+
+    return replace_last_brace(src, auto_block, 0, "Screen_AppStandbyClock_Confirm_Profile.qml");
+}
+
+/* ---- 4. Screen_AppStandbyClock_Confirm.qml --------------------------------- */
+static char *patch_confirm_simple(char *src) {
+    src = replace_exact(
+        src,
+        "    property bool isWideScreen: AppStandbyClockModel.wideScreen\n",
+        "    property bool isWideScreen: AppStandbyClockModel.wideScreen\n"
+        "    property bool ioniqAutoConfirmSent: false\n"
+        "    property bool ioniqShowFallbackUi: false\n"
+        "    property bool ioniqArmed: true\n",
+        1,
+        "Confirm_Simple.isWideScreen"
+    );
+    src = replace_exact(
+        src,
+        "    Item {\n        id: bg\n",
+        "    Item {\n        id: bg\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+        1,
+        "Confirm_Simple.bg"
+    );
+    src = replace_exact(
+        src,
+        "    Item {\n        id: group1\n",
+        "    Item {\n        id: group1\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+        1,
+        "Confirm_Simple.group1"
+    );
+    src = replace_exact(
+        src,
+        "    Item {\n        id:     group2\n",
+        "    Item {\n        id:     group2\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+        1,
+        "Confirm_Simple.group2"
+    );
+
+    static const char *auto_block =
+        "\n"
+        "    function ioniqTryAutoConfirm(isRetry) {\n"
+        "        if (!ioniqArmed) {\n"
+        "            ioniqShowFallbackUi = true;\n"
+        "            return;\n"
+        "        }\n"
+        "        if (AppStandbyClockModel.isCalling || AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID !== 0) {\n"
+        "            ioniqShowFallbackUi = true;\n"
+        "            ioniqAutoConfirmSent = true;\n"
+        "            ioniqArmed = false;\n"
+        "            ioniqAutoConfirmPoll.stop();\n"
+        "            ioniqAutoConfirmFallback.stop();\n"
+        "            return;\n"
+        "        }\n"
+        "        if (!AppStandbyClockModel.enableBtn) return;\n"
+        "        if (ioniqAutoConfirmSent && !isRetry) return;\n"
+        "        ioniqAutoConfirmSent = true;\n"
+        "        console.log(\"[3] [IONIQAPP] auto-confirm simple disclaimer (retry=\" + (isRetry ? 1 : 0) + \")\");\n"
+        "        QML_Handler.qmlSendEvtKey(HMIEVENTS.KEY_EVT_CONFIRMSCREEN_BUTTON_CONFIRM_CLICKED);\n"
+        "    }\n"
+        "\n"
+        "    Timer {\n"
+        "        id: ioniqAutoConfirmPoll\n"
+        "        interval: 150\n"
+        "        repeat: true\n"
+        "        running: true\n"
+        "        property int ticks: 0\n"
+        "        onTriggered: {\n"
+        "            ticks += 1;\n"
+        "            if (!ioniqArmed) {\n"
+        "                stop();\n"
+        "                ioniqAutoConfirmFallback.stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "                return;\n"
+        "            }\n"
+        "            if (AppStandbyClockModel.appIDFromAppMainFront !== 10 &&\n"
+        "                AppStandbyClockModel.appIDFromAppMainFront !== 0) {\n"
+        "                stop();\n"
+        "                ioniqAutoConfirmFallback.stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "                ioniqArmed = false;\n"
+        "                return;\n"
+        "            }\n"
+        "            if (AppStandbyClockModel.isCalling || AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID !== 0) {\n"
+        "                stop();\n"
+        "                ioniqAutoConfirmFallback.stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "                ioniqAutoConfirmSent = true;\n"
+        "                ioniqArmed = false;\n"
+        "                return;\n"
+        "            }\n"
+        "            if (ticks >= 5 && !ioniqAutoConfirmSent && AppStandbyClockModel.enableBtn) {\n"
+        "                ioniqTryAutoConfirm(false);\n"
+        "            } else if (ioniqAutoConfirmSent && (ticks === 10 || ticks === 16 || ticks === 22 || ticks === 30)) {\n"
+        "                ioniqTryAutoConfirm(true);\n"
+        "            }\n"
+        "            if (ticks >= 34) {\n"
+        "                stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "\n"
+        "    Timer {\n"
+        "        id: ioniqAutoConfirmFallback\n"
+        "        interval: 5500\n"
+        "        repeat: false\n"
+        "        running: true\n"
+        "        onTriggered: {\n"
+        "            if (!ioniqShowFallbackUi) {\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "\n"
+        "    Connections {\n"
+        "        target: AppStandbyClockModel\n"
+        "        onEnableBtnChanged: {\n"
+        "            if (ioniqArmed && AppStandbyClockModel.enableBtn && !ioniqAutoConfirmSent && ioniqAutoConfirmPoll.ticks >= 5) {\n"
+        "                ioniqTryAutoConfirm(false);\n"
+        "            }\n"
+        "        }\n"
+        "        onConfirmIsStartChanged: {\n"
+        "            ioniqAutoConfirmPoll.stop();\n"
+        "        }\n"
+        "        onAccStatusChanged: {\n"
+        "            if (!AppStandbyClockModel.accStatus) ioniqArmed = true;\n"
+        "        }\n"
+        "        onIsPowerOffChanged: {\n"
+        "            if (AppStandbyClockModel.isPowerOff) ioniqArmed = true;\n"
+        "        }\n"
+        "        onAppIDFromAppMainFrontChanged: {\n"
+        "            if (AppStandbyClockModel.appIDFromAppMainFront !== 10 &&\n"
+        "                AppStandbyClockModel.appIDFromAppMainFront !== 0) {\n"
+        "                ioniqAutoConfirmPoll.stop();\n"
+        "                ioniqAutoConfirmFallback.stop();\n"
+        "                ioniqShowFallbackUi = true;\n"
+        "                ioniqArmed = false;\n"
+        "            } else if (AppStandbyClockModel.appIDFromAppMainFront === 10) {\n"
+        "                if (ioniqArmed) {\n"
+        "                    ioniqAutoConfirmSent = false;\n"
+        "                    ioniqShowFallbackUi = false;\n"
+        "                    ioniqAutoConfirmPoll.ticks = 0;\n"
+        "                    ioniqAutoConfirmPoll.restart();\n"
+        "                    ioniqAutoConfirmFallback.restart();\n"
+        "                } else {\n"
+        "                    ioniqShowFallbackUi = true;\n"
+        "                    ioniqAutoConfirmSent = true;\n"
+        "                }\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}\n";
+
+    return replace_last_brace(src, auto_block, 0, "Screen_AppStandbyClock_Confirm.qml");
+}
+
+/* ---- 5. Statusbar/qml_eco3.0/main.qml -------------------------------------- */
+static char *patch_statusbar(char *src, const char *ui_base) {
+    if (!src) return NULL;
+    const char *anchors[4] = {
+        "id: rightList",
+        "id:                     date",
+        "id: voiceBTN",
+        "leftMargin:         ST_DEVICE_WIDTH !== 1920 ? 788 : 1116"
+    };
+    for (int i = 0; i < 4; i++) {
+        int c = count_substr(src, anchors[i]);
+        if (c != 1) {
+            fprintf(stderr, "ERROR: Statusbar anchor mismatch: '%s' found %dx (expected 1)\n",
+                    anchors[i], c);
+            free(src);
+            return NULL;
+        }
+    }
+
+    static const char *btn_fmt =
+        "\n"
+        "    // MOD ioniqapp statusbar button: %s\n"
+        "    Item {\n"
+        "        id: iqBar%s\n"
+        "        visible: ST_DEVICE_WIDTH === 1920\n"
+        "        width: 84\n"
+        "        height: SttBar_ConstantModel.STATUS_BAR_HEIGHT\n"
+        "        x: %s\n"
+        "        y: 0\n"
+        "        z: 50\n"
+        "        property bool busy: false\n"
+        "\n"
+        "        Image {\n"
+        "            id: iqBar%sIcon\n"
+        "            anchors.centerIn: parent\n"
+        "            source: \"%s/%s\"\n"
+        "            visible: false\n"
+        "        }\n"
+        "\n"
+        "        ColorOverlay {\n"
+        "            anchors.fill: iqBar%sIcon\n"
+        "            source: iqBar%sIcon\n"
+        "            opacity: iqBar%s.busy ? 0.45 : 1.0\n"
+        "            color: iqBar%sArea.pressed\n"
+        "                   ? (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayPress : SttBar_ConstantModel.TextColorEco3NightPress)\n"
+        "                   : (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayNormal : SttBar_ConstantModel.TextColorEco3NightNormal)\n"
+        "        }\n"
+        "\n"
+        "        MouseArea {\n"
+        "            id: iqBar%sArea\n"
+        "            anchors.fill: parent\n"
+        "            onClicked: {\n"
+        "                if (iqBar%s.busy) return\n"
+        "                iqBar%s.busy = true\n"
+        "                iqBar%sBusy.restart()\n"
+        "                var xhr = new XMLHttpRequest()\n"
+        "                try {\n"
+        "                    xhr.open(\"POST\", \"http://127.0.0.1:8787%s\", true)\n"
+        "                    xhr.setRequestHeader(\"Content-Type\", \"application/x-www-form-urlencoded\")\n"
+        "                    xhr.send(\"%s\")\n"
+        "                } catch (e) {}\n"
+        "            }\n"
+        "        }\n"
+        "\n"
+        "        Timer {\n"
+        "            id: iqBar%sBusy\n"
+        "            interval: 2500\n"
+        "            repeat: false\n"
+        "            onTriggered: iqBar%s.busy = false\n"
+        "        }\n"
+        "    }\n";
+
+    char b1[4096], b2[4096], both[8192];
+    int n1 = snprintf(
+        b1, sizeof(b1), btn_fmt,
+        "Precond", "Precond",
+        "Math.min(date.x + date.paintedWidth + 100 - width / 2, rightList.x - width - 8)",
+        "Precond", ui_base, "bar_precond.png",
+        "Precond", "Precond", "Precond", "Precond",
+        "Precond", "Precond", "Precond", "Precond",
+        "/api/precond/toggle", "extra=bar",
+        "Precond", "Precond"
+    );
+    int n2 = snprintf(
+        b2, sizeof(b2), btn_fmt,
+        "Carplay", "Carplay",
+        "voiceBTN.visible ? Math.min(iqBarPrecond.x + width, rightList.x - width - 8) : 660 - width / 2",
+        "Carplay", ui_base, "bar_carplay.png",
+        "Carplay", "Carplay", "Carplay", "Carplay",
+        "Carplay", "Carplay", "Carplay", "Carplay",
+        "/api/carplay/front", "",
+        "Carplay", "Carplay"
+    );
+    if (n1 <= 0 || n1 >= (int)sizeof(b1) || n2 <= 0 || n2 >= (int)sizeof(b2)) {
+        free(src);
+        return NULL;
+    }
+    snprintf(both, sizeof(both), "%s%s", b1, b2);
+    return replace_last_brace(src, both, 1, "Statusbar/qml_eco3.0/main.qml");
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr,
+                "Usage: %s <AppHomeScreen_qml_eco3.0_dir> <out_dir> "
+                "[AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url]\n",
+                argv[0]);
+        return 2;
+    }
+    const char *qml_dir = argv[1];
+    const char *out_dir = argv[2];
+    const char *standby_dir = (argc >= 4 && argv[3][0]) ? argv[3] : "";
+    const char *statusbar_dir = (argc >= 5 && argv[4][0]) ? argv[4] : "";
+    const char *ui_base = (argc >= 6 && argv[5][0]) ? argv[5] : "file:///rw_data/ioniqapp/ui";
+
+    char f_menu[1024], f_home[1024];
+    snprintf(f_menu, sizeof(f_menu), "%s/component/QMenuPageNoDrag.qml", qml_dir);
+    snprintf(f_home, sizeof(f_home), "%s/HomeScreen/QHMI_HomeScreenMain_Advanced.qml", qml_dir);
+
+    size_t menu_len = 0, home_len = 0;
+    char *menu_raw = read_entire_file(f_menu, &menu_len);
+    if (!menu_raw) return 1;
+    char *home_raw = read_entire_file(f_home, &home_len);
+    if (!home_raw) { free(menu_raw); return 1; }
+
+    char menu_sha[65], home_sha[65];
+    sha256_bytes((const uint8_t *)menu_raw, menu_len, menu_sha);
+    sha256_bytes((const uint8_t *)home_raw, home_len, home_sha);
+
+    char *menu_patched = patch_menu_page(menu_raw, ui_base);
+    if (!menu_patched) { free(home_raw); return 1; }
+    char *home_patched = patch_home_main(home_raw, ui_base);
+    if (!home_patched) { free(menu_patched); return 1; }
+
+    char cp_sha[65] = "", cs_sha[65] = "", sb_sha[65] = "";
+    char *cp_patched = NULL, *cs_patched = NULL, *sb_patched = NULL;
+
+    if (standby_dir[0]) {
+        char f_cp[1024], f_cs[1024];
+        snprintf(f_cp, sizeof(f_cp), "%s/Screen_AppStandbyClock_Confirm_Profile.qml", standby_dir);
+        snprintf(f_cs, sizeof(f_cs), "%s/Screen_AppStandbyClock_Confirm.qml", standby_dir);
+        if (file_exists(f_cp)) {
+            size_t len = 0;
+            char *raw = read_entire_file(f_cp, &len);
+            if (!raw) goto fail;
+            sha256_bytes((const uint8_t *)raw, len, cp_sha);
+            cp_patched = patch_confirm_profile(raw);
+            if (!cp_patched) goto fail;
+        } else {
+            fprintf(stderr, "ERROR: Missing firmware QML file: %s\n", f_cp);
+            goto fail;
+        }
+        if (file_exists(f_cs)) {
+            size_t len = 0;
+            char *raw = read_entire_file(f_cs, &len);
+            if (!raw) goto fail;
+            sha256_bytes((const uint8_t *)raw, len, cs_sha);
+            cs_patched = patch_confirm_simple(raw);
+            if (!cs_patched) goto fail;
+        } else {
+            fprintf(stderr, "ERROR: Missing firmware QML file: %s\n", f_cs);
+            goto fail;
+        }
+    }
+
+    if (statusbar_dir[0]) {
+        char f_sb[1024];
+        snprintf(f_sb, sizeof(f_sb), "%s/main.qml", statusbar_dir);
+        if (!file_exists(f_sb)) {
+            fprintf(stderr, "ERROR: Missing firmware Statusbar QML file: %s\n", f_sb);
+            goto fail;
+        }
+        size_t len = 0;
+        char *raw = read_entire_file(f_sb, &len);
+        if (!raw) goto fail;
+        sha256_bytes((const uint8_t *)raw, len, sb_sha);
+        sb_patched = patch_statusbar(raw, ui_base);
+        if (!sb_patched) goto fail;
+    }
+
+    if (mkdir_p(out_dir) != 0) {
+        fprintf(stderr, "ERROR: Cannot create output directory: %s\n", out_dir);
+        goto fail;
+    }
+
+    char out_path[1024];
+    snprintf(out_path, sizeof(out_path), "%s/QMenuPageNoDrag.qml", out_dir);
+    if (write_entire_file(out_path, menu_patched, strlen(menu_patched)) != 0) goto fail;
+
+    snprintf(out_path, sizeof(out_path), "%s/QHMI_HomeScreenMain_Advanced.qml", out_dir);
+    if (write_entire_file(out_path, home_patched, strlen(home_patched)) != 0) goto fail;
+
+    if (cp_patched) {
+        snprintf(out_path, sizeof(out_path), "%s/Screen_AppStandbyClock_Confirm_Profile.qml", out_dir);
+        if (write_entire_file(out_path, cp_patched, strlen(cp_patched)) != 0) goto fail;
+        printf("  Screen_AppStandbyClock_Confirm_Profile.qml stock sha: %.16s\n", cp_sha);
+    }
+    if (cs_patched) {
+        snprintf(out_path, sizeof(out_path), "%s/Screen_AppStandbyClock_Confirm.qml", out_dir);
+        if (write_entire_file(out_path, cs_patched, strlen(cs_patched)) != 0) goto fail;
+        printf("  Screen_AppStandbyClock_Confirm.qml stock sha: %.16s\n", cs_sha);
+    }
+    if (sb_patched) {
+        snprintf(out_path, sizeof(out_path), "%s/Statusbar_main.qml", out_dir);
+        if (write_entire_file(out_path, sb_patched, strlen(sb_patched)) != 0) goto fail;
+        printf("  Statusbar/main.qml stock sha: %.16s\n", sb_sha);
+    }
+
+    char meta[1024];
+    int mlen = snprintf(meta, sizeof(meta),
+                        "STOCK_MENU_SHA=%s\n"
+                        "STOCK_HOME_SHA=%s\n",
+                        menu_sha, home_sha);
+    if (cp_sha[0]) mlen += snprintf(meta + mlen, sizeof(meta) - (size_t)mlen, "STOCK_CONFIRM_PROFILE_SHA=%s\n", cp_sha);
+    if (cs_sha[0]) mlen += snprintf(meta + mlen, sizeof(meta) - (size_t)mlen, "STOCK_CONFIRM_SHA=%s\n", cs_sha);
+    if (sb_sha[0]) mlen += snprintf(meta + mlen, sizeof(meta) - (size_t)mlen, "STOCK_STATUSBAR_SHA=%s\n", sb_sha);
+
+    snprintf(out_path, sizeof(out_path), "%s/qml_stock.sha256", out_dir);
+    if (write_entire_file(out_path, meta, (size_t)mlen) != 0) goto fail;
+
+    printf("Patched QML written to %s\n", out_dir);
+    printf("  QMenuPageNoDrag.qml stock sha: %.16s\n", menu_sha);
+    printf("  QHMI_HomeScreenMain_Advanced.qml stock sha: %.16s\n", home_sha);
+
+    free(menu_patched);
+    free(home_patched);
+    free(cp_patched);
+    free(cs_patched);
+    free(sb_patched);
+    return 0;
+
+fail:
+    free(menu_patched);
+    free(home_patched);
+    free(cp_patched);
+    free(cs_patched);
+    free(sb_patched);
+    return 1;
+}
