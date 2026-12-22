@@ -90,7 +90,8 @@ def patch_menu_page(src, ui_base="file:///rw_data/ioniqapp/ui"):
 
             Q_ThemeImage {{
                 anchors.centerIn: parent
-                themeSource: defineModel.home_bg_icon_n
+                visible: typeof defineModel !== "undefined" && !!defineModel.home_bg_icon_n
+                themeSource: (typeof defineModel !== "undefined" && defineModel.home_bg_icon_n) ? defineModel.home_bg_icon_n : ""
             }}
 
             Q_ThemeImage {{
@@ -156,6 +157,19 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
             "    property bool ioniqControlOpen: false\n"
             "    property bool ioniqTerminalOpen: false\n"
             "    property int ioniqStarLastCount: -1\n"
+            "    function ioniqCountEmptySlots(p) {\n"
+            "        var m = getPageDisplayListModel(p);\n"
+            "        if (!m) return 0;\n"
+            "        var cnt = 0;\n"
+            "        if (typeof m.count === \"number\") cnt = m.count;\n"
+            "        else if (typeof m.length === \"number\") cnt = m.length;\n"
+            "        var empty = 0;\n"
+            "        for (var i = 0; i < cnt; i++) {\n"
+            "            var it = (typeof m.get === \"function\") ? m.get(i) : m[i];\n"
+            "            if (!(it && it.visible === true)) empty += 1;\n"
+            "        }\n"
+            "        return empty;\n"
+            "    }\n"
         ),
         1,
         "QHMI_HomeScreenMain_Advanced.QRootScreen",
@@ -192,6 +206,20 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
         ),
         3,
         "QHMI_HomeScreenMain_Advanced.onItemClicked",
+    )
+
+    src = replace_exact(
+        src,
+        "        // Checking condition to prevent reload list.\n",
+        (
+            "        if (index >= 1 && index < 3 && ioniqCountEmptySlots(index - 1) < 2 && ioniqCountEmptySlots(index) >= 2)\n"
+            "        {\n"
+            "            index = index + 1\n"
+            "        }\n"
+            "        // Checking condition to prevent reload list.\n"
+        ),
+        1,
+        "QHMI_HomeScreenMain_Advanced.updateDisplayList",
     )
 
     src = replace_exact(
@@ -298,10 +326,13 @@ def patch_confirm_profile(src):
 
     # 2. Suppress brief visual flash of disclaimer/profile cards while auto-confirm runs
     #    (fallback timer guarantees visibility after 4s if anything blocks auto-confirm)
+    bg_anchor = "    QThemeImage {\n        id: bg\n"
+    if src.count(bg_anchor) != 1:
+        bg_anchor = "    Image {\n        id: bg\n"
     src = replace_exact(
         src,
-        "    QThemeImage {\n        id: bg\n",
-        "    QThemeImage {\n        id: bg\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+        bg_anchor,
+        bg_anchor + "        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
         1,
         "Confirm_Profile.bg",
     )
@@ -647,7 +678,24 @@ def patch_statusbar(src, ui_base="file:///rw_data/ioniqapp/ui"):
     if idx == -1:
         raise RuntimeError("No closing brace in Statusbar/qml_eco3.0/main.qml")
 
+    is_eco3 = "TextColorEco3DayNormal" in src
+    is_new2 = (not is_eco3) and ("TextColorNewDayNormal" in src)
+
     def bar_btn(name, x_expr, img_name, path, body):
+        if is_eco3:
+            color_expr = (
+                f"iqBar{name}Area.pressed\n"
+                f"                   ? (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayPress : SttBar_ConstantModel.TextColorEco3NightPress)\n"
+                f"                   : (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayNormal : SttBar_ConstantModel.TextColorEco3NightNormal)"
+            )
+        elif is_new2:
+            color_expr = (
+                f"AppStatusbarModel.getBuyer === 0\n"
+                f"                   ? (iqBar{name}Area.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewNightNormal)\n"
+                f"                   : (AppStatusbarModel.dayNightMode ? (iqBar{name}Area.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewDayNormal) : (iqBar{name}Area.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewNightNormal))"
+            )
+        else:
+            color_expr = "SttBar_ConstantModel.TextColorGenesisNormal"
         return f"""
     // MOD ioniqapp statusbar button: {name}
     Item {{
@@ -671,9 +719,7 @@ def patch_statusbar(src, ui_base="file:///rw_data/ioniqapp/ui"):
             anchors.fill: iqBar{name}Icon
             source: iqBar{name}Icon
             opacity: iqBar{name}.busy ? 0.45 : 1.0
-            color: iqBar{name}Area.pressed
-                   ? (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayPress : SttBar_ConstantModel.TextColorEco3NightPress)
-                   : (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayNormal : SttBar_ConstantModel.TextColorEco3NightNormal)
+            color: {color_expr}
         }}
 
         MouseArea {{

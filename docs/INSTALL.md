@@ -1,6 +1,6 @@
 # Step-by-Step Install, Update & Uninstall Guide
 
-This guide walks you through installing, updating, or removing **IONIQ Tools (`ioniqApp` — IONIQ Control & Terminal)** on a rooted **Hyundai/Kia Linux Gen5W_L (`eco3.0`, `1920×720`)** head unit (`260128`, `260820`, etc.).
+This guide walks you through installing, updating, or removing **IONIQ Tools (`ioniqApp` — IONIQ Control & Terminal)** on a rooted **Hyundai, Kia, or Genesis Linux Gen5W_L (`1920×720`)** head unit (`260128`, `260820`, etc. — supports `qml_eco3.0`, `qml_new2.0` / `new_qml`, and `qml_genesis`).
 
 > [!IMPORTANT]
 > **Safety first:** Always plug in the USB stick while **parked** with the car in **READY** mode. `IONIQ Tools` never writes to factory `/app` binaries or firmware QML files — it patches QML into `/rw_data/ioniqapp/qml` on-car and bind-mounts over `tmpfs`.
@@ -14,7 +14,7 @@ Works on **Windows, macOS, Linux, Chromebook, Android, and iPhone/iPad**.
 ### Step A — Copy Onto Your Jailbreak USB Stick
 1. Go to [**GitHub Releases (Latest)**](https://github.com/LocalPaperAI/ioniqApp/releases/latest) and download **`IONIQ-Tools-USB-Install.zip`**.
 2. **Coexisting with `addioCable` (Wireless CarPlay / Android Auto)?**
-   - If your USB stick already has `addioCable`'s `payload.sh`, rename that existing `payload.sh` to **`payload.carplay.sh`** once before copying — `IONIQ Tools` chains `payload.carplay.sh` automatically so every `addioCable` marker continues to work!
+   - With `addioCable v1.1.9+` and `IONIQ Tools v2.2.0+`, you can unzip **both** packages onto the same USB stick root in **either order** — just click **Replace** when asked about `payload.sh` (no renaming needed!).
 3. Unzip `IONIQ-Tools-USB-Install.zip` and copy **all files inside** directly onto the **top (root) folder** of your FAT32/exFAT USB stick:
    ```text
    USB Stick (e.g. E:\ or /Volumes/IONIQ6)

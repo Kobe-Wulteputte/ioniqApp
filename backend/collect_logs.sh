@@ -201,18 +201,30 @@ redact_file() {
         fi
     done
     echo "-- ls $RW_IQ & $RUN_IQ --"
-    ls -la "$RW_IQ" "$RW_IQ/bin" "$RW_IQ/ui" "$RW_IQ/qml" "$RUN_IQ" "$RUN_IQ/qml" 2>&1 || true
+    ls -la "$RW_IQ" "$RW_IQ/bin" "$RW_IQ/ui" "$RW_IQ/qml" "$RW_IQ/qml"/* "$RUN_IQ" "$RUN_IQ/qml" "$RUN_IQ/qml"/* 2>&1 || true
     echo ""
 
     echo "== QML Stock Hashes & Active Bind-Mounts =="
-    [ -f "$RW_IQ/qml/qml_stock.sha256" ] && { echo "-- qml_stock.sha256 --"; cat "$RW_IQ/qml/qml_stock.sha256" 2>/dev/null; }
+    for _mf in "$RW_IQ"/qml/*/qml_stock.sha256 "$RW_IQ/qml/qml_stock.sha256"; do
+        [ -f "$_mf" ] && { echo "-- $_mf --"; cat "$_mf" 2>/dev/null; }
+    done
     echo "-- Live /app/share QML hashes --"
     for qf in \
         "$APP_DIR/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml" \
         "$APP_DIR/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml" \
         "$APP_DIR/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml" \
         "$APP_DIR/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml" \
-        "$APP_DIR/share/Statusbar/qml_eco3.0/main.qml"; do
+        "$APP_DIR/share/Statusbar/qml_eco3.0/main.qml" \
+        "$APP_DIR/share/AppHomeScreen/qml_new2.0/component/QMenuPageNoDrag.qml" \
+        "$APP_DIR/share/AppHomeScreen/qml_new2.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml" \
+        "$APP_DIR/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm_Profile.qml" \
+        "$APP_DIR/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm.qml" \
+        "$APP_DIR/share/Statusbar/qml_new2.0/main.qml" \
+        "$APP_DIR/share/AppHomeScreen/qml_genesis/component/QMenuPageNoDrag.qml" \
+        "$APP_DIR/share/AppHomeScreen/qml_genesis/HomeScreen/QHMI_HomeScreenMain_Advanced.qml" \
+        "$APP_DIR/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm_Profile.qml" \
+        "$APP_DIR/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm.qml" \
+        "$APP_DIR/share/Statusbar/qml_genesis/main.qml"; do
         [ -f "$qf" ] && sha_cmd "$qf" || echo "absent: $qf"
     done
     echo "-- Relevant /proc/mounts --"
@@ -220,7 +232,7 @@ redact_file() {
     echo ""
 
     echo "== IONIQ Tools Feature Configuration =="
-    for cf in settings.conf boot_attempts skip_confirm ota_block no_statusbar starkey_mode rclimate_seats rclimate_log boot_logo mock disabled; do
+    for cf in settings.conf boot_attempts skip_confirm ota_block no_statusbar starkey_mode sli_mode rclimate_seats rclimate_log boot_logo mock disabled; do
         if [ -f "$RW_IQ/$cf" ]; then
             printf '%s=%s\n' "$cf" "$(tr '\n' ' ' < "$RW_IQ/$cf" 2>/dev/null)"
         fi
@@ -240,7 +252,7 @@ redact_file() {
     [ -f /sys/fs/smackfs/bringup-switch ] && echo "smackfs/bringup-switch: $(cat /sys/fs/smackfs/bringup-switch 2>/dev/null)"
     if command -v chsmack >/dev/null 2>&1; then
         echo "-- chsmack --"
-        chsmack "$RW_IQ" "$RW_IQ"/bin/* "$RW_IQ"/ui/* "$RW_IQ"/qml/* "$RUN_IQ" "$RUN_IQ"/qml/* 2>/dev/null | head -n 60 || true
+        chsmack "$RW_IQ" "$RW_IQ"/bin/* "$RW_IQ"/ui/* "$RW_IQ"/qml/* "$RW_IQ"/qml/*/* "$RUN_IQ" "$RUN_IQ"/qml/* "$RUN_IQ"/qml/*/* 2>/dev/null | head -n 90 || true
     fi
     if [ -f "$LOG_DATA/audit/audit.log" ]; then
         echo "-- Recent Smack AVC denials --"
@@ -386,7 +398,7 @@ EOF
     append_section "IONIQAPP-INSTALL.log" "$STAGE/logs/IONIQAPP-INSTALL.log" 24576
     append_section "ioniqapp-boot.log" "$STAGE/logs/ioniqapp-boot.log" 32768
     append_section "ioniqapp.log (tail)" "$STAGE/logs/ioniqapp.log" 65536
-    for _af in ota-block.log precond.log remote-climate.log starkey.log bootlogo.log popup.log can-log.log usb-run.log; do
+    for _af in ota-block.log precond.log remote-climate.log starkey.log sli.log bootlogo.log popup.log can-log.log usb-run.log; do
         append_section "$_af" "$STAGE/logs/$_af" 20480
     done
     append_section "iap2-bridge-boot.log (coexisting CarPlay)" "$STAGE/logs/iap2-bridge-boot.log" 24576

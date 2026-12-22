@@ -325,7 +325,8 @@ static char *patch_menu_page(char *src, const char *ui_base) {
         "\n"
         "            Q_ThemeImage {\n"
         "                anchors.centerIn: parent\n"
-        "                themeSource: defineModel.home_bg_icon_n\n"
+        "                visible: typeof defineModel !== \"undefined\" && !!defineModel.home_bg_icon_n\n"
+        "                themeSource: (typeof defineModel !== \"undefined\" && defineModel.home_bg_icon_n) ? defineModel.home_bg_icon_n : \"\"\n"
         "            }\n"
         "\n"
         "            Q_ThemeImage {\n"
@@ -391,7 +392,20 @@ static char *patch_home_main(char *src, const char *ui_base) {
         "QRootScreen {\n"
         "    property bool ioniqControlOpen: false\n"
         "    property bool ioniqTerminalOpen: false\n"
-        "    property int ioniqStarLastCount: -1\n",
+        "    property int ioniqStarLastCount: -1\n"
+        "    function ioniqCountEmptySlots(p) {\n"
+        "        var m = getPageDisplayListModel(p);\n"
+        "        if (!m) return 0;\n"
+        "        var cnt = 0;\n"
+        "        if (typeof m.count === \"number\") cnt = m.count;\n"
+        "        else if (typeof m.length === \"number\") cnt = m.length;\n"
+        "        var empty = 0;\n"
+        "        for (var i = 0; i < cnt; i++) {\n"
+        "            var it = (typeof m.get === \"function\") ? m.get(i) : m[i];\n"
+        "            if (!(it && it.visible === true)) empty += 1;\n"
+        "        }\n"
+        "        return empty;\n"
+        "    }\n",
         1,
         "QHMI_HomeScreenMain_Advanced.QRootScreen"
     );
@@ -421,6 +435,17 @@ static char *patch_home_main(char *src, const char *ui_base) {
         "                    }\n",
         3,
         "QHMI_HomeScreenMain_Advanced.onItemClicked"
+    );
+    src = replace_exact(
+        src,
+        "        // Checking condition to prevent reload list.\n",
+        "        if (index >= 1 && index < 3 && ioniqCountEmptySlots(index - 1) < 2 && ioniqCountEmptySlots(index) >= 2)\n"
+        "        {\n"
+        "            index = index + 1\n"
+        "        }\n"
+        "        // Checking condition to prevent reload list.\n",
+        1,
+        "QHMI_HomeScreenMain_Advanced.updateDisplayList"
     );
     src = replace_exact(
         src,
@@ -525,13 +550,23 @@ static char *patch_confirm_profile(char *src) {
         1,
         "Confirm_Profile.isPressedConfirm"
     );
-    src = replace_exact(
-        src,
-        "    QThemeImage {\n        id: bg\n",
-        "    QThemeImage {\n        id: bg\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
-        1,
-        "Confirm_Profile.bg"
-    );
+    if (src && count_substr(src, "    QThemeImage {\n        id: bg\n") == 1) {
+        src = replace_exact(
+            src,
+            "    QThemeImage {\n        id: bg\n",
+            "    QThemeImage {\n        id: bg\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+            1,
+            "Confirm_Profile.bg"
+        );
+    } else {
+        src = replace_exact(
+            src,
+            "    Image {\n        id: bg\n",
+            "    Image {\n        id: bg\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
+            1,
+            "Confirm_Profile.bg"
+        );
+    }
     src = replace_exact(
         src,
         "    QItem{\n        id: txtArea\n",
@@ -847,7 +882,7 @@ static char *patch_confirm_simple(char *src) {
     return replace_last_brace(src, auto_block, 0, "Screen_AppStandbyClock_Confirm.qml");
 }
 
-/* ---- 5. Statusbar/qml_eco3.0/main.qml -------------------------------------- */
+/* ---- 5. Statusbar/qml_{eco3.0,new2.0,genesis}/main.qml --------------------- */
 static char *patch_statusbar(char *src, const char *ui_base) {
     if (!src) return NULL;
     const char *anchors[4] = {
@@ -865,6 +900,9 @@ static char *patch_statusbar(char *src, const char *ui_base) {
             return NULL;
         }
     }
+
+    int is_eco3 = count_substr(src, "TextColorEco3DayNormal") > 0;
+    int is_new2 = !is_eco3 && (count_substr(src, "TextColorNewDayNormal") > 0);
 
     static const char *btn_fmt =
         "\n"
@@ -890,9 +928,7 @@ static char *patch_statusbar(char *src, const char *ui_base) {
         "            anchors.fill: iqBar%sIcon\n"
         "            source: iqBar%sIcon\n"
         "            opacity: iqBar%s.busy ? 0.45 : 1.0\n"
-        "            color: iqBar%sArea.pressed\n"
-        "                   ? (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayPress : SttBar_ConstantModel.TextColorEco3NightPress)\n"
-        "                   : (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayNormal : SttBar_ConstantModel.TextColorEco3NightNormal)\n"
+        "            color: %s\n"
         "        }\n"
         "\n"
         "        MouseArea {\n"
@@ -919,13 +955,30 @@ static char *patch_statusbar(char *src, const char *ui_base) {
         "        }\n"
         "    }\n";
 
+    char c1[512], c2[512];
+    if (is_eco3) {
+        snprintf(c1, sizeof(c1),
+                 "iqBarPrecondArea.pressed ? (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayPress : SttBar_ConstantModel.TextColorEco3NightPress) : (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayNormal : SttBar_ConstantModel.TextColorEco3NightNormal)");
+        snprintf(c2, sizeof(c2),
+                 "iqBarCarplayArea.pressed ? (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayPress : SttBar_ConstantModel.TextColorEco3NightPress) : (AppStatusbarModel.dayNightMode ? SttBar_ConstantModel.TextColorEco3DayNormal : SttBar_ConstantModel.TextColorEco3NightNormal)");
+    } else if (is_new2) {
+        /* Kia (getBuyer === 0) uses a dark status bar day & night; Hyundai new2.0 switches Day/Night */
+        snprintf(c1, sizeof(c1),
+                 "AppStatusbarModel.getBuyer === 0 ? (iqBarPrecondArea.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewNightNormal) : (AppStatusbarModel.dayNightMode ? (iqBarPrecondArea.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewDayNormal) : (iqBarPrecondArea.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewNightNormal))");
+        snprintf(c2, sizeof(c2),
+                 "AppStatusbarModel.getBuyer === 0 ? (iqBarCarplayArea.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewNightNormal) : (AppStatusbarModel.dayNightMode ? (iqBarCarplayArea.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewDayNormal) : (iqBarCarplayArea.pressed ? SttBar_ConstantModel.TextColorNewGui4ThPress : SttBar_ConstantModel.TextColorNewNightNormal))");
+    } else {
+        snprintf(c1, sizeof(c1), "SttBar_ConstantModel.TextColorGenesisNormal");
+        snprintf(c2, sizeof(c2), "SttBar_ConstantModel.TextColorGenesisNormal");
+    }
+
     char b1[4096], b2[4096], both[8192];
     int n1 = snprintf(
         b1, sizeof(b1), btn_fmt,
         "Precond", "Precond",
         "Math.min(date.x + date.paintedWidth + 100 - width / 2, rightList.x - width - 8)",
         "Precond", ui_base, "bar_precond.png",
-        "Precond", "Precond", "Precond", "Precond",
+        "Precond", "Precond", "Precond", c1,
         "Precond", "Precond", "Precond", "Precond",
         "/api/precond/toggle", "extra=bar",
         "Precond", "Precond"
@@ -935,7 +988,7 @@ static char *patch_statusbar(char *src, const char *ui_base) {
         "Carplay", "Carplay",
         "voiceBTN.visible ? Math.min(iqBarPrecond.x + width, rightList.x - width - 8) : 660 - width / 2",
         "Carplay", ui_base, "bar_carplay.png",
-        "Carplay", "Carplay", "Carplay", "Carplay",
+        "Carplay", "Carplay", "Carplay", c2,
         "Carplay", "Carplay", "Carplay", "Carplay",
         "/api/carplay/front", "",
         "Carplay", "Carplay"
@@ -945,7 +998,7 @@ static char *patch_statusbar(char *src, const char *ui_base) {
         return NULL;
     }
     snprintf(both, sizeof(both), "%s%s", b1, b2);
-    return replace_last_brace(src, both, 1, "Statusbar/qml_eco3.0/main.qml");
+    return replace_last_brace(src, both, 1, "Statusbar/main.qml");
 }
 
 int main(int argc, char **argv) {

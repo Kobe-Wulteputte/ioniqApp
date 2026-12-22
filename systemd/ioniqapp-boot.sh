@@ -1,5 +1,9 @@
 #!/bin/sh
 # ioniqapp-boot.sh - Boot-time bind-mount + localhost daemons launcher for IONIQ Control & Terminal.
+# Supports all Gen5W_L QML theme trees automatically:
+#   - eco3.0  (Hyundai EVs: IONIQ 5, IONIQ 6, Inster, Kona EV)  -> -gui:3
+#   - new2.0  (Kia Niro, Sportage, EV6, Ceed, Sorento & Hyundai new2.0) -> -gui:1
+#   - genesis (Genesis Gen5W_L) -> -gui:2
 # Safe & 100% reversible: never writes to the read-only rootfs; refuses stale QML after firmware updates.
 set -u
 
@@ -12,19 +16,7 @@ ALT_STAGE=/tmp/ioniqapp-qml
 LOG=/tmp/ioniqapp-boot.log
 PIDFILE=/run/ioniqappd.pid
 TERMPID=/run/ioniqtermd.pid
-
-DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
-DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
-DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
-DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
-DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
-
-SRC_MENU="$BASE/qml/QMenuPageNoDrag.qml"
-SRC_HOME="$BASE/qml/QHMI_HomeScreenMain_Advanced.qml"
-SRC_CPROF="$BASE/qml/Screen_AppStandbyClock_Confirm_Profile.qml"
-SRC_CSIMP="$BASE/qml/Screen_AppStandbyClock_Confirm.qml"
-SRC_SBAR="$BASE/qml/Statusbar_main.qml"
-META="$BASE/qml/qml_stock.sha256"
+THEMES="eco3.0 new2.0 genesis"
 
 log() {
     printf '[%s] %s\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" "$*" >> "$LOG" 2>/dev/null || true
@@ -50,88 +42,150 @@ label_floor() {
     return 0
 }
 
-# Stage QML onto tmpfs (/run/ioniqapp/qml, fallback /tmp/ioniqapp-qml) before bind-mounting.
+set_theme_paths() {
+    _th=$1
+    case "$_th" in
+        eco3.0)
+            TH_HOME_DIR=/app/share/AppHomeScreen/qml_eco3.0
+            TH_STBY_DIR=/app/share/AppStandbyClock/qml_eco3.0
+            TH_SBAR_DIR=/app/share/Statusbar/qml_eco3.0
+            ;;
+        new2.0)
+            TH_HOME_DIR=/app/share/AppHomeScreen/qml_new2.0
+            TH_STBY_DIR=/app/share/AppStandbyClock/new_qml
+            TH_SBAR_DIR=/app/share/Statusbar/qml_new2.0
+            ;;
+        genesis)
+            TH_HOME_DIR=/app/share/AppHomeScreen/qml_genesis
+            TH_STBY_DIR=/app/share/AppStandbyClock/qml_genesis
+            TH_SBAR_DIR=/app/share/Statusbar/qml_genesis
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    DST_MENU="$TH_HOME_DIR/component/QMenuPageNoDrag.qml"
+    DST_HOME="$TH_HOME_DIR/HomeScreen/QHMI_HomeScreenMain_Advanced.qml"
+    DST_CPROF="$TH_STBY_DIR/Screen_AppStandbyClock_Confirm_Profile.qml"
+    DST_CSIMP="$TH_STBY_DIR/Screen_AppStandbyClock_Confirm.qml"
+    DST_SBAR="$TH_SBAR_DIR/main.qml"
+
+    TH_QML_DIR="$BASE/qml/$_th"
+    SRC_MENU="$TH_QML_DIR/QMenuPageNoDrag.qml"
+    SRC_HOME="$TH_QML_DIR/QHMI_HomeScreenMain_Advanced.qml"
+    SRC_CPROF="$TH_QML_DIR/Screen_AppStandbyClock_Confirm_Profile.qml"
+    SRC_CSIMP="$TH_QML_DIR/Screen_AppStandbyClock_Confirm.qml"
+    SRC_SBAR="$TH_QML_DIR/Statusbar_main.qml"
+    META="$TH_QML_DIR/qml_stock.sha256"
+    return 0
+}
+
+# Stage QML onto tmpfs (/run/ioniqapp/qml/<theme>, fallback /tmp/ioniqapp-qml/<theme>) before bind-mounting.
 # /rw_data lives on /dev/mapper/rw_data_enc whose systemd .device unit is inactive (dead),
 # causing systemd to immediately auto-unmount runtime bind-mounts backed by /dev/mapper/rw_data_enc.
 stage_qml_file() {
     src=$1; base_name=$2; dir=$3
+    _p1=$(dirname "$dir")
+    _p2=$(dirname "$_p1")
     mkdir -p "$dir" 2>/dev/null || return 1
-    chmod 755 "$(dirname "$dir")" "$dir" 2>/dev/null || true
+    chmod 755 "$_p2" "$_p1" "$dir" 2>/dev/null || true
     cp -f "$src" "$dir/$base_name" 2>> "$LOG" || return 1
     chmod 644 "$dir/$base_name" 2>/dev/null || true
-    label_floor "$(dirname "$dir")" "$dir" "$dir/$base_name" || return 1
+    label_floor "$_p2" "$_p1" "$dir" "$dir/$base_name" || return 1
     return 0
 }
 
 safe_bind_qml() {
-    src=$1; dst=$2; expected_sha=$3; name=$4
+    _th=$1; src=$2; dst=$3; expected_sha=$4; name=$5
     [ -f "$src" ] && [ -f "$dst" ] || return 0
     if is_mounted "$dst"; then
-        log "$name already bound"
+        log "[$_th] $name already bound"
         return 0
     fi
     if [ "${SKIP_SHA_CHECK:-0}" != "1" ]; then
         if [ -z "$expected_sha" ]; then
-            log "REFUSED $name: missing expected stock sha in $META"
+            log "REFUSED [$_th] $name: missing expected stock sha in $META"
             return 1
         fi
         cur=$(sha_of "$dst")
         if [ "$cur" != "$expected_sha" ]; then
-            log "REFUSED $name: stock sha $cur != expected $expected_sha"
+            log "REFUSED [$_th] $name: stock sha $cur != expected $expected_sha"
             return 1
         fi
     fi
-    if stage_qml_file "$src" "$name" "$STAGE"; then
-        if mount --bind "$STAGE/$name" "$dst" 2>> "$LOG"; then
+    if stage_qml_file "$src" "$name" "$STAGE/$_th"; then
+        if mount --bind "$STAGE/$_th/$name" "$dst" 2>> "$LOG"; then
             mount -o remount,ro,bind "$dst" 2>/dev/null || true
-            log "bound $name (via /run tmpfs, ro)"
+            log "bound [$_th] $name (via /run tmpfs, ro)"
         else
-            log "ERROR $name: mount --bind from $STAGE failed"
+            log "ERROR [$_th] $name: mount --bind from $STAGE/$_th failed"
             return 1
         fi
-    elif stage_qml_file "$src" "$name" "$ALT_STAGE"; then
-        if mount --bind "$ALT_STAGE/$name" "$dst" 2>> "$LOG"; then
+    elif stage_qml_file "$src" "$name" "$ALT_STAGE/$_th"; then
+        if mount --bind "$ALT_STAGE/$_th/$name" "$dst" 2>> "$LOG"; then
             mount -o remount,ro,bind "$dst" 2>/dev/null || true
-            log "bound $name (via /tmp tmpfs, ro)"
+            log "bound [$_th] $name (via /tmp tmpfs, ro)"
         else
-            log "ERROR $name: mount --bind from $ALT_STAGE failed"
+            log "ERROR [$_th] $name: mount --bind from $ALT_STAGE/$_th failed"
             return 1
         fi
     else
-        log "ERROR $name: failed to stage onto tmpfs"
+        log "ERROR [$_th] $name: failed to stage onto tmpfs"
         return 1
     fi
 }
 
 do_bind_confirm() {
-    STOCK_CONFIRM_PROFILE_SHA=""
-    STOCK_CONFIRM_SHA=""
-    [ -f "$META" ] && . "$META"
-    label_floor "$BASE/qml" "$META" "$SRC_CPROF" "$SRC_CSIMP"
-    safe_bind_qml "$SRC_CPROF" "$DST_CPROF" "$STOCK_CONFIRM_PROFILE_SHA" "Screen_AppStandbyClock_Confirm_Profile.qml"
-    safe_bind_qml "$SRC_CSIMP" "$DST_CSIMP" "$STOCK_CONFIRM_SHA" "Screen_AppStandbyClock_Confirm.qml"
+    for _t in $THEMES; do
+        set_theme_paths "$_t" || continue
+        [ -f "$DST_CPROF" ] || continue
+        STOCK_CONFIRM_PROFILE_SHA=""
+        STOCK_CONFIRM_SHA=""
+        [ -f "$META" ] && . "$META"
+        label_floor "$BASE/qml" "$TH_QML_DIR" "$META" "$SRC_CPROF" "$SRC_CSIMP" || true
+        safe_bind_qml "$_t" "$SRC_CPROF" "$DST_CPROF" "$STOCK_CONFIRM_PROFILE_SHA" "Screen_AppStandbyClock_Confirm_Profile.qml" || true
+        safe_bind_qml "$_t" "$SRC_CSIMP" "$DST_CSIMP" "$STOCK_CONFIRM_SHA" "Screen_AppStandbyClock_Confirm.qml" || true
+    done
     return 0
 }
 
 do_unbind_confirm() {
-    while is_mounted "$DST_CPROF"; do umount -l "$DST_CPROF" 2>/dev/null || break; done
-    while is_mounted "$DST_CSIMP"; do umount -l "$DST_CSIMP" 2>/dev/null || break; done
+    for _t in $THEMES; do
+        set_theme_paths "$_t" || continue
+        while is_mounted "$DST_CPROF"; do umount -l "$DST_CPROF" 2>/dev/null || break; done
+        while is_mounted "$DST_CSIMP"; do umount -l "$DST_CSIMP" 2>/dev/null || break; done
+    done
     log "unbound Confirm QMLs (if mounted)"
     return 0
 }
 
 do_bind_statusbar() {
-    STOCK_STATUSBAR_SHA=""
-    [ -f "$META" ] && . "$META"
-    label_floor "$BASE/qml" "$META" "$SRC_SBAR"
-    safe_bind_qml "$SRC_SBAR" "$DST_SBAR" "$STOCK_STATUSBAR_SHA" "Statusbar_main.qml"
+    for _t in $THEMES; do
+        set_theme_paths "$_t" || continue
+        [ -f "$DST_SBAR" ] && [ -f "$SRC_SBAR" ] || continue
+        STOCK_STATUSBAR_SHA=""
+        [ -f "$META" ] && . "$META"
+        label_floor "$BASE/qml" "$TH_QML_DIR" "$META" "$SRC_SBAR" || true
+        safe_bind_qml "$_t" "$SRC_SBAR" "$DST_SBAR" "$STOCK_STATUSBAR_SHA" "Statusbar_main.qml" || true
+    done
     return 0
 }
 
 do_unbind_statusbar() {
-    while is_mounted "$DST_SBAR"; do umount -l "$DST_SBAR" 2>/dev/null || break; done
-    log "unbound Statusbar QML (if mounted)"
+    for _t in $THEMES; do
+        set_theme_paths "$_t" || continue
+        while is_mounted "$DST_SBAR"; do umount -l "$DST_SBAR" 2>/dev/null || break; done
+    done
+    log "unbound Statusbar QMLs (if mounted)"
     return 0
+}
+
+unbind_all_home() {
+    for _t in $THEMES; do
+        set_theme_paths "$_t" || continue
+        while is_mounted "$DST_HOME"; do umount -l "$DST_HOME" 2>/dev/null || break; done
+        while is_mounted "$DST_MENU"; do umount -l "$DST_MENU" 2>/dev/null || break; done
+    done
 }
 
 do_start() {
@@ -140,49 +194,62 @@ do_start() {
         return 0
     fi
 
-    mkdir -p "$BASE/home" "$BASE/logs" "$BASE/logs/can" /run/ioniqapp 2>/dev/null || true
+    mkdir -p "$BASE/qml" "$BASE/home" "$BASE/logs" "$BASE/logs/can" /run/ioniqapp 2>/dev/null || true
     rm -rf /tmp/ioniqapp-wifi.lock 2>/dev/null || true
+    # Clean up legacy pre-v2.3.0 flat /rw_data/ioniqapp/qml/*.qml files if present
+    rm -f "$BASE/qml"/*.qml "$BASE/qml/qml_stock.sha256" 2>/dev/null || true
+
     chmod 755 "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" "$BASE/logs" "$BASE/logs/can" /run/ioniqapp 2>/dev/null || true
-    chmod 644 "$BASE/ui"/* "$BASE/qml"/* 2>/dev/null || true
+    chmod 644 "$BASE/ui"/* 2>/dev/null || true
     chmod 755 "$BASE/bin"/* 2>/dev/null || true
     label_floor "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" "$BASE/logs" "$BASE/logs/can" /run/ioniqapp \
-        "$BASE/ui"/* "$BASE/qml"/* "$BASE/bin"/* || true
+        "$BASE/ui"/* "$BASE/bin"/* || true
 
-    STOCK_MENU_SHA=""
-    STOCK_HOME_SHA=""
-    STOCK_CONFIRM_PROFILE_SHA=""
-    STOCK_CONFIRM_SHA=""
-    STOCK_STATUSBAR_SHA=""
-    [ -f "$META" ] && . "$META"
+    # Auto-generate or refresh on-car patched QML per theme if missing or after a compatible firmware OTA
+    for _t in $THEMES; do
+        set_theme_paths "$_t" || continue
+        [ -f "$DST_MENU" ] && [ -f "$DST_HOME" ] || continue
 
-    # Auto-generate or refresh on-car patched QML if missing or after a compatible firmware OTA
-    NEED_QML_PATCH=0
-    if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ]; then
-        NEED_QML_PATCH=1
-    elif ! is_mounted "$DST_MENU" && ! is_mounted "$DST_HOME"; then
-        [ "$(sha_of "$DST_MENU")" != "$STOCK_MENU_SHA" ] && NEED_QML_PATCH=1
-        [ "$(sha_of "$DST_HOME")" != "$STOCK_HOME_SHA" ] && NEED_QML_PATCH=1
-    fi
-    if [ "$NEED_QML_PATCH" = "1" ] && [ -x "$BASE/bin/ioniq-qmlpatch" ]; then
-        while is_mounted "$DST_HOME"; do umount -l "$DST_HOME" 2>/dev/null || break; done
-        while is_mounted "$DST_MENU"; do umount -l "$DST_MENU" 2>/dev/null || break; done
-        do_unbind_confirm
-        do_unbind_statusbar
-        _stby_dir=""; [ -d /app/share/AppStandbyClock/qml_eco3.0 ] && _stby_dir=/app/share/AppStandbyClock/qml_eco3.0
-        _sbar_dir=""; [ -d /app/share/Statusbar/qml_eco3.0 ] && _sbar_dir=/app/share/Statusbar/qml_eco3.0
-        _ptmp=/tmp/ioniqapp-qmlpatch.$$
-        if "$BASE/bin/ioniq-qmlpatch" /app/share/AppHomeScreen/qml_eco3.0 "$_ptmp" "$_stby_dir" "$_sbar_dir" >> "$LOG" 2>&1; then
-            mkdir -p "$BASE/qml" 2>/dev/null || true
-            cp -f "$_ptmp"/* "$BASE/qml/" 2>> "$LOG" || true
-            chmod 644 "$BASE/qml"/* 2>/dev/null || true
-            label_floor "$BASE/qml" "$BASE/qml"/* || true
-            . "$META"
-            log "on-car QML patch generated/refreshed cleanly"
-        else
-            log "WARN: on-car QML patch failed (incompatible firmware anchors) - keeping stock UI"
+        STOCK_MENU_SHA=""
+        STOCK_HOME_SHA=""
+        STOCK_CONFIRM_PROFILE_SHA=""
+        STOCK_CONFIRM_SHA=""
+        STOCK_STATUSBAR_SHA=""
+        [ -f "$META" ] && . "$META"
+
+        NEED_QML_PATCH=0
+        if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ]; then
+            NEED_QML_PATCH=1
+        elif ! is_mounted "$DST_MENU" && ! is_mounted "$DST_HOME"; then
+            [ "$(sha_of "$DST_MENU")" != "$STOCK_MENU_SHA" ] && NEED_QML_PATCH=1
+            [ "$(sha_of "$DST_HOME")" != "$STOCK_HOME_SHA" ] && NEED_QML_PATCH=1
         fi
-        rm -rf "$_ptmp" 2>/dev/null || true
-    fi
+        if [ "$NEED_QML_PATCH" = "1" ] && [ -x "$BASE/bin/ioniq-qmlpatch" ]; then
+            while is_mounted "$DST_HOME"; do umount -l "$DST_HOME" 2>/dev/null || break; done
+            while is_mounted "$DST_MENU"; do umount -l "$DST_MENU" 2>/dev/null || break; done
+            while is_mounted "$DST_CPROF"; do umount -l "$DST_CPROF" 2>/dev/null || break; done
+            while is_mounted "$DST_CSIMP"; do umount -l "$DST_CSIMP" 2>/dev/null || break; done
+            while is_mounted "$DST_SBAR"; do umount -l "$DST_SBAR" 2>/dev/null || break; done
+            _stby_dir=""; [ -d "$TH_STBY_DIR" ] && _stby_dir="$TH_STBY_DIR"
+            _sbar_dir=""; [ -d "$TH_SBAR_DIR" ] && _sbar_dir="$TH_SBAR_DIR"
+            _ptmp="/tmp/ioniqapp-qmlpatch.$_t.$$"
+            if "$BASE/bin/ioniq-qmlpatch" "$TH_HOME_DIR" "$_ptmp" "$_stby_dir" "$_sbar_dir" >> "$LOG" 2>&1; then
+                mkdir -p "$TH_QML_DIR" 2>/dev/null || true
+                chmod 755 "$TH_QML_DIR" 2>/dev/null || true
+                cp -f "$_ptmp"/* "$TH_QML_DIR/" 2>> "$LOG" || true
+                chmod 644 "$TH_QML_DIR"/* 2>/dev/null || true
+                label_floor "$BASE/qml" "$TH_QML_DIR" "$TH_QML_DIR"/* || true
+                log "[$_t] on-car QML patch generated/refreshed cleanly"
+            else
+                log "WARN [$_t]: on-car QML patch failed (incompatible firmware anchors) - keeping stock UI for $_t"
+            fi
+            rm -rf "$_ptmp" 2>/dev/null || true
+        elif [ -d "$TH_QML_DIR" ]; then
+            chmod 755 "$TH_QML_DIR" 2>/dev/null || true
+            chmod 644 "$TH_QML_DIR"/* 2>/dev/null || true
+            label_floor "$TH_QML_DIR" "$TH_QML_DIR"/* || true
+        fi
+    done
 
     # Self-heal boot_attempts guard: if >= 2 consecutive boots failed to keep AppHomeScreen alive,
     # skip QML bind-mounts so the unit boots cleanly to stock UI (daemons still start for recovery).
@@ -197,9 +264,16 @@ do_start() {
         label_floor "$ATTEMPTS_FILE" || true
         sync 2>/dev/null || true
 
-        # Bind Home Grid QML
-        safe_bind_qml "$SRC_MENU" "$DST_MENU" "$STOCK_MENU_SHA" "QMenuPageNoDrag.qml" || true
-        safe_bind_qml "$SRC_HOME" "$DST_HOME" "$STOCK_HOME_SHA" "QHMI_HomeScreenMain_Advanced.qml" || true
+        # Bind Home Grid QML across all present themes (eco3.0, new2.0, genesis)
+        for _t in $THEMES; do
+            set_theme_paths "$_t" || continue
+            [ -f "$DST_MENU" ] && [ -f "$DST_HOME" ] && [ -f "$META" ] || continue
+            STOCK_MENU_SHA=""
+            STOCK_HOME_SHA=""
+            . "$META"
+            safe_bind_qml "$_t" "$SRC_MENU" "$DST_MENU" "$STOCK_MENU_SHA" "QMenuPageNoDrag.qml" || true
+            safe_bind_qml "$_t" "$SRC_HOME" "$DST_HOME" "$STOCK_HOME_SHA" "QHMI_HomeScreenMain_Advanced.qml" || true
+        done
 
         # Conditionally bind Auto-Confirm QML ONLY when enabled (/rw_data/ioniqapp/skip_confirm)
         if [ -f "$BASE/skip_confirm" ]; then
@@ -209,7 +283,7 @@ do_start() {
         fi
 
         # Conditionally bind Statusbar Quick-Action QML (enabled by default unless no_statusbar exists)
-        if [ ! -f "$BASE/no_statusbar" ] && [ -f "$SRC_SBAR" ]; then
+        if [ ! -f "$BASE/no_statusbar" ]; then
             do_bind_statusbar || true
         else
             do_unbind_statusbar
@@ -228,6 +302,7 @@ do_start() {
             ( sleep 35; if pidof AppHomeScreen >/dev/null 2>&1; then printf "0\n" > "$ATTEMPTS_FILE" 2>/dev/null && chsmack -a "_" "$ATTEMPTS_FILE" 2>/dev/null || true; fi ) </dev/null >/dev/null 2>&1 &
         fi
     fi
+
     # 1. Start ioniqappd (:8787)
     if [ ! -f "$PIDFILE" ] || ! kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
         pkill -x ioniqappd 2>/dev/null || true
@@ -261,6 +336,7 @@ do_start() {
     [ -x "$BASE/bin/ioniq-ota.sh" ] && /bin/sh "$BASE/bin/ioniq-ota.sh" restart >/dev/null 2>&1 || true
     [ -x "$BASE/bin/ioniq-starkey.sh" ] && /bin/sh "$BASE/bin/ioniq-starkey.sh" restart >/dev/null 2>&1 || true
     [ -x "$BASE/bin/ioniq-rclimate.sh" ] && /bin/sh "$BASE/bin/ioniq-rclimate.sh" restart >/dev/null 2>&1 || true
+    [ -x "$BASE/bin/ioniq-sli.sh" ] && /bin/sh "$BASE/bin/ioniq-sli.sh" restart >/dev/null 2>&1 || true
     return 0
 }
 
@@ -286,7 +362,7 @@ do_stop() {
     pkill -9 -x ioniqtermd 2>/dev/null || true
 
     # Stop Tier 1/2 background watchers & active sessions cleanly
-    for _pf in /run/ioniqapp/ota.pgid /run/ioniqapp/starkey.pgid /run/ioniqapp/rclimate.pgid /run/ioniqapp/precond.pid /run/ioniqapp/canlog.pid; do
+    for _pf in /run/ioniqapp/ota.pgid /run/ioniqapp/starkey.pgid /run/ioniqapp/rclimate.pgid /run/ioniqapp/sli.pgid /run/ioniqapp/precond.pid /run/ioniqapp/canlog.pid; do
         if [ -f "$_pf" ]; then
             _p=$(cat "$_pf" 2>/dev/null || echo "")
             [ -n "$_p" ] && { kill -TERM "-$_p" 2>/dev/null || kill "$_p" 2>/dev/null || true; }
@@ -294,8 +370,7 @@ do_stop() {
         fi
     done
 
-    while is_mounted "$DST_HOME"; do umount -l "$DST_HOME" 2>/dev/null || break; done
-    while is_mounted "$DST_MENU"; do umount -l "$DST_MENU" 2>/dev/null || break; done
+    unbind_all_home
     while is_mounted /app/bin/hyundaiENew.mp4; do umount -l /app/bin/hyundaiENew.mp4 2>/dev/null || break; done
     do_unbind_confirm
     do_unbind_statusbar

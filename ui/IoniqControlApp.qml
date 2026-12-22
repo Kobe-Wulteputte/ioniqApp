@@ -94,6 +94,9 @@ Rectangle {
     property string otaLastCheck: "none"
     property string starKeyMode: "off"
     property bool starKeyWatcher: false
+    property string sliMode: "off"
+    property bool sliWatcher: false
+    property string sliLastEvent: "none"
     property string rcSeats: "off"
     property bool rcLogEnabled: false
     property bool rcWatcher: false
@@ -358,6 +361,11 @@ Rectangle {
             if (d.starkey) {
                 starKeyMode = d.starkey.mode || "off";
                 starKeyWatcher = !!d.starkey.watcher;
+            }
+            if (d.sli) {
+                sliMode = d.sli.mode || "off";
+                sliWatcher = !!d.sli.watcher;
+                sliLastEvent = d.sli.last_event || "none";
             }
             if (d.rclimate) {
                 rcSeats = d.rclimate.seats || "off";
@@ -719,6 +727,12 @@ Rectangle {
     function starModeLabel(m) {
         if (m === "control") return "IONIQ Control";
         if (m === "precond") return tr("Precondiz.", "Pre-cond.");
+        return "Off";
+    }
+
+    function sliModeLabel(m) {
+        if (m === "can4ae") return "CAN 4AE";
+        if (m === "oem") return "OEM";
         return "Off";
     }
 
@@ -2061,6 +2075,12 @@ Rectangle {
                             }
                         }
 
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+
                         MouseArea {
                             id: rowSbMa; anchors.fill: parent
                             onClicked: {
@@ -2075,6 +2095,101 @@ Rectangle {
                                         tr("Attivazione pulsanti barra...", "Enabling status bar buttons..."),
                                         "/api/statusbar/enable", ""
                                     );
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 6: EU UNECE Speed Limit Info on Ignition (SLI)
+                    Rectangle {
+                        width: parent.width; height: 112
+                        color: "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: sliSegRow.left; anchors.rightMargin: 16
+                            spacing: 4
+
+                            Text {
+                                text: tr("Info Limite Velocita (SLI) all'avvio", "Speed Limit Info (SLI) on Ignition")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 29
+                            }
+                            Text {
+                                text: sliMode === "can4ae"
+                                      ? (tr("CAN 0x04AE + OEM (1 impulso ad ogni accensione · ultimo: ", "CAN 0x04AE + OEM (1-shot per ignition · last: ") + sliLastEvent + ")")
+                                      : (sliMode === "oem"
+                                         ? (tr("OEM D-Bus vrSetISLA (1 impulso ad ogni accensione · ultimo: ", "OEM D-Bus vrSetISLA (1-shot per ignition · last: ") + sliLastEvent + ")")
+                                         : tr("Off — avviso acustico limite velocita EU UNECE di serie", "Off — stock EU UNECE speed limit warning on startup"))
+                                color: sliMode !== "off" ? cAccent : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 19
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Row {
+                            id: sliSegRow
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { val: "off",    label: "Off",     w: 76 },
+                                    { val: "oem",    label: "OEM",     w: 88 },
+                                    { val: "can4ae", label: "CAN 4AE", w: 122 }
+                                ]
+                                delegate: Rectangle {
+                                    width: modelData.w; height: 56; radius: 12
+                                    property bool sel: appRoot.sliMode === modelData.val
+                                    color: sel ? cAccent : (sliMa.pressed ? cBtnPressed : cBtnBg)
+                                    border.color: sel ? cAccent : cBtnBorder
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: parent.sel ? "#FFFFFF" : cText
+                                        font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                        font.pixelSize: 21
+                                    }
+                                    MouseArea {
+                                        id: sliMa; anchors.fill: parent
+                                        onClicked: {
+                                            playBeep();
+                                            runAction(
+                                                tr("Configurazione SLI...", "Configuring SLI mode..."),
+                                                "/api/sli/mode", "extra=" + modelData.val
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 84; height: 56; radius: 12
+                                color: sliTestMa.pressed ? cBtnPressed : cBtnBg
+                                border.color: sliTestMa.pressed ? cAccent : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: tr("Test", "Test")
+                                    color: sliTestMa.pressed ? cAccent : cText
+                                    font.family: "HKMC_FONT_R"
+                                    font.pixelSize: 21
+                                }
+                                MouseArea {
+                                    id: sliTestMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Invio comando SLI...", "Sending SLI pulse..."),
+                                            "/api/sli/trigger", ""
+                                        );
+                                    }
                                 }
                             }
                         }
@@ -2105,7 +2220,7 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: parent.width; height: 238; radius: 14
+                        width: parent.width; height: 266; radius: 14
                         color: cCardBg
                         border.color: cDividerStrong
                         border.width: 1
@@ -2113,19 +2228,20 @@ Rectangle {
                         Column {
                             anchors.fill: parent
                             anchors.leftMargin: 18; anchors.rightMargin: 18
-                            anchors.topMargin: 14; anchors.bottomMargin: 14
-                            spacing: 8
+                            anchors.topMargin: 13; anchors.bottomMargin: 13
+                            spacing: 6
 
                             Repeater {
                                 model: [
                                     { k: tr("Precondizionamento", "Pre-conditioning"), v: precondRunning ? (tr("ATTIVO (", "ACTIVE (") + Math.floor(precondElapsed / 60) + "m)") : tr("Spento", "Off"), hi: precondRunning },
                                     { k: tr("Sedili clima remoto", "Remote seat heat"), v: seatLevelLabel(rcSeats), hi: rcSeats !== "off" },
                                     { k: tr("Tasto Stella (★)", "Star (★) button"), v: starModeLabel(starKeyMode), hi: starKeyMode !== "off" },
+                                    { k: tr("Limite Velocita (SLI)", "Speed Limit Info"), v: sliModeLabel(sliMode), hi: sliMode !== "off" },
                                     { k: tr("Barra di stato", "Status bar icons"), v: statusBarBound ? tr("Montata (tmpfs)", "Bound (tmpfs)") : (statusBarEnabled ? tr("Armata", "Armed") : "Off"), hi: statusBarBound },
                                     { k: tr("Blocco OTA", "OTA guard"), v: otaEnabled ? (tr("ATTIVO (", "ON (") + otaClientState + ")") : "Off", hi: otaEnabled }
                                 ]
                                 delegate: Row {
-                                    width: parent.width
+                                    width: parent ? parent.width : 0
                                     Text {
                                         width: parent.width * 0.54
                                         text: modelData.k
@@ -3598,7 +3714,7 @@ Rectangle {
                                         { k: tr("Cache locale (.mp4)", "Cached custom .mp4"), v: bootLogoCachedBytes > 0 ? formatBytes(bootLogoCachedBytes) : tr("Vuota", "Empty"), hi: bootLogoCachedBytes > 0 }
                                     ]
                                     delegate: Row {
-                                        width: parent.width
+                                        width: parent ? parent.width : 0
                                         Text {
                                             width: parent.width * 0.48
                                             text: modelData.k

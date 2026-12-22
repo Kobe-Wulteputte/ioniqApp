@@ -61,6 +61,7 @@ release: daemon termd qmlpatch check-abi icons
 	cp backend/ioniq-precond.sh $(STAGE)/bin/ioniq-precond.sh
 	cp backend/ioniq-ota.sh $(STAGE)/bin/ioniq-ota.sh
 	cp backend/ioniq-starkey.sh $(STAGE)/bin/ioniq-starkey.sh
+	cp backend/ioniq-sli.sh $(STAGE)/bin/ioniq-sli.sh
 	cp backend/ioniq-rclimate.sh $(STAGE)/bin/ioniq-rclimate.sh
 	cp backend/ioniq-canlog.sh $(STAGE)/bin/ioniq-canlog.sh
 	cp backend/ioniq-bootlogo.sh $(STAGE)/bin/ioniq-bootlogo.sh

@@ -33,6 +33,16 @@ for _m in \
     /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
     /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
     /app/share/Statusbar/qml_eco3.0/main.qml \
+    /app/share/AppHomeScreen/qml_new2.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+    /app/share/AppHomeScreen/qml_new2.0/component/QMenuPageNoDrag.qml \
+    /app/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm_Profile.qml \
+    /app/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm.qml \
+    /app/share/Statusbar/qml_new2.0/main.qml \
+    /app/share/AppHomeScreen/qml_genesis/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+    /app/share/AppHomeScreen/qml_genesis/component/QMenuPageNoDrag.qml \
+    /app/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm_Profile.qml \
+    /app/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm.qml \
+    /app/share/Statusbar/qml_genesis/main.qml \
     /app/bin/hyundaiENew.mp4; do
     while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
 done
@@ -73,22 +83,45 @@ fi
 chmod 755 "$TMP/ioniqapp/bin/ioniq-qmlpatch"
 command -v chsmack >/dev/null 2>&1 && chsmack -a "_" "$TMP/ioniqapp/bin/ioniq-qmlpatch" 2>/dev/null || true
 
-DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
-DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
-DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
-DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
-DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
 WAS_INSTALLED=0
 [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && WAS_INSTALLED=1
 
-for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP" "$DST_SBAR"; do
+for _m in \
+    /app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+    /app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml \
+    /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
+    /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
+    /app/share/Statusbar/qml_eco3.0/main.qml \
+    /app/share/AppHomeScreen/qml_new2.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+    /app/share/AppHomeScreen/qml_new2.0/component/QMenuPageNoDrag.qml \
+    /app/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm_Profile.qml \
+    /app/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm.qml \
+    /app/share/Statusbar/qml_new2.0/main.qml \
+    /app/share/AppHomeScreen/qml_genesis/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+    /app/share/AppHomeScreen/qml_genesis/component/QMenuPageNoDrag.qml \
+    /app/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm_Profile.qml \
+    /app/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm.qml \
+    /app/share/Statusbar/qml_genesis/main.qml; do
     while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
 done
 
-STBY_DIR=""; [ -d /app/share/AppStandbyClock/qml_eco3.0 ] && STBY_DIR=/app/share/AppStandbyClock/qml_eco3.0
-SBAR_DIR=""; [ -d /app/share/Statusbar/qml_eco3.0 ] && SBAR_DIR=/app/share/Statusbar/qml_eco3.0
 QML_TMP="$TMP/qml_patched"
-if ! "$TMP/ioniqapp/bin/ioniq-qmlpatch" /app/share/AppHomeScreen/qml_eco3.0 "$QML_TMP" "$STBY_DIR" "$SBAR_DIR"; then
+mkdir -p "$QML_TMP"
+PATCHED_THEMES=0
+for _t in eco3.0 new2.0 genesis; do
+    case "$_t" in
+        eco3.0)  _hd=/app/share/AppHomeScreen/qml_eco3.0; _sd=/app/share/AppStandbyClock/qml_eco3.0; _bd=/app/share/Statusbar/qml_eco3.0 ;;
+        new2.0)  _hd=/app/share/AppHomeScreen/qml_new2.0; _sd=/app/share/AppStandbyClock/new_qml; _bd=/app/share/Statusbar/qml_new2.0 ;;
+        genesis) _hd=/app/share/AppHomeScreen/qml_genesis; _sd=/app/share/AppStandbyClock/qml_genesis; _bd=/app/share/Statusbar/qml_genesis ;;
+    esac
+    [ -f "$_hd/component/QMenuPageNoDrag.qml" ] && [ -f "$_hd/HomeScreen/QHMI_HomeScreenMain_Advanced.qml" ] || continue
+    [ -d "$_sd" ] || _sd=""
+    [ -d "$_bd" ] || _bd=""
+    if "$TMP/ioniqapp/bin/ioniq-qmlpatch" "$_hd" "$QML_TMP/$_t" "$_sd" "$_bd"; then
+        PATCHED_THEMES=$((PATCHED_THEMES + 1))
+    fi
+done
+if [ "$PATCHED_THEMES" -eq 0 ]; then
     echo "REFUSED: stock QML anchor verification failed - unit untouched" >&2
     [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true
     rm -rf "$TMP"
@@ -99,6 +132,7 @@ fi
 [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh stop 2>/dev/null || true
 
 mkdir -p /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home
+rm -rf /rw_data/ioniqapp/qml/* 2>/dev/null || true
 for f in "$TMP/ioniqapp/bin/"*; do
     [ -f "$f" ] || continue
     bn=${f##*/}
@@ -107,13 +141,13 @@ for f in "$TMP/ioniqapp/bin/"*; do
     mv -f "/rw_data/ioniqapp/bin/$bn.new" "/rw_data/ioniqapp/bin/$bn"
 done
 cp -f "$TMP/ioniqapp/ui/"* /rw_data/ioniqapp/ui/
-cp -f "$QML_TMP/"* /rw_data/ioniqapp/qml/
-chmod 755 /rw_data/ioniqapp/bin/*
-chmod 644 /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*
+cp -rf "$QML_TMP/"* /rw_data/ioniqapp/qml/
+chmod 755 /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/qml/* 2>/dev/null || true
+chmod 644 /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*/* 2>/dev/null || true
 printf "0\n" > /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
 chmod 644 /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
 if command -v chsmack >/dev/null 2>&1; then
-    for _p in /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home /rw_data/ioniqapp/boot_attempts /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*; do
+    for _p in /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home /rw_data/ioniqapp/boot_attempts /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/* /rw_data/ioniqapp/qml/*/*; do
         [ -e "$_p" ] && chsmack -a "_" "$_p" 2>/dev/null || true
     done
 fi

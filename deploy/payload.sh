@@ -111,6 +111,16 @@ if has_marker uninstall-ioniqapp || has_marker uninstall-all || has_marker unins
         /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
         /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
         /app/share/Statusbar/qml_eco3.0/main.qml \
+        /app/share/AppHomeScreen/qml_new2.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+        /app/share/AppHomeScreen/qml_new2.0/component/QMenuPageNoDrag.qml \
+        /app/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm_Profile.qml \
+        /app/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm.qml \
+        /app/share/Statusbar/qml_new2.0/main.qml \
+        /app/share/AppHomeScreen/qml_genesis/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+        /app/share/AppHomeScreen/qml_genesis/component/QMenuPageNoDrag.qml \
+        /app/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm_Profile.qml \
+        /app/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm.qml \
+        /app/share/Statusbar/qml_genesis/main.qml \
         /app/bin/hyundaiENew.mp4; do
         while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
     done
@@ -242,47 +252,88 @@ if [ "$DO_DEPLOY" = "1" ]; then
     fi
     command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$PATCHER" 2>/dev/null || true
 
-    DST_MENU=/app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml
-    DST_HOME=/app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml
-    DST_CPROF=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml
-    DST_CSIMP=/app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml
-    DST_SBAR=/app/share/Statusbar/qml_eco3.0/main.qml
-
-    if [ ! -f "$DST_MENU" ] || [ ! -f "$DST_HOME" ]; then
+    if [ ! -f /app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml ] && \
+       [ ! -f /app/share/AppHomeScreen/qml_new2.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml ] && \
+       [ ! -f /app/share/AppHomeScreen/qml_genesis/HomeScreen/QHMI_HomeScreenMain_Advanced.qml ]; then
         rm -f "$PATCHER" 2>/dev/null || true
-        log "REFUSED: unsupported head unit (missing /app/share/AppHomeScreen/qml_eco3.0) - unit untouched"
+        log "REFUSED: unsupported head unit (missing /app/share/AppHomeScreen/qml_{eco3.0,new2.0,genesis}) - unit untouched"
         exit 1
     fi
 
     WAS_INSTALLED=0
     [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && WAS_INSTALLED=1
 
-    # Unmount any existing QML overlays so ioniq-qmlpatch inspects genuine stock QML on '/'
-    for _m in "$DST_HOME" "$DST_MENU" "$DST_CPROF" "$DST_CSIMP" "$DST_SBAR"; do
+    # Unmount any existing QML overlays across all 3 themes so ioniq-qmlpatch inspects genuine stock QML on '/'
+    for _m in \
+        /app/share/AppHomeScreen/qml_eco3.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+        /app/share/AppHomeScreen/qml_eco3.0/component/QMenuPageNoDrag.qml \
+        /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml \
+        /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm.qml \
+        /app/share/Statusbar/qml_eco3.0/main.qml \
+        /app/share/AppHomeScreen/qml_new2.0/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+        /app/share/AppHomeScreen/qml_new2.0/component/QMenuPageNoDrag.qml \
+        /app/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm_Profile.qml \
+        /app/share/AppStandbyClock/new_qml/Screen_AppStandbyClock_Confirm.qml \
+        /app/share/Statusbar/qml_new2.0/main.qml \
+        /app/share/AppHomeScreen/qml_genesis/HomeScreen/QHMI_HomeScreenMain_Advanced.qml \
+        /app/share/AppHomeScreen/qml_genesis/component/QMenuPageNoDrag.qml \
+        /app/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm_Profile.qml \
+        /app/share/AppStandbyClock/qml_genesis/Screen_AppStandbyClock_Confirm.qml \
+        /app/share/Statusbar/qml_genesis/main.qml; do
         while grep -qF " $_m " /proc/mounts 2>/dev/null; do umount -l "$_m" 2>/dev/null || break; done
     done
 
-    STBY_DIR=""; [ -d /app/share/AppStandbyClock/qml_eco3.0 ] && STBY_DIR=/app/share/AppStandbyClock/qml_eco3.0
-    SBAR_DIR=""; [ -d /app/share/Statusbar/qml_eco3.0 ] && SBAR_DIR=/app/share/Statusbar/qml_eco3.0
     QML_TMP=/tmp/.iq-patched-qml.$$
     rm -rf "$QML_TMP"
+    mkdir -p "$QML_TMP"
+    PATCHED_THEMES=0
+    PATCH_FAILED=0
 
-    if ! "$PATCHER" /app/share/AppHomeScreen/qml_eco3.0 "$QML_TMP" "$STBY_DIR" "$SBAR_DIR" >> "$LOG" 2>&1; then
-        rm -f "$PATCHER" 2>/dev/null || true
+    for _t in eco3.0 new2.0 genesis; do
+        case "$_t" in
+            eco3.0)
+                _hd=/app/share/AppHomeScreen/qml_eco3.0
+                _sd=/app/share/AppStandbyClock/qml_eco3.0
+                _bd=/app/share/Statusbar/qml_eco3.0
+                ;;
+            new2.0)
+                _hd=/app/share/AppHomeScreen/qml_new2.0
+                _sd=/app/share/AppStandbyClock/new_qml
+                _bd=/app/share/Statusbar/qml_new2.0
+                ;;
+            genesis)
+                _hd=/app/share/AppHomeScreen/qml_genesis
+                _sd=/app/share/AppStandbyClock/qml_genesis
+                _bd=/app/share/Statusbar/qml_genesis
+                ;;
+        esac
+        [ -f "$_hd/component/QMenuPageNoDrag.qml" ] && [ -f "$_hd/HomeScreen/QHMI_HomeScreenMain_Advanced.qml" ] || continue
+        [ -d "$_sd" ] || _sd=""
+        [ -d "$_bd" ] || _bd=""
+        if "$PATCHER" "$_hd" "$QML_TMP/$_t" "$_sd" "$_bd" >> "$LOG" 2>&1; then
+            PATCHED_THEMES=$((PATCHED_THEMES + 1))
+            log "patched theme $_t OK"
+        else
+            PATCH_FAILED=$((PATCH_FAILED + 1))
+            log "WARN: theme $_t anchor check failed"
+        fi
+    done
+
+    rm -f "$PATCHER" 2>/dev/null || true
+    if [ "$PATCHED_THEMES" -eq 0 ]; then
         rm -rf "$QML_TMP" 2>/dev/null || true
-        log "REFUSED: stock QML anchor verification failed on this firmware - unit untouched"
+        log "REFUSED: stock QML anchor verification failed on this firmware (0 themes matched) - unit untouched"
         [ "$WAS_INSTALLED" = "1" ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh start 2>/dev/null || true
         notify_popup "IONIQ Tools - Unsupported Firmware" "Stock QML anchors did not match. No changes were made (see IONIQAPP-INSTALL.log)."
         exit 1
     fi
-    rm -f "$PATCHER" 2>/dev/null || true
-    log "preflight & on-car QML anchor patch OK"
+    log "preflight & on-car QML anchor patch OK (themes=$PATCHED_THEMES failed=$PATCH_FAILED)"
 
     # Stop previous daemons cleanly (waits for exit + SIGKILL) before replacing files
     [ -x /rw_data/ioniqapp/bin/ioniqapp-boot.sh ] && /bin/sh /rw_data/ioniqapp/bin/ioniqapp-boot.sh stop 2>/dev/null || true
 
     mkdir -p /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home
-    rm -rf /rw_data/ioniqapp/omp /rw_data/ioniqapp/bin/omp 2>/dev/null || true
+    rm -rf /rw_data/ioniqapp/omp /rw_data/ioniqapp/bin/omp /rw_data/ioniqapp/qml/* 2>/dev/null || true
 
     # Atomic binary copy (avoids ETXTBSY even if an old binary inode is still mapped)
     COPY_OK=1
@@ -295,19 +346,19 @@ if [ "$DO_DEPLOY" = "1" ]; then
         fi
     done
     cp -f "$usb_root/ioniqapp/ui/"* /rw_data/ioniqapp/ui/ || COPY_OK=0
-    cp -f "$QML_TMP/"* /rw_data/ioniqapp/qml/ || COPY_OK=0
+    cp -rf "$QML_TMP/"* /rw_data/ioniqapp/qml/ || COPY_OK=0
     rm -rf "$QML_TMP" 2>/dev/null || true
     if [ "$COPY_OK" != "1" ]; then
         log "ERROR: file copy failed - keeping marker intact"
         exit 1
     fi
 
-    chmod 755 /rw_data/ioniqapp/bin/*
-    chmod 644 /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*
+    chmod 755 /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/qml/* 2>/dev/null || true
+    chmod 644 /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*/* 2>/dev/null || true
     printf '0\n' > /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
     chmod 644 /rw_data/ioniqapp/boot_attempts 2>/dev/null || true
     if command -v chsmack >/dev/null 2>&1; then
-        for _p in /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home /rw_data/ioniqapp/boot_attempts /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/*; do
+        for _p in /rw_data/ioniqapp /rw_data/ioniqapp/bin /rw_data/ioniqapp/ui /rw_data/ioniqapp/qml /rw_data/ioniqapp/home /rw_data/ioniqapp/boot_attempts /rw_data/ioniqapp/bin/* /rw_data/ioniqapp/ui/* /rw_data/ioniqapp/qml/* /rw_data/ioniqapp/qml/*/*; do
             [ -e "$_p" ] && chsmack -a '_' "$_p" 2>/dev/null || true
         done
     fi

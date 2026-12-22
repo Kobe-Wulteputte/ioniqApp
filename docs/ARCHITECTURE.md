@@ -11,10 +11,10 @@ This document captures the platform constraints, firmware internals, and hard-wo
 When a runtime `mount --bind /rw_data/... /app/share/...` is executed directly from `/rw_data`, systemd parses `/proc/self/mountinfo`, creates a transient `.mount` unit with `BindsTo=dev-mapper-rw_data_enc.device`, sees the `.device` unit is dead, and **immediately unmounts the bind-mount within milliseconds**.
 
 **Solution (`systemd/ioniqapp-boot.sh`):**
-1. Verify the target stock QML SHA-256 against `/rw_data/ioniqapp/qml/qml_stock.sha256` (fail-closed).
-2. Copy the patched QML onto `tmpfs` at `/run/ioniqapp/qml/` (fallback `/tmp/ioniqapp-qml/`).
+1. Patch & verify each present Gen5W_L QML theme tree (`eco3.0` for `-gui:3` Hyundai EVs, `new2.0` / `new_qml` for `-gui:1` Kia & Hyundai `new2.0`, `genesis` for `-gui:2` Genesis) against `/rw_data/ioniqapp/qml/<theme>/qml_stock.sha256` (fail-closed).
+2. Copy the patched QML onto `tmpfs` at `/run/ioniqapp/qml/<theme>/` (fallback `/tmp/ioniqapp-qml/<theme>/`).
 3. Apply Smack floor label `_` (`chsmack -a '_'`).
-4. Bind-mount from `tmpfs` onto `/app/share/...`. Because `What=tmpfs` carries no `.device` dependency, mounts persist for the entire boot session.
+4. Bind-mount read-only from `tmpfs` onto `/app/share/...`. Because `What=tmpfs` carries no `.device` dependency, mounts persist for the entire boot session across Hyundai, Kia, and Genesis UIs.
 
 ---
 

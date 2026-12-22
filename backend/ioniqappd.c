@@ -556,6 +556,10 @@ static void handle_client(int cfd) {
         action = "ota_disable";
     } else if (strcmp(path, "/api/starkey/mode") == 0) {
         action = "starkey_mode";
+    } else if (strcmp(path, "/api/sli/mode") == 0) {
+        action = "sli_mode";
+    } else if (strcmp(path, "/api/sli/trigger") == 0) {
+        action = "sli_trigger";
     } else if (strcmp(path, "/api/rclimate/seats") == 0) {
         action = "rclimate_seats";
     } else if (strcmp(path, "/api/rclimate/log") == 0) {

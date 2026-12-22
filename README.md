@@ -2,12 +2,12 @@
 
 # IONIQ Tools (`ioniqApp`)
 
-**Native OOTB Control Suite & Terminal for Hyundai Gen5W_L (`eco3.0`, `1920×720`)**
+**Native OOTB Control Suite & Terminal for Hyundai, Kia & Genesis Gen5W_L (`1920×720`)**
 
-*Seamless Home Grid apps for Wireless CarPlay, SSH, Wi-Fi management, Auto-Confirm boot disclaimer, and a real PTY terminal — indistinguishable from factory Hyundai UI, with zero rootfs modifications.*
+*Seamless Home Grid apps for Wireless CarPlay, SSH, Wi-Fi management, EU Speed Limit Info (SLI), Auto-Confirm boot disclaimer, and a real PTY terminal — works across Hyundai (`eco3.0` & `new2.0`), Kia (`new2.0`), and Genesis (`qml_genesis`) with zero rootfs modifications.*
 
-[![Target](https://img.shields.io/badge/Target-Hyundai%20Gen5W__L%20(260128%20%7C%20260820)-00A4E4?style=flat-square)](docs/ARCHITECTURE.md)
-[![UI](https://img.shields.io/badge/UI-Qt%205.4%20QML%20eco3.0%20(1920x720)-14D4B6?style=flat-square)](#screenshots)
+[![Target](https://img.shields.io/badge/Target-Hyundai%20%7C%20Kia%20%7C%20Genesis%20Gen5W__L%20(260128%20%7C%20260820)-00A4E4?style=flat-square)](docs/ARCHITECTURE.md)
+[![UI](https://img.shields.io/badge/UI-Qt%205.4%20QML%20(eco3.0%20%7C%20new2.0%20%7C%20genesis)-14D4B6?style=flat-square)](#screenshots)
 [![Backend](https://img.shields.io/badge/Daemons-Static%20C%20(x86__64%20musl)-334155?style=flat-square)](#architecture)
 [![Security](https://img.shields.io/badge/Smack-UNECE%3D1%20Enforcing-22C55E?style=flat-square)](#safety--reversibility)
 [![Releases](https://img.shields.io/badge/USB%20Packages-Ready--to--Unzip%20(No%20Reboot)-F59E0B?style=flat-square)](https://github.com/LocalPaperAI/ioniqApp/releases/latest)
@@ -26,8 +26,10 @@
 
 Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, official `HKMC_FONT_R` / `HKMC_FONT_B` typography, automatic **Day / Night** theme switching (`AppHomeModel.dayLightSuffix`), and OEM haptic beep feedback:
 
-### 1. IONIQ Control (`v2.0`)
-- **Wireless CarPlay (Live, Zero-Reboot)** — Pause/resume `ioniq6-carplay` (`ap_keeper`, 5 GHz AP, `iap2bt`) on the fly without rebooting while keeping the `libcpaac.so` audio shim loaded, plus Cluster/HUD TBT filter and boot autostart controls.
+### 1. IONIQ Control (`v2.3`)
+- **Hyundai, Kia & Genesis Multi-Theme Support** — Automatically patches and stages all present Gen5W_L QML theme trees (`qml_eco3.0` for IONIQ 5/6/Inster, `qml_new2.0` / `new_qml` for Kia Niro/Sportage/EV6/Ceed/Sorento & Hyundai `new2.0`, and `qml_genesis` for Genesis), including Kia's always-dark status bar palette and automatic Home page expansion when the last page is full.
+- **Wireless CarPlay & Android Auto (Live, Zero-Reboot)** — Pause/resume `addioCable` (`ap_keeper`, 5 GHz AP, `iap2bt`) on the fly without rebooting while keeping the `libcpaac.so` shim loaded, switch wireless modes (`CarPlay + AA`, `CarPlay Only`, `AA Only`), plus Cluster/HUD TBT filter and boot autostart controls.
+- **EU Speed Limit Information (`SLI`) on Ignition** — Event-driven switcher (**`Off` | `OEM` | `CAN 4AE`** + live **`Test`** button) that listens for `ApplicationManager` `ign_status` (`0 → 1`) signals and fires **once per ignition cycle** (both cold starts and warm standby restarts) to switch UNECE acoustic Speed Limit Warning (`SLW`) to visual Speed Limit Information (`SLI`) — zero 15-second CAN polling loops, zero `/` writes, and manual mid-drive changes stay respected.
 - **Auto-Confirm Safety Disclaimer** — Automatically dismisses the boot safety/profile confirmation screen (`AppStandbyClock`) with zero visual flash, while preserving PIN-protected profiles, Valet Mode, First-Run Setup, active calls, and manual **Change User** switching.
 - **Block OTA Updates (Keep Bluelink & SOS)** — Sets `AppDMClient` offline over session D-Bus (`setOFFlineMode(1)`) with a persistent 10 s watcher so Hyundai cannot push an OTA that wipes root/mods — Bluelink, modem, eCall/SOS, and USB updates stay untouched.
 - **Manual Battery Pre-conditioning** — Trigger or cancel E-GMP battery heating on demand via native nav-to-charger CAN frames (`0x4ED` / `0x0C7` to `/dev/ttyS1`, 30 min auto-stop) without entering a charger in stock Navigation.

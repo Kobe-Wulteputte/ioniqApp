@@ -223,7 +223,7 @@ confirm_skip_enabled() {
 }
 
 confirm_is_bound() {
-    grep -q ' /app/share/AppStandbyClock/qml_eco3.0/Screen_AppStandbyClock_Confirm_Profile.qml ' /proc/mounts 2>/dev/null
+    grep -qE ' /app/share/AppStandbyClock/(qml_eco3\.0|new_qml|qml_genesis)/Screen_AppStandbyClock_Confirm_Profile\.qml ' /proc/mounts 2>/dev/null
 }
 
 cmd_confirm_enable() {
@@ -274,13 +274,14 @@ statusbar_enabled() {
 }
 
 statusbar_is_bound() {
-    grep -q ' /app/share/Statusbar/qml_eco3.0/main.qml ' /proc/mounts 2>/dev/null
+    grep -qE ' /app/share/Statusbar/qml_(eco3\.0|new2\.0|genesis)/main\.qml ' /proc/mounts 2>/dev/null
 }
 
 emit_tier12_status_json() {
     _h_pc=$(helper_path ioniq-precond.sh)
     _h_ota=$(helper_path ioniq-ota.sh)
     _h_sk=$(helper_path ioniq-starkey.sh)
+    _h_sli=$(helper_path ioniq-sli.sh)
     _h_rc=$(helper_path ioniq-rclimate.sh)
     _h_can=$(helper_path ioniq-canlog.sh)
     _h_bl=$(helper_path ioniq-bootlogo.sh)
@@ -304,6 +305,13 @@ emit_tier12_status_json() {
     if [ -x "$_h_sk" ]; then
         sk_mode=$(/bin/sh "$_h_sk" state 2>/dev/null || echo "off")
         [ "$(/bin/sh "$_h_sk" watcher_state 2>/dev/null)" = "running" ] && sk_w=true
+    fi
+
+    sli_mode="off"; sli_w=false; sli_last="none"
+    if [ -x "$_h_sli" ]; then
+        sli_mode=$(/bin/sh "$_h_sli" state 2>/dev/null || echo "off")
+        [ "$(/bin/sh "$_h_sli" watcher_state 2>/dev/null)" = "running" ] && sli_w=true
+        sli_last=$(/bin/sh "$_h_sli" last_event 2>/dev/null || echo "none")
     fi
 
     rc_seats="off"; rc_log=false; rc_w=false
@@ -335,10 +343,11 @@ emit_tier12_status_json() {
         bl_usb=$(/bin/sh "$_h_bl" usb_find 2>/dev/null || echo "")
     fi
 
-    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","watcher":%s},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
+    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
         "$pc_run" "$pc_el" \
         "$ota_en" "$ota_w" "$(jesc "$ota_cl")" "$(jesc "$ota_last")" \
         "$(jesc "$sk_mode")" "$sk_w" \
+        "$(jesc "$sli_mode")" "$sli_w" "$(jesc "$sli_last")" \
         "$(jesc "$rc_seats")" "$rc_log" "$rc_w" \
         "$sb_en" "$sb_bd" \
         "$can_run" "$(jesc "$can_file")" "$can_lines" "$can_size" \
@@ -593,6 +602,41 @@ cmd_starkey_mode() {
             precond) printf '{"ok":true,"mode":"precond","message":"Tasto Stella -> Attiva/ferma Precondizionamento batteria."}\n' ;;
             *)       printf '{"ok":true,"mode":"off","message":"Rimappatura tasto Stella disattivata (solo azione di serie)."}\n' ;;
         esac
+    fi
+}
+
+cmd_sli_mode() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-sli.sh)
+    _m=${IQ_EXTRA:-off}
+    case "$_m" in
+        off|oem|can4ae) ;;
+        *) printf '{"ok":false,"error":"invalid_mode","message":"Invalid SLI mode."}\n'; return ;;
+    esac
+    /bin/sh "$_h" "$_m" >/dev/null 2>&1 || true
+    if [ "$lang" = "en" ]; then
+        case "$_m" in
+            oem)    printf '{"ok":true,"mode":"oem","message":"Speed Limit Info on ignition: OEM D-Bus (vrSetISLA) armed."}\n' ;;
+            can4ae) printf '{"ok":true,"mode":"can4ae","message":"Speed Limit Info on ignition: CAN 0x04AE + OEM armed (1-shot per ignition)."}\n' ;;
+            *)      printf '{"ok":true,"mode":"off","message":"Speed Limit Info auto-switch disabled (stock EU warning)."}\n' ;;
+        esac
+    else
+        case "$_m" in
+            oem)    printf '{"ok":true,"mode":"oem","message":"Info Limite Velocita (SLI) all accensione: OEM D-Bus (vrSetISLA) attivo."}\n' ;;
+            can4ae) printf '{"ok":true,"mode":"can4ae","message":"Info Limite Velocita (SLI) all accensione: CAN 0x04AE + OEM attivo (1 impulso per avvio)."}\n' ;;
+            *)      printf '{"ok":true,"mode":"off","message":"Cambio automatico Limite Velocita (SLI) disattivato."}\n' ;;
+        esac
+    fi
+}
+
+cmd_sli_trigger() {
+    lang=$(get_lang)
+    _h=$(helper_path ioniq-sli.sh)
+    res=$(/bin/sh "$_h" trigger 2>/dev/null || echo "err")
+    if [ "$lang" = "en" ]; then
+        printf '{"ok":true,"result":"%s","message":"Speed Limit Information (SLI) single-shot command sent."}\n' "$(jesc "$res")"
+    else
+        printf '{"ok":true,"result":"%s","message":"Impulso Info Limite Velocita (SLI) inviato."}\n' "$(jesc "$res")"
     fi
 }
 
@@ -1323,6 +1367,8 @@ run_mock() {
         ota_enable)        cmd_ota_enable ;;
         ota_disable)       cmd_ota_disable ;;
         starkey_mode)      cmd_starkey_mode ;;
+        sli_mode)          cmd_sli_mode ;;
+        sli_trigger)       cmd_sli_trigger ;;
         rclimate_seats)    cmd_rclimate_seats ;;
         rclimate_log)      cmd_rclimate_log ;;
         statusbar_enable)  cmd_statusbar_enable ;;
@@ -1412,6 +1458,11 @@ resolve_carplay_ssid() {
         *[Ii][Oo][Nn][Ii][Qq]*5*)   printf '%s' "IONIQ5-CarPlay" ;;
         *[Ii][Oo][Nn][Ii][Qq]*6*)   printf '%s' "IONIQ6-CarPlay" ;;
         *[Ee][Vv]6*)                printf '%s' "EV6-CarPlay" ;;
+        *[Nn]iro*)                  printf '%s' "Niro-CarPlay" ;;
+        *[Ss]portage*)              printf '%s' "Sportage-CarPlay" ;;
+        *[Cc]eed*|*[Xx][Cc]eed*)    printf '%s' "Ceed-CarPlay" ;;
+        *[Ss]orento*)               printf '%s' "Sorento-CarPlay" ;;
+        *[Kk]ia*)                   printf '%s' "Kia-CarPlay" ;;
         *[Ii]30*)                   printf '%s' "i30-CarPlay" ;;
         *[Ee]lantra*|*[Aa]vante*)   printf '%s' "Elantra-CarPlay" ;;
         *)                          printf '%s' "Hyundai-CarPlay" ;;
@@ -2576,6 +2627,8 @@ case "$ACTION" in
     ota_enable)            cmd_ota_enable ;;
     ota_disable)           cmd_ota_disable ;;
     starkey_mode)          cmd_starkey_mode ;;
+    sli_mode)              cmd_sli_mode ;;
+    sli_trigger)           cmd_sli_trigger ;;
     rclimate_seats)        cmd_rclimate_seats ;;
     rclimate_log)          cmd_rclimate_log ;;
     statusbar_enable)      cmd_statusbar_enable ;;
