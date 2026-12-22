@@ -2,6 +2,17 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.4.1] — 2026-12-22
+
+### Fixed
+- **Top Status Bar & `★` CarPlay / Android Auto Shortcut (`#5` — reported by `@laserranger3000`, `backend/ioniqapp-ctl.sh`):**
+  - Fixed leading-whitespace matching on `dbus-send` `int32 1` output (`cp= int32 1`) so active CarPlay sessions (`110`) are reliably recognized and brought to the foreground instead of popping `"Projection not connected"`.
+  - Fixed the `ApplicationManager` Android Auto status D-Bus method name (`ask_android_auto_play_enable_status`), enabling active Wireless/Wired Android Auto sessions (`109`) to foreground cleanly too.
+- **Safety Disclaimer Auto-Confirm Disarm on Cold Boot (`#6` — reported by `@laserranger3000`, `backend/ioniq-qmlpatch.c`, `patch/patch_qml.py`):**
+  - Stock `/app/bin/AppStandbyClock` initializes `m_currentPopupID` and `m_appIDFromAppMainFront` to `-1` (`0xFFFFFFFF`), not `0`. Updated the popup and foreground guards from `!== 0` to `> 0` so auto-confirm no longer disarms itself with `"popup"` at `150 ms` on cold boot while still disarming immediately whenever a genuine system popup (`ID > 0`) or manual profile change occurs.
+- **AIO `deploy-all` Install Reboot Delay (`#5`, `deploy/payload.sh`):**
+  - Removed the premature `$usb_root/collect` marker write during a successful `IONIQ-AIO-USB-Install.zip` (`deploy-all`) handoff so `addioCable` proceeds directly to `deploy-all` + head-unit reboot instead of pausing ~60 s for a full log export while `AppHomeScreen` is stopped.
+
 ## [v2.4.0] — 2026-12-22
 
 ### Added

@@ -425,8 +425,7 @@ if [ "$DO_DEPLOY" = "1" ]; then
     fi
 
     if [ "$CARPLAY_DEPLOYING" = "1" ]; then
-        # Arm unified collect marker so next insert collects BOTH reports; hand over to addioCable deploy + reboot!
-        printf '1\n' > "$usb_root/collect" 2>/dev/null || true
+        # Hand over directly to addioCable deploy + reboot (addioCable arms unified `collect` after deploy completes).
         log "DONE: IONIQ Tools staged & ioniqapp.service enabled; handing over to addioCable deploy + reboot"
         "$BB" sync 2>/dev/null || sync 2>/dev/null || true
         chain_next

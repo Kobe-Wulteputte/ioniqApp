@@ -371,7 +371,7 @@ def patch_confirm_profile(src):
             ioniqDisarmAndReveal("isCalling");
             return true;
         }
-        if (AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID !== 0) {
+        if (AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID > 0) {
             ioniqDisarmAndReveal("popup");
             return true;
         }
@@ -414,8 +414,8 @@ def patch_confirm_profile(src):
                 ioniqShowFallbackUi = true;
                 return;
             }
-            if (AppStandbyClockModel.appIDFromAppMainFront !== 10 &&
-                AppStandbyClockModel.appIDFromAppMainFront !== 0) {
+            if (AppStandbyClockModel.appIDFromAppMainFront > 0 &&
+                AppStandbyClockModel.appIDFromAppMainFront !== 10) {
                 stop();
                 ioniqAutoConfirmFallback.stop();
                 ioniqShowFallbackUi = true;
@@ -473,8 +473,8 @@ def patch_confirm_profile(src):
             }
         }
         onAppIDFromAppMainFrontChanged: {
-            if (AppStandbyClockModel.appIDFromAppMainFront !== 10 &&
-                AppStandbyClockModel.appIDFromAppMainFront !== 0) {
+            if (AppStandbyClockModel.appIDFromAppMainFront > 0 &&
+                AppStandbyClockModel.appIDFromAppMainFront !== 10) {
                 // Left foreground cleanly: restore visible default & disarm until next ACC/Power OFF
                 ioniqAutoConfirmPoll.stop();
                 ioniqAutoConfirmFallback.stop();
@@ -549,7 +549,7 @@ def patch_confirm_simple(src):
             ioniqShowFallbackUi = true;
             return;
         }
-        if (AppStandbyClockModel.isCalling || AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID !== 0) {
+        if (AppStandbyClockModel.isCalling || AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID > 0) {
             ioniqShowFallbackUi = true;
             ioniqAutoConfirmSent = true;
             ioniqArmed = false;
@@ -578,15 +578,15 @@ def patch_confirm_simple(src):
                 ioniqShowFallbackUi = true;
                 return;
             }
-            if (AppStandbyClockModel.appIDFromAppMainFront !== 10 &&
-                AppStandbyClockModel.appIDFromAppMainFront !== 0) {
+            if (AppStandbyClockModel.appIDFromAppMainFront > 0 &&
+                AppStandbyClockModel.appIDFromAppMainFront !== 10) {
                 stop();
                 ioniqAutoConfirmFallback.stop();
                 ioniqShowFallbackUi = true;
                 ioniqArmed = false;
                 return;
             }
-            if (AppStandbyClockModel.isCalling || AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID !== 0) {
+            if (AppStandbyClockModel.isCalling || AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID > 0) {
                 stop();
                 ioniqAutoConfirmFallback.stop();
                 ioniqShowFallbackUi = true;
@@ -635,8 +635,8 @@ def patch_confirm_simple(src):
             if (AppStandbyClockModel.isPowerOff) ioniqArmed = true;
         }
         onAppIDFromAppMainFrontChanged: {
-            if (AppStandbyClockModel.appIDFromAppMainFront !== 10 &&
-                AppStandbyClockModel.appIDFromAppMainFront !== 0) {
+            if (AppStandbyClockModel.appIDFromAppMainFront > 0 &&
+                AppStandbyClockModel.appIDFromAppMainFront !== 10) {
                 ioniqAutoConfirmPoll.stop();
                 ioniqAutoConfirmFallback.stop();
                 ioniqShowFallbackUi = true;

@@ -363,31 +363,38 @@ cmd_carplay_front() {
     _en=$(dbus-send --session --print-reply --reply-timeout=3000 \
         --dest=com.lge.hyundai.avn.appmanager /Information \
         com.lge.avn.appmanager.info.ask_carplay_play_enable_status 2>&1 | tail -n 1 | tr -s ' ')
-    if [ "$(echo "$_en")" = "int32 1" ]; then
-        dbus-send --session --print-reply --reply-timeout=3000 \
-            --dest=com.lge.hyundai.avn.appmanager /transition \
-            com.lge.avn.appmanager.screentransition.request \
-            int32:304 int32:110 int32:41 int32:1 int32:0 >/dev/null 2>&1 || true
-        log "carplay_front: requested app 110 foreground"
-        printf '{"ok":true,"connected":true,"message":"%s"}\n' "$(msg carplay_switching)"
-    else
-        _aa_en=$(dbus-send --session --print-reply --reply-timeout=3000 \
-            --dest=com.lge.hyundai.avn.appmanager /Information \
-            com.lge.avn.appmanager.info.ask_androidauto_play_enable_status 2>&1 | tail -n 1 | tr -s ' ')
-        if [ "$(echo "$_aa_en")" = "int32 1" ] || [ -f /run/iap2bt/aa.active ]; then
+    case "$_en" in
+        *"int32 1"*)
             dbus-send --session --print-reply --reply-timeout=3000 \
                 --dest=com.lge.hyundai.avn.appmanager /transition \
                 com.lge.avn.appmanager.screentransition.request \
-                int32:304 int32:109 int32:41 int32:1 int32:0 >/dev/null 2>&1 || true
-            log "carplay_front: requested app 109 (Android Auto) foreground"
-            printf '{"ok":true,"connected":true,"message":"%s"}\n' "$(msg androidauto_switching)"
-        else
-            log "carplay_front: no active CarPlay or Android Auto session (cp=$_en aa=$_aa_en)"
-            if [ -x "$_pop" ]; then
-                run_bg /bin/sh "$_pop" "$(msg projection_none_title)" "$(msg projection_none_body)" 6000
-            fi
-            printf '{"ok":true,"connected":false,"message":"%s"}\n' "$(msg projection_no_phone)"
+                int32:304 int32:110 int32:41 int32:1 int32:0 >/dev/null 2>&1 || true
+            log "carplay_front: requested app 110 foreground"
+            printf '{"ok":true,"connected":true,"message":"%s"}\n' "$(msg carplay_switching)"
+            return
+            ;;
+    esac
+
+    _aa_en=$(dbus-send --session --print-reply --reply-timeout=3000 \
+        --dest=com.lge.hyundai.avn.appmanager /Information \
+        com.lge.avn.appmanager.info.ask_android_auto_play_enable_status 2>&1 | tail -n 1 | tr -s ' ')
+    case "$_aa_en" in
+        *"int32 1"*) _aa_ok=1 ;;
+        *) [ -f /run/iap2bt/aa.active ] && _aa_ok=1 || _aa_ok=0 ;;
+    esac
+    if [ "$_aa_ok" = "1" ]; then
+        dbus-send --session --print-reply --reply-timeout=3000 \
+            --dest=com.lge.hyundai.avn.appmanager /transition \
+            com.lge.avn.appmanager.screentransition.request \
+            int32:304 int32:109 int32:41 int32:1 int32:0 >/dev/null 2>&1 || true
+        log "carplay_front: requested app 109 (Android Auto) foreground"
+        printf '{"ok":true,"connected":true,"message":"%s"}\n' "$(msg androidauto_switching)"
+    else
+        log "carplay_front: no active CarPlay or Android Auto session (cp=$_en aa=$_aa_en)"
+        if [ -x "$_pop" ]; then
+            run_bg /bin/sh "$_pop" "$(msg projection_none_title)" "$(msg projection_none_body)" 6000
         fi
+        printf '{"ok":true,"connected":false,"message":"%s"}\n' "$(msg projection_no_phone)"
     fi
 }
 
