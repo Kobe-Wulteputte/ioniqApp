@@ -437,18 +437,18 @@ sync 2>/dev/null || true
 # ---- 8. Best-effort native head-unit popup (unless suppressed by in-app UI caller) ---------
 show_popup() {
     [ "${COLLECT_NO_POPUP:-0}" = "1" ] && return 0
-    _lang="en"
-    if [ -f "$RW_IQ/settings.conf" ]; then
-        _l=$(sed -n 's/^LANG=//p' "$RW_IQ/settings.conf" 2>/dev/null | tr -d '\r' | head -n 1)
-        [ "$_l" = "it" ] && _lang="it"
-    fi
-    if [ "$_lang" = "it" ]; then
-        _T="IONIQ Tools - Log pronti"
-        _B="Report diagnostico salvato su USB (password e dati privati rimossi). Puoi rimuovere la USB."
-    else
-        _T="IONIQ Tools - Logs Ready"
-        _B="Diagnostic report saved to USB (passwords & private info removed). You can unplug the USB stick now."
-    fi
+    # Language files sit next to this script, or in the installed app; plain English if neither has them
+    _T="IONIQ Tools - Logs Ready"
+    _B="Diagnostic report saved to USB (passwords & private info removed). You can unplug the USB stick now."
+    SETTINGS_FILE="$RW_IQ/settings.conf"
+    for LANG_DIR in "${0%/*}" "$RW_IQ/bin"; do
+        if [ -f "$LANG_DIR/ioniq-lang.sh" ] && [ -f "$LANG_DIR/lang_en.txt" ]; then
+            . "$LANG_DIR/ioniq-lang.sh"
+            _T=$(msg collect_done_title)
+            _B=$(msg collect_done_body)
+            break
+        fi
+    done
     if [ -x "$RW_IQ/bin/ioniq-popup.sh" ]; then
         /bin/sh "$RW_IQ/bin/ioniq-popup.sh" "$_T" "$_B" 10000 >/dev/null 2>&1 || true
         return 0

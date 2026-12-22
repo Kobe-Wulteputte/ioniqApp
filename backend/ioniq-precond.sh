@@ -19,7 +19,8 @@ TTY=${IONIQAPP_TTY:-/dev/ttyS1}
 LOG="$LOGDIR/precond.log"
 PIDF="$RUNDIR/precond.pid"
 TSF="$RUNDIR/precond.ts"
-SETTINGS="$BASE/settings.conf"
+SETTINGS_FILE="$BASE/settings.conf"
+. "${0%/*}/ioniq-lang.sh"
 MAX_S=1800
 
 # Micommanager UART wire frames: AA 04 00 0B <id_hi> <id_lo> 08 <d0..d7> <xor> (pure POSIX octal)
@@ -28,15 +29,6 @@ META_OFF='\252\004\000\013\004\355\010\377\000\000\000\000\377\377\037\244'
 EVT_START='\252\004\000\013\000\307\010\377\000\000\100\003\000\000\000\326'
 EVT_INVALID='\252\004\000\013\000\307\010\377\000\000\340\007\000\000\000\162'
 EVT_CANCEL='\252\004\000\013\000\307\010\377\000\000\000\000\000\000\000\225'
-
-get_lang() {
-    l="en"
-    if [ -f "$SETTINGS" ]; then
-        _v=$(sed -n 's/^LANG=//p' "$SETTINGS" 2>/dev/null | tr -d '\r' | sed -n '1p')
-        case "$_v" in en|it) l="$_v" ;; esac
-    fi
-    echo "$l"
-}
 
 log_pc() {
     printf '[%s] %s\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" "$*" >> "$LOG" 2>/dev/null || true
@@ -146,26 +138,17 @@ case "${1:-state}" in
         ;;
     toggle)
         src=${2:-bar}
-        lang=$(get_lang)
         if is_running; then
             do_stop >/dev/null
             log_pc "toggled OFF from $src"
             [ "$src" = "star" ] && sleep 1.5 2>/dev/null || true
-            if [ "$lang" = "en" ]; then
-                popup "Battery Pre-conditioning Stopped" "Manual battery heating cancelled." 5000
-            else
-                popup "Precondizionamento batteria arrestato" "Riscaldamento manuale batteria annullato." 5000
-            fi
+            popup "$(msg precond_stopped_title)" "$(msg precond_stopped_body)" 5000
             echo "stopped"
         else
             do_start >/dev/null
             log_pc "toggled ON from $src"
             [ "$src" = "star" ] && sleep 1.5 2>/dev/null || true
-            if [ "$lang" = "en" ]; then
-                popup "Battery Pre-conditioning Requested" "Heating starts in ~1 min if pack is below ~21 C (Battery conditioning mode must be ON). Tap again to stop." 8000
-            else
-                popup "Precondizionamento batteria richiesto" "Avvio in ~1 min se batteria sotto ~21 C (modalita condizionamento attiva). Tocca di nuovo per fermare." 8000
-            fi
+            popup "$(msg precond_requested_title)" "$(msg precond_requested_body)" 8000
             echo "started"
         fi
         ;;

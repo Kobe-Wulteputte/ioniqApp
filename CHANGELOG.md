@@ -2,6 +2,14 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **French (`Français`) language:** IONIQ Control UI, touch keyboard, and all backend messages and system pop-ups that already had English and Italian text are now available in French via **Settings → Language** (`LANG=fr` in `/rw_data/ioniqapp/settings.conf`). English remains the default. Backend messages that exist only in Italian are unchanged.
+
+### Changed
+- **One file per language:** translations moved out of the code into `ui/lang_<code>.js` (keyed by the English text) and `backend/lang_<code>.txt` (keyed by message name). `make check-i18n`, also run by `make release`, reports missing or unused texts. To add a language, see `ui/I18n.js`.
+
 ## [v2.2.1] — 2026-12-22
 
 ### Fixed

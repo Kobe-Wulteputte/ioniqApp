@@ -38,7 +38,7 @@ Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, o
 - **Bluelink Remote Climate — Auto-Heat Front Seats** — Automatically turns on Driver + Passenger heated seats (**Low / Med / High**, CAN `0x4A2`) when Bluelink remote climate starts in cold weather without seats requested, plus optional DLT remote-climate logging.
 - **SSH Access (Dropbear `:2222`) & Wi-Fi Manager** — One-tap Dropbear SSH, live `wlan0` telemetry, network scan, saved networks, static `udhcpc`, and full-width OOTB **Touch Keyboard**.
 - **Tools & Diagnostics** — In-app **Log Viewer + 1-Tap USB Export**, **CAN Bus Logger** (DLT `TX`/`RX`/`SIG`/`MCU` capture with 40 MB cap & quick/custom event markers), **Run Script from USB** as root (auto-stages off `noexec` FAT sticks with native completion pop-up), and **Custom Boot Logo & Splash Animation** (switch between built-in Hyundai/N/Genesis/Kia firmware `.mp4` presets or import a custom USB `.mp4` `< 50 MB`, staged on `tmpfs` and bind-mounted read-only onto `/app/bin/hyundaiENew.mp4` before `ApplicationLauncher` with zero `/` writes).
-- **Bilingual Settings (`English` / `Italiano`, English default)** — Instant UI, keyboard, and system pop-up translation persisted in `/rw_data/ioniqapp/settings.conf`.
+- **Multilingual Settings (`English` / `Italiano` / `Français`, English default)** — Instant UI, keyboard, and system pop-up translation persisted in `/rw_data/ioniqapp/settings.conf`.
 
 ### 2. Terminal
 - **Real Linux PTY + VT100/ANSI TrueColor** — Interactive `bash` shell running via `forkpty()`, rendering 16/256/24-bit colors and alt-screen TUIs with `Liberation Mono`.
@@ -102,7 +102,7 @@ Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, o
   <tr>
     <td width="50%">
       <img src="docs/screenshots/settings.jpg" alt="Settings Tab" width="100%">
-      <p align="center"><sub><b>Settings</b> — Persistent English / Italiano language switch & system info</sub></p>
+      <p align="center"><sub><b>Settings</b> — Persistent English / Italiano / Français language switch & system info</sub></p>
     </td>
     <td width="50%">
       <img src="docs/screenshots/boot-direct-home.jpg" alt="Direct boot to Home screen" width="100%">

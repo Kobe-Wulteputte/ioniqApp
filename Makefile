@@ -10,7 +10,7 @@ STAGE := $(BUILD)/release/ioniqapp
 SILVERMONT_FLAGS := -march=silvermont -mcpu=silvermont -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt
 OBJDUMP := $(shell command -v /opt/homebrew/opt/llvm/bin/llvm-objdump || command -v llvm-objdump || command -v objdump || true)
 SHA256_CMD := $(shell command -v shasum >/dev/null 2>&1 && echo "shasum -a 256" || echo "sha256sum")
-.PHONY: all daemon termd qmlpatch check-abi icons qml release packages usb usb-collect usb-uninstall update-ssh vm clean
+.PHONY: all daemon termd qmlpatch check-abi check-i18n icons qml release packages usb usb-collect usb-uninstall update-ssh vm clean
 
 all: release
 
@@ -49,7 +49,11 @@ qml: $(BUILD)
 	python3 patch/patch_qml.py "$(QML_DIR)" "$(BUILD)/qml_patched" "$(STANDBY_QML_DIR)" "$(STATUSBAR_QML_DIR)"
 
 # Zero-proprietary-input release bundle: patches stock QML on-car via static ioniq-qmlpatch
-release: daemon termd qmlpatch check-abi icons
+# Every text must be translated in every language
+check-i18n:
+	python3 scripts/check_i18n.py
+
+release: daemon termd qmlpatch check-abi check-i18n icons
 	rm -rf $(STAGE)
 	mkdir -p $(STAGE)/bin $(STAGE)/ui $(STAGE)/systemd
 	cp $(BUILD)/ioniqappd $(STAGE)/bin/ioniqappd
@@ -58,6 +62,7 @@ release: daemon termd qmlpatch check-abi icons
 	cp backend/ioniqapp-ctl.sh $(STAGE)/bin/ioniqapp-ctl.sh
 	cp backend/collect_logs.sh $(STAGE)/bin/collect_logs.sh
 	cp backend/ioniq-popup.sh $(STAGE)/bin/ioniq-popup.sh
+	cp backend/ioniq-lang.sh backend/lang_*.txt $(STAGE)/bin/
 	cp backend/ioniq-precond.sh $(STAGE)/bin/ioniq-precond.sh
 	cp backend/ioniq-ota.sh $(STAGE)/bin/ioniq-ota.sh
 	cp backend/ioniq-starkey.sh $(STAGE)/bin/ioniq-starkey.sh
@@ -71,6 +76,7 @@ release: daemon termd qmlpatch check-abi icons
 	cp ui/IoniqControlApp.qml $(STAGE)/ui/
 	cp ui/IoniqTerminalApp.qml $(STAGE)/ui/
 	cp ui/TouchKeyboard.qml $(STAGE)/ui/
+	cp ui/I18n.js ui/lang_*.js $(STAGE)/ui/
 	cp $(BUILD)/icon_ioniq_control.png $(STAGE)/ui/
 	cp $(BUILD)/icon_ioniq_terminal.png $(STAGE)/ui/
 	cp $(BUILD)/bar_precond.png $(STAGE)/ui/
