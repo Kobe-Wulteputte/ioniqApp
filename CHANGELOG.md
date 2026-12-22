@@ -2,6 +2,12 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.4.3] — 2026-12-22
+
+### Improved
+- **Diagnostic Log Privacy Redaction (`backend/collect_logs.sh` — reported by `@Adrixop95` in `addioCable#2`):**
+  - Extended `redact_stream` (`--redact-stdin`) to mask BlueZ/`vbtd` D-Bus object-path MACs (`/dev_XX_XX_XX_XX_XX_XX`), hyphenated MACs (`XX-XX-XX-XX-XX-XX`), and 6-byte decimal MAC arrays (`[d0, d1, d2, xx, xx, d5]`), and to redact navigation street names, destinations, maneuver/lane descriptions, and CAN-TP UTF-16LE street frames (`0x6E7` / `0x49B`) across collected logs and DLT extracts.
+
 ## [v2.4.2] — 2026-12-22
 
 ### Fixed
