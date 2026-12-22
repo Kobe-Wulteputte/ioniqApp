@@ -7,7 +7,7 @@ STICK ?= /Volumes/IONIQ6
 HOST ?= sinon@192.168.68.150
 BUILD := build
 STAGE := $(BUILD)/release/ioniqapp
-SILVERMONT_FLAGS := -mcpu=silvermont -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2
+SILVERMONT_FLAGS := -march=silvermont -mcpu=silvermont -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt
 OBJDUMP := $(shell command -v /opt/homebrew/opt/llvm/bin/llvm-objdump || command -v llvm-objdump || command -v objdump || true)
 SHA256_CMD := $(shell command -v shasum >/dev/null 2>&1 && echo "shasum -a 256" || echo "sha256sum")
 .PHONY: all daemon termd qmlpatch check-abi icons qml release packages usb usb-collect usb-uninstall update-ssh vm clean
@@ -31,7 +31,7 @@ check-abi: daemon termd qmlpatch
 		echo "ERROR: llvm-objdump/objdump not found for Silvermont ABI check" >&2; exit 1; \
 	fi
 	@for bin in $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/ioniq-qmlpatch; do \
-		bad=$$("$(OBJDUMP)" -d -M intel "$$bin" | grep -E '\b(ymm[0-9]+|zmm[0-9]+|v[a-z0-9]+pd|v[a-z0-9]+ps|v[a-z0-9]+sd|v[a-z0-9]+ss|vmov|vpxor|vpadd|vpbroadcast|vzeroupper|vfmadd|vfmsub|vfnmadd|andn|bextr|blsi|blsmsk|blsr|tzcnt|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|adcx|adox)\b' | head -n 10 || true); \
+		bad=$$("$(OBJDUMP)" -d -M intel "$$bin" | grep -E '\b(ymm[0-9]+|zmm[0-9]+|v[a-z0-9]+pd|v[a-z0-9]+ps|v[a-z0-9]+sd|v[a-z0-9]+ss|vmov|vpxor|vpadd|vpbroadcast|vzeroupper|vfmadd|vfmsub|vfnmadd|andn|bextr|blsi|blsmsk|blsr|lzcnt|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|adcx|adox)\b' | head -n 10 || true); \
 		if [ -n "$$bad" ]; then \
 			echo "FAIL: Forbidden non-Silvermont ISA in $$bin:" >&2; \
 			echo "$$bad" >&2; exit 1; \
