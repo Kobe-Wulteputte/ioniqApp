@@ -33,7 +33,7 @@ get_lang() {
     l="en"
     if [ -f "$SETTINGS" ]; then
         _v=$(sed -n 's/^LANG=//p' "$SETTINGS" 2>/dev/null | tr -d '\r' | sed -n '1p')
-        case "$_v" in en|it) l="$_v" ;; esac
+        case "$_v" in en|it|fr) l="$_v" ;; esac
     fi
     echo "$l"
 }
@@ -153,6 +153,8 @@ case "${1:-state}" in
             [ "$src" = "star" ] && sleep 1.5 2>/dev/null || true
             if [ "$lang" = "en" ]; then
                 popup "Battery Pre-conditioning Stopped" "Manual battery heating cancelled." 5000
+            elif [ "$lang" = "fr" ]; then
+                popup "Préconditionnement batterie arrêté" "Chauffage manuel de la batterie annulé." 5000
             else
                 popup "Precondizionamento batteria arrestato" "Riscaldamento manuale batteria annullato." 5000
             fi
@@ -163,6 +165,8 @@ case "${1:-state}" in
             [ "$src" = "star" ] && sleep 1.5 2>/dev/null || true
             if [ "$lang" = "en" ]; then
                 popup "Battery Pre-conditioning Requested" "Heating starts in ~1 min if pack is below ~21 C (Battery conditioning mode must be ON). Tap again to stop." 8000
+            elif [ "$lang" = "fr" ]; then
+                popup "Préconditionnement batterie demandé" "Début dans ~1 min si la batterie est sous ~21 C (mode Conditionnement batterie activé requis). Touchez à nouveau pour arrêter." 8000
             else
                 popup "Precondizionamento batteria richiesto" "Avvio in ~1 min se batteria sotto ~21 C (modalita condizionamento attiva). Tocca di nuovo per fermare." 8000
             fi

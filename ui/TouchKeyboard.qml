@@ -9,7 +9,7 @@ Rectangle {
     id: kbRoot
     property bool isDay: true
     property string lang: "en"
-    function t(it, en) { return lang === "en" ? en : it; }
+    function t(it, en, fr) { return lang === "fr" ? fr : (lang === "en" ? en : it); }
 
     property string cBg:          isDay ? "#EAEEF1" : "#151B22"
     property string cBorder:      isDay ? "#C2CCD3" : "#2D3946"
@@ -180,7 +180,7 @@ Rectangle {
                     anchors.leftMargin: 18
                     anchors.rightMargin: 10
                     textFormat: Text.PlainText
-                    text: kbRoot.text.length > 0 ? kbRoot.maskedText() : (kbRoot.placeholderText.length > 0 ? kbRoot.placeholderText : (kbRoot.passwordMode ? t("Inserisci password...", "Enter password...") : t("Inserisci nome rete (SSID)...", "Enter network name (SSID)...")))
+                    text: kbRoot.text.length > 0 ? kbRoot.maskedText() : (kbRoot.placeholderText.length > 0 ? kbRoot.placeholderText : (kbRoot.passwordMode ? t("Inserisci password...", "Enter password...", "Saisir le mot de passe...") : t("Inserisci nome rete (SSID)...", "Enter network name (SSID)...", "Saisir le nom du réseau (SSID)...")))
                     color: kbRoot.text.length > 0 ? cText : cTextSub
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 30
@@ -212,7 +212,7 @@ Rectangle {
                 border.width: kbRoot.showPassword ? 2 : 1
                 Text {
                     anchors.centerIn: parent
-                    text: kbRoot.showPassword ? t("Nascondi", "Hide") : t("Mostra", "Show")
+                    text: kbRoot.showPassword ? t("Nascondi", "Hide", "Masquer") : t("Mostra", "Show", "Afficher")
                     color: kbRoot.showPassword ? cAccent : cText
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 24
@@ -235,7 +235,7 @@ Rectangle {
                 border.width: 1
                 Text {
                     anchors.centerIn: parent
-                    text: t("Pulisci", "Clear")
+                    text: t("Pulisci", "Clear", "Vider")
                     color: cText
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 24
@@ -302,7 +302,7 @@ Rectangle {
                 border.width: (kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? 2 : 1
                 Text {
                     anchors.centerIn: parent
-                    text: kbRoot.capsLock ? "CAPS ON" : (kbRoot.shifted ? t("Maiusc 1x", "Shift 1x") : t("Maiusc", "Shift"))
+                    text: kbRoot.capsLock ? "CAPS ON" : (kbRoot.shifted ? t("Maiusc 1x", "Shift 1x", "Maj 1x") : t("Maiusc", "Shift", "Maj"))
                     color: (kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? cAccent : cText
                     font.family: kbRoot.capsLock ? "HKMC_FONT_B" : "HKMC_FONT_R"
                     font.pixelSize: 25
@@ -360,7 +360,7 @@ Rectangle {
                 border.width: 1
                 Text {
                     anchors.centerIn: parent
-                    text: t("Spazio", "Space")
+                    text: t("Spazio", "Space", "Espace")
                     color: cTextSub
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 25
@@ -382,7 +382,7 @@ Rectangle {
                 border.width: 1
                 Text {
                     anchors.centerIn: parent
-                    text: t("Cancella", "Delete")
+                    text: t("Cancella", "Delete", "Effacer")
                     color: cText
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 25
@@ -405,7 +405,7 @@ Rectangle {
                 border.width: 1
                 Text {
                     anchors.centerIn: parent
-                    text: t("Annulla", "Cancel")
+                    text: t("Annulla", "Cancel", "Annuler")
                     color: cText
                     font.family: "HKMC_FONT_R"
                     font.pixelSize: 25

@@ -195,7 +195,7 @@ get_lang() {
     l="en"
     if [ -f "$SETTINGS_FILE" ]; then
         _v=$(sed -n 's/^LANG=//p' "$SETTINGS_FILE" 2>/dev/null | tr -d '\r' | sed -n '1p')
-        case "$_v" in en|it) l="$_v" ;; esac
+        case "$_v" in en|it|fr) l="$_v" ;; esac
     fi
     echo "$l"
 }
@@ -203,7 +203,7 @@ get_lang() {
 cmd_set_lang() {
     l=${IQ_LANG:-en}
     case "$l" in
-        en|it) ;;
+        en|it|fr) ;;
         *) printf '{"ok":false,"error":"invalid_lang","message":"Unsupported language."}\n'; return ;;
     esac
     mkdir -p "$BASE" 2>/dev/null || true
@@ -213,6 +213,8 @@ cmd_set_lang() {
     sync 2>/dev/null || true
     if [ "$l" = "en" ]; then
         printf '{"ok":true,"lang":"en","message":"Language set to English."}\n'
+    elif [ "$l" = "fr" ]; then
+        printf '{"ok":true,"lang":"fr","message":"Langue réglée sur Français."}\n'
     else
         printf '{"ok":true,"lang":"it","message":"Lingua impostata su Italiano."}\n'
     fi
@@ -236,6 +238,8 @@ cmd_confirm_enable() {
     log "confirm_enable: skip_confirm enabled (bound=$(confirm_is_bound && echo 1 || echo 0))"
     if [ "$(get_lang)" = "en" ]; then
         printf '{"ok":true,"skip_enabled":true,"message":"Auto-confirm enabled for every boot."}\n'
+    elif [ "$(get_lang)" = "fr" ]; then
+        printf '{"ok":true,"skip_enabled":true,"message":"Confirmation auto activée à chaque démarrage."}\n'
     else
         printf '{"ok":true,"skip_enabled":true,"message":"Auto-conferma avviso sicurezza attivata ad ogni avvio."}\n'
     fi
@@ -248,6 +252,8 @@ cmd_confirm_disable() {
     log "confirm_disable: skip_confirm disabled"
     if [ "$(get_lang)" = "en" ]; then
         printf '{"ok":true,"skip_enabled":false,"message":"Auto-confirm disabled (stock disclaimer restored)."}\n'
+    elif [ "$(get_lang)" = "fr" ]; then
+        printf '{"ok":true,"skip_enabled":false,"message":"Confirmation auto désactivée (écran d'\''origine rétabli)."}\n'
     else
         printf '{"ok":true,"skip_enabled":false,"message":"Auto-conferma disattivata (schermata originale ripristinata)."}\n'
     fi
@@ -377,12 +383,16 @@ cmd_carplay_front() {
         if [ -x "$_pop" ]; then
             if [ "$lang" = "en" ]; then
                 run_bg /bin/sh "$_pop" "Apple CarPlay" "No iPhone connected in CarPlay right now." 5000
+            elif [ "$lang" = "fr" ]; then
+                run_bg /bin/sh "$_pop" "Apple CarPlay" "Aucun iPhone connecté à CarPlay pour le moment." 5000
             else
                 run_bg /bin/sh "$_pop" "Apple CarPlay" "Nessun iPhone connesso a CarPlay al momento." 5000
             fi
         fi
         if [ "$lang" = "en" ]; then
             printf '{"ok":true,"connected":false,"message":"No phone in CarPlay."}\n'
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":true,"connected":false,"message":"Aucun téléphone dans CarPlay."}\n'
         else
             printf '{"ok":true,"connected":false,"message":"Nessun iPhone in CarPlay."}\n'
         fi
@@ -400,6 +410,8 @@ cmd_carplay_front() {
         log "carplay_front: requested app 110 foreground"
         if [ "$lang" = "en" ]; then
             printf '{"ok":true,"connected":true,"message":"Switching to Apple CarPlay."}\n'
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":true,"connected":true,"message":"Passage à Apple CarPlay."}\n'
         else
             printf '{"ok":true,"connected":true,"message":"Passaggio ad Apple CarPlay."}\n'
         fi
@@ -415,6 +427,8 @@ cmd_carplay_front() {
             log "carplay_front: requested app 109 (Android Auto) foreground"
             if [ "$lang" = "en" ]; then
                 printf '{"ok":true,"connected":true,"message":"Switching to Android Auto."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":true,"connected":true,"message":"Passage à Android Auto."}\n'
             else
                 printf '{"ok":true,"connected":true,"message":"Passaggio ad Android Auto."}\n'
             fi
@@ -423,12 +437,16 @@ cmd_carplay_front() {
             if [ -x "$_pop" ]; then
                 if [ "$lang" = "en" ]; then
                     run_bg /bin/sh "$_pop" "Projection not connected" "Connect your iPhone or Android phone first, then tap again." 6000
+                elif [ "$lang" = "fr" ]; then
+                    run_bg /bin/sh "$_pop" "Projection non connectée" "Connectez d'abord votre iPhone ou téléphone Android, puis touchez à nouveau." 6000
                 else
                     run_bg /bin/sh "$_pop" "Proiezione non connessa" "Collega prima il tuo iPhone o Android, poi tocca di nuovo." 6000
                 fi
             fi
             if [ "$lang" = "en" ]; then
                 printf '{"ok":true,"connected":false,"message":"No phone connected to CarPlay or Android Auto."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":true,"connected":false,"message":"Aucun téléphone connecté à CarPlay ou Android Auto."}\n'
             else
                 printf '{"ok":true,"connected":false,"message":"Nessun telefono connesso a CarPlay o Android Auto."}\n'
             fi
@@ -463,6 +481,8 @@ cmd_carplay_mode() {
         *)
             if [ "$lang" = "en" ]; then
                 printf '{"ok":false,"error":"invalid_mode","message":"Invalid wireless mode (expected both, carplay, or aa)."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"invalid_mode","message":"Mode sans fil non valide (attendu : both, carplay ou aa)."}\n'
             else
                 printf '{"ok":false,"error":"invalid_mode","message":"Modalita wireless non valida (atteso: both, carplay o aa)."}\n'
             fi
@@ -474,6 +494,8 @@ cmd_carplay_mode() {
         printf '%s\n' "$m" > "$BASE/mock_cp_mode" 2>/dev/null || true
         if [ "$lang" = "en" ]; then
             printf '{"ok":true,"wireless_mode":"%s","reboot_required":false,"message":"Wireless mode set to %s (mock)."}\n' "$m" "$m"
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":false,"message":"Mode sans fil réglé sur %s (mock)."}\n' "$m" "$m"
         else
             printf '{"ok":true,"wireless_mode":"%s","reboot_required":false,"message":"Modalita wireless impostata su %s (mock)."}\n' "$m" "$m"
         fi
@@ -493,12 +515,16 @@ cmd_carplay_mode() {
     if ap_is_actually_running || pidof iap2bt >/dev/null 2>&1; then
         if [ "$lang" = "en" ]; then
             printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Wireless mode saved (%s). Toggle Wireless Projection off/on or reboot to apply."}\n' "$m" "$m"
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Mode sans fil enregistré (%s). Désactivez/réactivez CarPlay sans fil ou redémarrez pour appliquer."}\n' "$m" "$m"
         else
             printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Modalita wireless salvata (%s). Riavvia o spegni/riaccendi CarPlay Wireless per applicare."}\n' "$m" "$m"
         fi
     else
         if [ "$lang" = "en" ]; then
             printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Wireless mode saved (%s). It will apply on next start or reboot."}\n' "$m" "$m"
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Mode sans fil enregistré (%s). Il sera appliqué au prochain lancement ou redémarrage."}\n' "$m" "$m"
         else
             printf '{"ok":true,"wireless_mode":"%s","reboot_required":true,"message":"Modalita wireless salvata (%s). Verra applicata al prossimo avvio o riavvio."}\n' "$m" "$m"
         fi
@@ -511,6 +537,8 @@ cmd_precond_start() {
     res=$(/bin/sh "$_h" start 2>/dev/null || echo "err")
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"running":true,"state":"%s","message":"Battery pre-conditioning requested (starts in ~1 min if pack < 21 C)."}\n' "$(jesc "$res")"
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"running":true,"state":"%s","message":"Préconditionnement batterie demandé (début dans ~1 min si batterie < 21 C)."}\n' "$(jesc "$res")"
     else
         printf '{"ok":true,"running":true,"state":"%s","message":"Precondizionamento batteria richiesto (avvio in ~1 min se batteria < 21 C)."}\n' "$(jesc "$res")"
     fi
@@ -522,6 +550,8 @@ cmd_precond_stop() {
     /bin/sh "$_h" stop >/dev/null 2>&1 || true
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"running":false,"message":"Battery pre-conditioning stopped."}\n'
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"running":false,"message":"Préconditionnement batterie arrêté."}\n'
     else
         printf '{"ok":true,"running":false,"message":"Precondizionamento batteria arrestato."}\n'
     fi
@@ -547,12 +577,16 @@ cmd_precond_toggle() {
     if [ "$res" = "started" ]; then
         if [ "$lang" = "en" ]; then
             printf '{"ok":true,"running":true,"message":"Battery pre-conditioning requested."}\n'
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":true,"running":true,"message":"Préconditionnement batterie demandé."}\n'
         else
             printf '{"ok":true,"running":true,"message":"Precondizionamento batteria richiesto."}\n'
         fi
     else
         if [ "$lang" = "en" ]; then
             printf '{"ok":true,"running":false,"message":"Battery pre-conditioning stopped."}\n'
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":true,"running":false,"message":"Préconditionnement batterie arrêté."}\n'
         else
             printf '{"ok":true,"running":false,"message":"Precondizionamento batteria arrestato."}\n'
         fi
@@ -565,6 +599,8 @@ cmd_ota_enable() {
     res=$(/bin/sh "$_h" on 2>/dev/null || echo "armed")
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"enabled":true,"state":"%s","message":"OTA updates blocked (Bluelink & SOS unaffected)."}\n' "$(jesc "$res")"
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"enabled":true,"state":"%s","message":"Mises à jour OTA bloquées (Bluelink et SOS non affectés)."}\n' "$(jesc "$res")"
     else
         printf '{"ok":true,"enabled":true,"state":"%s","message":"Aggiornamenti OTA bloccati (Bluelink e SOS restano attivi)."}\n' "$(jesc "$res")"
     fi
@@ -576,6 +612,8 @@ cmd_ota_disable() {
     /bin/sh "$_h" off >/dev/null 2>&1 || true
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"enabled":false,"message":"OTA update guard disabled (stock behavior restored)."}\n'
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"enabled":false,"message":"Blocage OTA désactivé (comportement d'\''origine rétabli)."}\n'
     else
         printf '{"ok":true,"enabled":false,"message":"Blocco OTA disattivato (comportamento originale ripristinato)."}\n'
     fi
@@ -595,6 +633,12 @@ cmd_starkey_mode() {
             control) printf '{"ok":true,"mode":"control","message":"Star button -> Open IONIQ Control (set Star to Home in car Settings)."}\n' ;;
             precond) printf '{"ok":true,"mode":"precond","message":"Star button -> Toggle Battery Pre-conditioning."}\n' ;;
             *)       printf '{"ok":true,"mode":"off","message":"Star button remap disabled (stock action only)."}\n' ;;
+        esac
+    elif [ "$lang" = "fr" ]; then
+        case "$_m" in
+            control) printf '{"ok":true,"mode":"control","message":"Bouton Étoile -> Ouvrir IONIQ Control (réglez Étoile sur Accueil dans les Paramètres du véhicule)."}\n' ;;
+            precond) printf '{"ok":true,"mode":"precond","message":"Bouton Étoile -> Activer/arrêter le préconditionnement batterie."}\n' ;;
+            *)       printf '{"ok":true,"mode":"off","message":"Réaffectation du bouton Étoile désactivée (action d'\''origine uniquement)."}\n' ;;
         esac
     else
         case "$_m" in
@@ -620,6 +664,12 @@ cmd_sli_mode() {
             can4ae) printf '{"ok":true,"mode":"can4ae","message":"Speed Limit Info on ignition: CAN 0x04AE + OEM armed (1-shot per ignition)."}\n' ;;
             *)      printf '{"ok":true,"mode":"off","message":"Speed Limit Info auto-switch disabled (stock EU warning)."}\n' ;;
         esac
+    elif [ "$lang" = "fr" ]; then
+        case "$_m" in
+            oem)    printf '{"ok":true,"mode":"oem","message":"Limite de vitesse (SLI) au contact : OEM D-Bus (vrSetISLA) activé."}\n' ;;
+            can4ae) printf '{"ok":true,"mode":"can4ae","message":"Limite de vitesse (SLI) au contact : CAN 0x04AE + OEM activé (1 envoi par contact)."}\n' ;;
+            *)      printf '{"ok":true,"mode":"off","message":"Bascule auto de la limite de vitesse (SLI) désactivée (alerte UE d'\''origine)."}\n' ;;
+        esac
     else
         case "$_m" in
             oem)    printf '{"ok":true,"mode":"oem","message":"Info Limite Velocita (SLI) all accensione: OEM D-Bus (vrSetISLA) attivo."}\n' ;;
@@ -635,6 +685,8 @@ cmd_sli_trigger() {
     res=$(/bin/sh "$_h" trigger 2>/dev/null || echo "err")
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"result":"%s","message":"Speed Limit Information (SLI) single-shot command sent."}\n' "$(jesc "$res")"
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"result":"%s","message":"Commande limite de vitesse (SLI) envoyée."}\n' "$(jesc "$res")"
     else
         printf '{"ok":true,"result":"%s","message":"Impulso Info Limite Velocita (SLI) inviato."}\n' "$(jesc "$res")"
     fi
@@ -655,6 +707,13 @@ cmd_rclimate_seats() {
             7) printf '{"ok":true,"seats":"7","message":"Remote climate front seat heating: Medium (level 2)."}\n' ;;
             8) printf '{"ok":true,"seats":"8","message":"Remote climate front seat heating: High (level 3)."}\n' ;;
             *) printf '{"ok":true,"seats":"off","message":"Remote climate front seat heating: OFF."}\n' ;;
+        esac
+    elif [ "$lang" = "fr" ]; then
+        case "$_lvl" in
+            6) printf '{"ok":true,"seats":"6","message":"Chauffage sièges avant (clim à distance) : Bas (niveau 1)."}\n' ;;
+            7) printf '{"ok":true,"seats":"7","message":"Chauffage sièges avant (clim à distance) : Moyen (niveau 2)."}\n' ;;
+            8) printf '{"ok":true,"seats":"8","message":"Chauffage sièges avant (clim à distance) : Haut (niveau 3)."}\n' ;;
+            *) printf '{"ok":true,"seats":"off","message":"Chauffage sièges avant (clim à distance) : DÉSACTIVÉ."}\n' ;;
         esac
     else
         case "$_lvl" in
@@ -678,6 +737,9 @@ cmd_rclimate_log() {
     if [ "$lang" = "en" ]; then
         [ "$_v" = "on" ] && printf '{"ok":true,"log_enabled":true,"message":"Remote climate logging enabled."}\n' \
                          || printf '{"ok":true,"log_enabled":false,"message":"Remote climate logging disabled."}\n'
+    elif [ "$lang" = "fr" ]; then
+        [ "$_v" = "on" ] && printf '{"ok":true,"log_enabled":true,"message":"Log clim à distance activé."}\n' \
+                         || printf '{"ok":true,"log_enabled":false,"message":"Log clim à distance désactivé."}\n'
     else
         [ "$_v" = "on" ] && printf '{"ok":true,"log_enabled":true,"message":"Log clima remoto attivato."}\n' \
                          || printf '{"ok":true,"log_enabled":false,"message":"Log clima remoto disattivato."}\n'
@@ -691,6 +753,8 @@ cmd_statusbar_enable() {
     sync 2>/dev/null || true
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"enabled":true,"message":"Status bar shortcuts enabled (active on newly launched apps & next boot)."}\n'
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"enabled":true,"message":"Raccourcis de la barre d'\''état activés (actifs dans les nouvelles apps et au prochain démarrage)."}\n'
     else
         printf '{"ok":true,"enabled":true,"message":"Pulsanti rapidi barra di stato attivati (attivi sulle nuove app e al prossimo avvio)."}\n'
     fi
@@ -705,6 +769,8 @@ cmd_statusbar_disable() {
     sync 2>/dev/null || true
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"enabled":false,"message":"Status bar shortcuts disabled (stock bar restored on reload/reboot)."}\n'
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"enabled":false,"message":"Raccourcis de la barre d'\''état désactivés (barre d'\''origine au redémarrage)."}\n'
     else
         printf '{"ok":true,"enabled":false,"message":"Pulsanti rapidi barra di stato disattivati (barra originale al riavvio)."}\n'
     fi
@@ -716,6 +782,9 @@ cmd_popup_test() {
     if [ "$lang" = "en" ]; then
         run_bg /bin/sh "$_pop" "IONIQ Control" "Native Hyundai system notification pop-up works!" 5000
         printf '{"ok":true,"message":"Native system pop-up sent."}\n'
+    elif [ "$lang" = "fr" ]; then
+        run_bg /bin/sh "$_pop" "IONIQ Control" "La notification système native Hyundai fonctionne !" 5000
+        printf '{"ok":true,"message":"Notification système native envoyée."}\n'
     else
         run_bg /bin/sh "$_pop" "IONIQ Control" "Notifica nativa di sistema Hyundai funzionante!" 5000
         printf '{"ok":true,"message":"Notifica nativa di sistema inviata."}\n'
@@ -728,20 +797,37 @@ cmd_canlog_start() {
     res=$(/bin/sh "$_h" on 2>/dev/null || echo "err:failed")
     case "$res" in
         err:no_dlt_convert)
-            [ "$lang" = "en" ] && printf '{"ok":false,"error":"no_dlt","message":"CAN logger unavailable: dlt-convert not found."}\n' \
-                               || printf '{"ok":false,"error":"no_dlt","message":"Logger CAN non disponibile: dlt-convert assente."}\n'
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"no_dlt","message":"CAN logger unavailable: dlt-convert not found."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"no_dlt","message":"Logger CAN indisponible : dlt-convert introuvable."}\n'
+            else
+                printf '{"ok":false,"error":"no_dlt","message":"Logger CAN non disponibile: dlt-convert assente."}\n'
+            fi
             return ;;
         err:no_dlt_files)
-            [ "$lang" = "en" ] && printf '{"ok":false,"error":"no_dlt","message":"CAN logger unavailable: no DLT trace files in /log_data/dltlog."}\n' \
-                               || printf '{"ok":false,"error":"no_dlt","message":"Logger CAN non disponibile: nessun file DLT in /log_data/dltlog."}\n'
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"no_dlt","message":"CAN logger unavailable: no DLT trace files in /log_data/dltlog."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"no_dlt","message":"Logger CAN indisponible : aucun fichier de trace DLT dans /log_data/dltlog."}\n'
+            else
+                printf '{"ok":false,"error":"no_dlt","message":"Logger CAN non disponibile: nessun file DLT in /log_data/dltlog."}\n'
+            fi
             return ;;
         err:*)
-            [ "$lang" = "en" ] && printf '{"ok":false,"error":"canlog_failed","message":"Failed to start CAN logger."}\n' \
-                               || printf '{"ok":false,"error":"canlog_failed","message":"Avvio logger CAN fallito."}\n'
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"canlog_failed","message":"Failed to start CAN logger."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"canlog_failed","message":"Échec du démarrage du logger CAN."}\n'
+            else
+                printf '{"ok":false,"error":"canlog_failed","message":"Avvio logger CAN fallito."}\n'
+            fi
             return ;;
     esac
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"running":true,"message":"CAN bus logging started (40 MB cap)."}\n'
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"running":true,"message":"Enregistrement du bus CAN démarré (max 40 Mo)."}\n'
     else
         printf '{"ok":true,"running":true,"message":"Registrazione bus CAN avviata (limite 40 MB)."}\n'
     fi
@@ -753,6 +839,8 @@ cmd_canlog_stop() {
     /bin/sh "$_h" off >/dev/null 2>&1 || true
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"running":false,"message":"CAN bus logging stopped and summarized."}\n'
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"running":false,"message":"Enregistrement du bus CAN arrêté et résumé."}\n'
     else
         printf '{"ok":true,"running":false,"message":"Registrazione bus CAN fermata e riepilogata."}\n'
     fi
@@ -767,6 +855,8 @@ cmd_canlog_mark() {
     if [ "$res" = "not_running" ]; then
         if [ "$lang" = "en" ]; then
             printf '{"ok":false,"error":"not_running","message":"Start CAN logging first to drop a marker."}\n'
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":false,"error":"not_running","message":"Démarrez d'\''abord le logger CAN pour insérer un marqueur."}\n'
         else
             printf '{"ok":false,"error":"not_running","message":"Avvia prima il logger CAN per inserire un marker."}\n'
         fi
@@ -774,6 +864,8 @@ cmd_canlog_mark() {
     fi
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"message":"Marker saved: %s"}\n' "$(jesc "$_txt")"
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"message":"Marqueur enregistré : %s"}\n' "$(jesc "$_txt")"
     else
         printf '{"ok":true,"message":"Marker salvato: %s"}\n' "$(jesc "$_txt")"
     fi
@@ -905,6 +997,8 @@ cmd_logs_export() {
     if [ -z "$_usb" ]; then
         if [ "$lang" = "en" ]; then
             printf '{"ok":false,"error":"no_usb","message":"No writable USB stick found. Insert a FAT/exFAT drive and try again."}\n'
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":false,"error":"no_usb","message":"Aucune clé USB inscriptible trouvée. Insérez une clé FAT/exFAT et réessayez."}\n'
         else
             printf '{"ok":false,"error":"no_usb","message":"Nessuna chiavetta USB scrivibile trovata. Inserisci una USB FAT/exFAT e riprova."}\n'
         fi
@@ -927,6 +1021,9 @@ cmd_logs_export() {
         log "logs_export: wrote privacy-redacted ioniqApp-bugreport.txt (${_kb} KB) + ioniqApp-logs.tar.gz to $_usb"
         if [ "$lang" = "en" ]; then
             printf '{"ok":true,"count":2,"kb":%d,"folder":"ioniqApp-bugreport.txt","message":"Saved privacy-redacted ioniqApp-bugreport.txt (%d KB) & logs archive to USB."}\n' \
+                "$_kb" "$_kb"
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":true,"count":2,"kb":%d,"folder":"ioniqApp-bugreport.txt","message":"ioniqApp-bugreport.txt (%d Ko, données privées masquées) et archive des logs enregistrés sur USB."}\n' \
                 "$_kb" "$_kb"
         else
             printf '{"ok":true,"count":2,"kb":%d,"folder":"ioniqApp-bugreport.txt","message":"Salvato ioniqApp-bugreport.txt (%d KB, dati privati rimossi) e archivio log su USB."}\n' \
@@ -978,6 +1075,9 @@ cmd_logs_export() {
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"Exported %d redacted file(s) (%d KB) to USB (%s)."}\n' \
             "$_n" "$_kb" "$(jesc "$_dir_short")" "$_n" "$_kb" "$(jesc "$_dir_short")"
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"%d fichier(s) expurgé(s) exporté(s) (%d Ko) sur USB (%s)."}\n' \
+            "$_n" "$_kb" "$(jesc "$_dir_short")" "$_n" "$_kb" "$(jesc "$_dir_short")"
     else
         printf '{"ok":true,"count":%d,"kb":%d,"folder":"%s","message":"Esportati %d file redatti (%d KB) su USB (%s)."}\n' \
             "$_n" "$_kb" "$(jesc "$_dir_short")" "$_n" "$_kb" "$(jesc "$_dir_short")"
@@ -989,8 +1089,13 @@ cmd_logs_delete() {
     _key=${IQ_EXTRA:-}
     _p=$(resolve_log_path "$_key" 2>/dev/null || echo "")
     if [ -z "$_p" ] || [ ! -f "$_p" ]; then
-        [ "$lang" = "en" ] && printf '{"ok":false,"error":"not_found","message":"File not found."}\n' \
-                           || printf '{"ok":false,"error":"not_found","message":"File non trovato."}\n'
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":false,"error":"not_found","message":"File not found."}\n'
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":false,"error":"not_found","message":"Fichier introuvable."}\n'
+        else
+            printf '{"ok":false,"error":"not_found","message":"File non trovato."}\n'
+        fi
         return
     fi
     # Refuse deleting active CAN capture
@@ -998,8 +1103,13 @@ cmd_logs_delete() {
     if [ -x "$_h_can" ] && [ "$(/bin/sh "$_h_can" state 2>/dev/null)" = "on" ]; then
         _cur_can=$(cat /run/ioniqapp/canlog.cur 2>/dev/null || echo "")
         if [ "$_p" = "$_cur_can" ]; then
-            [ "$lang" = "en" ] && printf '{"ok":false,"error":"in_use","message":"Cannot delete active CAN capture. Stop CAN logging first."}\n' \
-                               || printf '{"ok":false,"error":"in_use","message":"Impossibile eliminare la cattura CAN attiva. Ferma prima il logger."}\n'
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"in_use","message":"Cannot delete active CAN capture. Stop CAN logging first."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"in_use","message":"Impossible de supprimer la capture CAN active. Arrêtez d'\''abord le logger CAN."}\n'
+            else
+                printf '{"ok":false,"error":"in_use","message":"Impossibile eliminare la cattura CAN attiva. Ferma prima il logger."}\n'
+            fi
             return
         fi
     fi
@@ -1010,6 +1120,8 @@ cmd_logs_delete() {
     sync 2>/dev/null || true
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"message":"Deleted %s."}\n' "$(jesc "${_key#*/}")"
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"message":"%s supprimé."}\n' "$(jesc "${_key#*/}")"
     else
         printf '{"ok":true,"message":"Eliminato %s."}\n' "$(jesc "${_key#*/}")"
     fi
@@ -1052,13 +1164,23 @@ cmd_usb_run() {
             return ;;
         /media/usb/*|/run/media/*|/mnt/usb/*|/tmp/mock-usb/*) ;;
         *)
-            [ "$lang" = "en" ] && printf '{"ok":false,"error":"invalid_path","message":"Only scripts on mounted USB drives can be executed."}\n' \
-                               || printf '{"ok":false,"error":"invalid_path","message":"Solo gli script su chiavette USB montate possono essere eseguiti."}\n'
+            if [ "$lang" = "en" ]; then
+                printf '{"ok":false,"error":"invalid_path","message":"Only scripts on mounted USB drives can be executed."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"invalid_path","message":"Seuls les scripts sur des clés USB montées peuvent être exécutés."}\n'
+            else
+                printf '{"ok":false,"error":"invalid_path","message":"Solo gli script su chiavette USB montate possono essere eseguiti."}\n'
+            fi
             return ;;
     esac
     if [ ! -f "$_path" ]; then
-        [ "$lang" = "en" ] && printf '{"ok":false,"error":"not_found","message":"USB script not found."}\n' \
-                           || printf '{"ok":false,"error":"not_found","message":"Script USB non trovato."}\n'
+        if [ "$lang" = "en" ]; then
+            printf '{"ok":false,"error":"not_found","message":"USB script not found."}\n'
+        elif [ "$lang" = "fr" ]; then
+            printf '{"ok":false,"error":"not_found","message":"Script USB introuvable."}\n'
+        else
+            printf '{"ok":false,"error":"not_found","message":"Script USB non trovato."}\n'
+        fi
         return
     fi
     _bn=${_path##*/}
@@ -1090,11 +1212,21 @@ cmd_usb_run() {
         [ -n "$res" ] || res=$(grep -a -v "^\[exit " "$L" 2>/dev/null | grep -a "[^[:space:]]" | tail -n 1)
         if [ -x "$POP" ]; then
             if [ "$rc" = "0" ]; then
-                [ "$LANG" = "en" ] && /bin/sh "$POP" "$BN - Finished" "${res:-Completed OK} (see Logs: usb-run.log)" 9000 \
-                                   || /bin/sh "$POP" "$BN - Completato" "${res:-Eseguito OK} (vedi Log: usb-run.log)" 9000
+                if [ "$LANG" = "en" ]; then
+                    /bin/sh "$POP" "$BN - Finished" "${res:-Completed OK} (see Logs: usb-run.log)" 9000
+                elif [ "$LANG" = "fr" ]; then
+                    /bin/sh "$POP" "$BN - Terminé" "${res:-Exécution OK} (voir Logs : usb-run.log)" 9000
+                else
+                    /bin/sh "$POP" "$BN - Completato" "${res:-Eseguito OK} (vedi Log: usb-run.log)" 9000
+                fi
             else
-                [ "$LANG" = "en" ] && /bin/sh "$POP" "$BN - Failed (exit $rc)" "${res:-Error} (see Logs: usb-run.log)" 10000 \
-                                   || /bin/sh "$POP" "$BN - Errore (exit $rc)" "${res:-Errore} (vedi Log: usb-run.log)" 10000
+                if [ "$LANG" = "en" ]; then
+                    /bin/sh "$POP" "$BN - Failed (exit $rc)" "${res:-Error} (see Logs: usb-run.log)" 10000
+                elif [ "$LANG" = "fr" ]; then
+                    /bin/sh "$POP" "$BN - Échec (exit $rc)" "${res:-Erreur} (voir Logs : usb-run.log)" 10000
+                else
+                    /bin/sh "$POP" "$BN - Errore (exit $rc)" "${res:-Errore} (vedi Log: usb-run.log)" 10000
+                fi
             fi
         fi
     ' _ "$_rundir/$_bn" "$_bn" "$_log" "$_pop" "$lang"
@@ -1102,6 +1234,8 @@ cmd_usb_run() {
     log "usb_run: started $_path -> $_log"
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"message":"Started %s as root (output -> usb-run.log)."}\n' "$(jesc "$_bn")"
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"message":"%s lancé en root (sortie -> usb-run.log)."}\n' "$(jesc "$_bn")"
     else
         printf '{"ok":true,"message":"Avviato %s come root (output -> usb-run.log)."}\n' "$(jesc "$_bn")"
     fi
@@ -1118,6 +1252,9 @@ cmd_bootlogo_set() {
             if [ "$lang" = "en" ]; then
                 [ "$_ap" = "stock" ] && printf '{"ok":true,"preset":"stock","message":"Stock Hyundai boot animation restored."}\n' \
                                      || printf '{"ok":true,"preset":"%s","message":"Boot logo set to %s (active on next boot)."}\n' "$(jesc "$_ap")" "$(jesc "$_ap")"
+            elif [ "$lang" = "fr" ]; then
+                [ "$_ap" = "stock" ] && printf '{"ok":true,"preset":"stock","message":"Animation de démarrage Hyundai d'\''origine rétablie."}\n' \
+                                     || printf '{"ok":true,"preset":"%s","message":"Logo de démarrage réglé sur %s (actif au prochain démarrage)."}\n' "$(jesc "$_ap")" "$(jesc "$_ap")"
             else
                 [ "$_ap" = "stock" ] && printf '{"ok":true,"preset":"stock","message":"Animazione di avvio Hyundai originale ripristinata."}\n' \
                                      || printf '{"ok":true,"preset":"%s","message":"Logo avvio impostato su %s (attivo al prossimo riavvio)."}\n' "$(jesc "$_ap")" "$(jesc "$_ap")"
@@ -1126,6 +1263,8 @@ cmd_bootlogo_set() {
         err:no_usb_mp4)
             if [ "$lang" = "en" ]; then
                 printf '{"ok":false,"error":"no_usb_mp4","message":"No valid .mp4 (< 50 MB) found on USB and no cached custom video."}\n'
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"no_usb_mp4","message":"Aucun .mp4 valide (< 50 Mo) sur USB et aucune vidéo personnalisée en cache."}\n'
             else
                 printf '{"ok":false,"error":"no_usb_mp4","message":"Nessun file .mp4 valido (< 50 MB) su USB e nessun video in cache."}\n'
             fi
@@ -1133,6 +1272,8 @@ cmd_bootlogo_set() {
         err:missing_preset)
             if [ "$lang" = "en" ]; then
                 printf '{"ok":false,"error":"missing_preset","message":"Preset video %s.mp4 not found in /app/bin."}\n' "$(jesc "$_p")"
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"missing_preset","message":"Vidéo préréglée %s.mp4 introuvable dans /app/bin."}\n' "$(jesc "$_p")"
             else
                 printf '{"ok":false,"error":"missing_preset","message":"Video preset %s.mp4 non trovato in /app/bin."}\n' "$(jesc "$_p")"
             fi
@@ -1140,6 +1281,8 @@ cmd_bootlogo_set() {
         *)
             if [ "$lang" = "en" ]; then
                 printf '{"ok":false,"error":"apply_failed","message":"Failed to apply boot logo (%s)."}\n' "$(jesc "$res")"
+            elif [ "$lang" = "fr" ]; then
+                printf '{"ok":false,"error":"apply_failed","message":"Impossible d'\''appliquer le logo de démarrage (%s)."}\n' "$(jesc "$res")"
             else
                 printf '{"ok":false,"error":"apply_failed","message":"Impossibile applicare il logo di avvio (%s)."}\n' "$(jesc "$res")"
             fi
@@ -1153,6 +1296,8 @@ cmd_bootlogo_restore() {
     /bin/sh "$_h" restore >/dev/null 2>&1 || true
     if [ "$lang" = "en" ]; then
         printf '{"ok":true,"preset":"stock","message":"Restored factory Hyundai boot animation."}\n'
+    elif [ "$lang" = "fr" ]; then
+        printf '{"ok":true,"preset":"stock","message":"Animation de démarrage Hyundai d'\''usine rétablie."}\n'
     else
         printf '{"ok":true,"preset":"stock","message":"Animazione di avvio Hyundai di fabbrica ripristinata."}\n'
     fi

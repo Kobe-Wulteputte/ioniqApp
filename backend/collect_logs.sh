@@ -440,11 +440,14 @@ show_popup() {
     _lang="en"
     if [ -f "$RW_IQ/settings.conf" ]; then
         _l=$(sed -n 's/^LANG=//p' "$RW_IQ/settings.conf" 2>/dev/null | tr -d '\r' | head -n 1)
-        [ "$_l" = "it" ] && _lang="it"
+        case "$_l" in it|fr) _lang="$_l" ;; esac
     fi
     if [ "$_lang" = "it" ]; then
         _T="IONIQ Tools - Log pronti"
         _B="Report diagnostico salvato su USB (password e dati privati rimossi). Puoi rimuovere la USB."
+    elif [ "$_lang" = "fr" ]; then
+        _T="IONIQ Tools - Logs prêts"
+        _B="Rapport de diagnostic enregistré sur USB (mots de passe et données privées supprimés). Vous pouvez retirer la clé USB."
     else
         _T="IONIQ Tools - Logs Ready"
         _B="Diagnostic report saved to USB (passwords & private info removed). You can unplug the USB stick now."
