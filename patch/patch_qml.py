@@ -303,6 +303,27 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
         running: !ioniqControlOpen && !ioniqTerminalOpen && !(typeof AppHomeModel !== "undefined" && AppHomeModel.isAtOtherApp)
         onTriggered: ioniqCheckStarKey()
     }}
+
+    Canvas {{
+        id: ioniqHomeDrawn; width: 2; height: 2; contextType: "2d"
+        property int n: 0
+        property int tries: 0
+        property bool heard: false
+        function tell(k) {{
+            var xhr = new XMLHttpRequest()
+            xhr.onreadystatechange = function() {{
+                if (xhr.readyState === XMLHttpRequest.DONE && k === 3 && ("" + xhr.responseText).indexOf("ok") >= 0) ioniqHomeDrawn.heard = true
+            }}
+            try {{ xhr.open("GET", "http://127.0.0.1:8787/api/homeup?n=" + k, true); xhr.send(null) }} catch (e) {{}}
+        }}
+        onPaint: {{ if (context) context.clearRect(0, 0, 2, 2) }}
+        onPainted: {{ if (n >= 3) return; n = n + 1; tell(n); if (n < 3) requestPaint() }}
+        Timer {{
+            interval: 1500; repeat: true
+            running: ioniqHomeDrawn.n >= 3 && !ioniqHomeDrawn.heard && ioniqHomeDrawn.tries < 20
+            onTriggered: {{ ioniqHomeDrawn.tries = ioniqHomeDrawn.tries + 1; ioniqHomeDrawn.tell(3) }}
+        }}
+    }}
 }}
 """
     src = src[:idx] + loader_block
@@ -310,197 +331,131 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
 
 
 def patch_confirm_profile(src):
-    # 1. Add auto-confirm state properties on QRootScreen
-    src = replace_exact(
-        src,
-        "    property bool isPressedConfirm: false\n",
-        (
-            "    property bool isPressedConfirm: false\n"
-            "    property bool ioniqAutoConfirmSent: false\n"
-            "    property bool ioniqShowFallbackUi: false\n"
-            "    property bool ioniqArmed: true\n"
-        ),
-        1,
-        "Confirm_Profile.isPressedConfirm",
-    )
+    for req in ("    id: root\n    visible: true\n", "id: idStandbyBackground", "id: txtDriveSafely"):
+        if src.count(req) < 1:
+            raise RuntimeError(f"Confirm_Profile anchor missing: {req!r}")
 
-    # 2. Suppress brief visual flash of disclaimer/profile cards while auto-confirm runs
-    #    (fallback timer guarantees visibility after 4s if anything blocks auto-confirm)
-    bg_anchor = "    QThemeImage {\n        id: bg\n"
-    if src.count(bg_anchor) != 1:
-        bg_anchor = "    Image {\n        id: bg\n"
-    src = replace_exact(
-        src,
-        bg_anchor,
-        bg_anchor + "        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
-        1,
-        "Confirm_Profile.bg",
-    )
-    src = replace_exact(
-        src,
-        "    QItem{\n        id: txtArea\n",
-        "    QItem{\n        id: txtArea\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
-        1,
-        "Confirm_Profile.txtArea",
-    )
-    src = replace_exact(
-        src,
-        "    QItem{\n        id: userProfileArea\n",
-        "    QItem{\n        id: userProfileArea\n        opacity: root.ioniqShowFallbackUi ? 1.0 : 0.0\n",
-        1,
-        "Confirm_Profile.userProfileArea",
-    )
-
-    # 3. Inject guarded auto-confirm logic + 4s fail-safe reveal right before closing brace
-    idx = src.rfind("}")
-    if idx == -1:
-        raise RuntimeError("No closing brace in Screen_AppStandbyClock_Confirm_Profile.qml")
-
-    auto_block = """
-    function ioniqDisarmAndReveal(reason) {
-        ioniqShowFallbackUi = true;
-        ioniqAutoConfirmSent = true;
-        ioniqArmed = false;
-        ioniqAutoConfirmPoll.stop();
-        ioniqAutoConfirmFallback.stop();
-        if (reason) console.log("[3] [IONIQAPP] auto-confirm disarmed: " + reason);
-    }
-
-    function ioniqCheckManualGuards() {
-        if (AppStandbyClockModel.isCalling) {
-            ioniqDisarmAndReveal("isCalling");
-            return true;
-        }
-        if (AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID > 0) {
-            ioniqDisarmAndReveal("popup");
-            return true;
-        }
-        var mp = AppStandbyClockModel.modelProfile;
-        if (mp && mp.crtDriver !== -1 && mp.firstDriverID !== -1 && mp.crtDriver !== mp.firstDriverID) {
-            ioniqDisarmAndReveal("manualProfileSwitch");
-            return true;
-        }
-        return false;
-    }
-
-    function ioniqTryAutoConfirm(isRetry) {
-        if (!ioniqArmed) {
-            ioniqShowFallbackUi = true;
-            return;
-        }
-        if (ioniqCheckManualGuards()) return;
-        if (!AppStandbyClockModel.enableBtn) return;
-        if (ioniqAutoConfirmSent && !isRetry) return;
-        ioniqAutoConfirmSent = true;
-        isPressedConfirm = true;
-        var mp = AppStandbyClockModel.modelProfile;
-        console.log("[3] [IONIQAPP] auto-confirm profile disclaimer (retry=" + (isRetry ? 1 : 0)
-                    + ", crt=" + (mp ? mp.crtDriver : "null")
-                    + ", first=" + (mp ? mp.firstDriverID : "null") + ")");
-        QML_Handler.qmlSendEvtKey(HMIEVENTS.KEY_EVT_CONFIRMSCREEN_BUTTON_CONFIRM_CLICKED);
-    }
-
-    Timer {
-        id: ioniqAutoConfirmPoll
-        interval: 150
-        repeat: true
-        running: true
+    fc_v11_block = """    id: root
+    visible: true
+    // MOD ioniqFastConfirmV11: hides both preloaded (isComingAppID 0) and active (isComingAppID 10)
+    // frames under idStandbyBackground (z=1000, root.enabled=false), draws a zero-animation 5%-stepped
+    // boot progress bar fed from /tmp/om_bootstat, fires single-press Confirm when enableBtn is ready,
+    // and reveals stock UI on manual profile change, call, popup, driving lockout, or timeout.
+    property bool omAgree: AppStandbyClockModel.isComingAppID === 10
+    property bool omEarly: AppStandbyClockModel.isComingAppID === 0
+    property bool omFront: AppStandbyClockModel.appIDFromAppMainFront === 10
+    property bool omHide: (omAgree || omEarly) && !omShow
+    property int omPresses: 0
+    property int omTicks: 0
+    property int omWait: 0
+    property bool omGone: false
+    property bool omShow: false
+    property string omSaid: ""
+    onOmFrontChanged: { if (omFront && omGone) omShow = true }
+    Binding { target: idStandbyBackground; property: "z"; value: root.omHide ? 1000 : 0 }
+    enabled: !omHide
+    Item {
+        id: omLoad; z: 1001; visible: root.omHide
+        x: 0; y: 90; width: idStandbyBackground.width; height: idStandbyBackground.height - 90
+        property string up: ""
+        property int pct: 0
         property int ticks: 0
-        onTriggered: {
-            ticks += 1;
-            if (!ioniqArmed) {
-                stop();
-                ioniqAutoConfirmFallback.stop();
-                ioniqShowFallbackUi = true;
-                return;
+        property bool asked: false
+        property real part: root.omAgree ? 1.0 : Math.floor((pct > 0 ? pct : Math.min(90, 28 + ticks * 2.5)) / 5) * 0.05
+        function ask() {
+            var x = new XMLHttpRequest()
+            x.onreadystatechange = function() {
+                if (x.readyState !== XMLHttpRequest.DONE) return
+                omLoad.asked = true
+                var m = /pct=([0-9]+) up=(.*)/.exec(x.responseText)
+                if (m) { omLoad.pct = parseInt(m[1], 10); omLoad.up = m[2] }
             }
-            if (AppStandbyClockModel.appIDFromAppMainFront > 0 &&
-                AppStandbyClockModel.appIDFromAppMainFront !== 10) {
-                stop();
-                ioniqAutoConfirmFallback.stop();
-                ioniqShowFallbackUi = true;
-                isPressedConfirm = false;
-                ioniqArmed = false;
-                return;
-            }
-            // Check manual Change User / call / popup immediately on tick 1 (0ms reveal, no 750ms blank!)
-            if (ioniqCheckManualGuards()) return;
-            // Wait ~750ms (ticks >= 5) so inter_show_window_fg finishes DRAW FINISHED cleanly
-            if (ticks >= 5 && !ioniqAutoConfirmSent && AppStandbyClockModel.enableBtn) {
-                ioniqTryAutoConfirm(false);
-            } else if (ioniqAutoConfirmSent && (ticks === 10 || ticks === 16 || ticks === 22 || ticks === 30)) {
-                ioniqTryAutoConfirm(true);
-            }
-            if (ticks >= 34) {
-                stop();
-                ioniqShowFallbackUi = true;
+            try { x.open("GET", "file:///tmp/om_bootstat"); x.send() } catch (e) {}
+        }
+        Timer { interval: 1000; repeat: true; running: omLoad.visible && root.omEarly; onTriggered: { omLoad.ticks = omLoad.ticks + 1; omLoad.ask() } }
+        Component.onCompleted: ask()
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter; y: 240; spacing: 64
+            Repeater {
+                model: [["Home", "home"], ["Media", "media"], ["Radio", "radio"], ["Bluetooth", "bt"], ["Settings", "setup"], ["Navigation", "-"]]
+                Text {
+                    property bool lit: (root.omAgree && (modelData[1] !== "-" || (omLoad.asked && omLoad.up.indexOf(" nonav ") < 0))) || omLoad.up.indexOf(" " + modelData[1] + " ") >= 0
+                    text: modelData[0]; font.pixelSize: 34; font.family: txtDriveSafely.font.family; color: txtDriveSafely.color
+                    opacity: lit ? 1.0 : 0.28
+                }
             }
         }
+        Rectangle { id: omTrack; anchors.horizontalCenter: parent.horizontalCenter; y: 325; width: 900; height: 6; radius: 3; color: txtDriveSafely.color; opacity: 0.18 }
+        Rectangle {
+            x: omTrack.x; y: omTrack.y; height: 6; radius: 3; color: txtDriveSafely.color
+            width: omTrack.width * omLoad.part
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter; y: 353
+            text: root.omAgree ? "Ready" : "Starting up"; font.pixelSize: 28; font.family: txtDriveSafely.font.family; color: txtDriveSafely.color; opacity: 0.6
+        }
     }
-
     Timer {
-        id: ioniqAutoConfirmFallback
-        interval: 5500
-        repeat: false
-        running: true
+        interval: 5000; repeat: true; running: root.omEarly && !root.omShow
         onTriggered: {
-            if (!ioniqShowFallbackUi) {
-                console.log("[3] [IONIQAPP] auto-confirm 5.5s fallback reveal");
-                ioniqShowFallbackUi = true;
-            }
+            root.omWait = root.omWait + 1
+            if (root.omWait === 1) console.log("[3] [IONIQAPP] fastconfirm v11 hidden before agree request")
+            if (root.omWait >= 24) { console.log("[3] [IONIQAPP] fastconfirm no agree request in 2 min - shown"); root.omShow = true }
         }
     }
-
+    Timer {
+        interval: 600; repeat: true; running: root.omAgree && !root.omShow && !root.omGone
+        onTriggered: {
+            root.omTicks = root.omTicks + 1
+            if (AppStandbyClockModel.isCalling || AppStandbyClockModel.isSysPopupOn || AppStandbyClockModel.currentPopupID > 0) {
+                console.log("[3] [IONIQAPP] fastconfirm call/popup active - shown")
+                root.omShow = true
+                return
+            }
+            var s = "front " + AppStandbyClockModel.appIDFromAppMainFront + ", btn " + AppStandbyClockModel.enableBtn + ", drv " + root.isDriving + ", call " + root.isCalling
+            if (s !== root.omSaid) { root.omSaid = s; console.log("[3] [IONIQAPP] fastconfirm sees " + s + " (tick " + root.omTicks + ", presses " + root.omPresses + ")") }
+            if (root.omPresses > 0) {
+                if (!root.omFront) { console.log("[3] [IONIQAPP] fastconfirm taken, front app " + AppStandbyClockModel.appIDFromAppMainFront); root.omGone = true; root.isPressedConfirm = false }
+                else if (root.omTicks >= 17) { console.log("[3] [IONIQAPP] fastconfirm not taken in 10s - shown"); root.omShow = true }
+                return
+            }
+            if (!root.omFront || !AppStandbyClockModel.enableBtn) {
+                if (root.omTicks >= 20) { console.log("[3] [IONIQAPP] fastconfirm not ready in 12s (" + s + ") - shown"); root.omShow = true }
+                return
+            }
+            var mp = AppStandbyClockModel.modelProfile
+            if (mp && mp.crtDriver !== -1 && mp.firstDriverID !== -1 && mp.crtDriver !== mp.firstDriverID) {
+                console.log("[3] [IONIQAPP] fastconfirm secondary driver profile - shown")
+                root.omShow = true
+                return
+            }
+            root.omPresses = 1; root.omTicks = 0
+            console.log("[3] [IONIQAPP] fastconfirm single press 1")
+            root.isPressedConfirm = true
+            QML_Handler.qmlSendEvtKey(HMIEVENTS.KEY_EVT_CONFIRMSCREEN_BUTTON_CONFIRM_CLICKED)
+        }
+    }
     Connections {
         target: AppStandbyClockModel
-        onEnableBtnChanged: {
-            if (ioniqArmed && AppStandbyClockModel.enableBtn && !ioniqAutoConfirmSent && ioniqAutoConfirmPoll.ticks >= 5) {
-                ioniqTryAutoConfirm(false);
-            }
-        }
-        onConfirmIsStartChanged: {
-            // Confirm accepted by C++ engine (loading/PIN/transition started): stop retry spam!
-            ioniqAutoConfirmPoll.stop();
-        }
         onAccStatusChanged: {
             if (!AppStandbyClockModel.accStatus) {
-                ioniqArmed = true;
+                root.omPresses = 0; root.omTicks = 0; root.omWait = 0; root.omGone = false; root.omShow = false; root.isPressedConfirm = false
             }
         }
         onIsPowerOffChanged: {
             if (AppStandbyClockModel.isPowerOff) {
-                ioniqArmed = true;
-            }
-        }
-        onAppIDFromAppMainFrontChanged: {
-            if (AppStandbyClockModel.appIDFromAppMainFront > 0 &&
-                AppStandbyClockModel.appIDFromAppMainFront !== 10) {
-                // Left foreground cleanly: restore visible default & disarm until next ACC/Power OFF
-                ioniqAutoConfirmPoll.stop();
-                ioniqAutoConfirmFallback.stop();
-                ioniqShowFallbackUi = true;
-                isPressedConfirm = false;
-                ioniqArmed = false;
-            } else if (AppStandbyClockModel.appIDFromAppMainFront === 10) {
-                if (ioniqArmed) {
-                    // Genuine warm ACC/Power wake: re-run auto-confirm cleanly
-                    ioniqAutoConfirmSent = false;
-                    ioniqShowFallbackUi = false;
-                    isPressedConfirm = false;
-                    ioniqAutoConfirmPoll.ticks = 0;
-                    ioniqAutoConfirmPoll.restart();
-                    ioniqAutoConfirmFallback.restart();
-                } else {
-                    // Manual Change User while powered on: reveal immediately, zero auto-dismiss
-                    ioniqShowFallbackUi = true;
-                    ioniqAutoConfirmSent = true;
-                }
+                root.omPresses = 0; root.omTicks = 0; root.omWait = 0; root.omGone = false; root.omShow = false; root.isPressedConfirm = false
             }
         }
     }
-}
 """
-    return src[:idx] + auto_block
+    return replace_exact(
+        src,
+        "    id: root\n    visible: true\n",
+        fc_v11_block,
+        1,
+        "Confirm_Profile.root_visible",
+    )
 
 
 def patch_confirm_simple(src):
@@ -802,6 +757,7 @@ def main():
         f.write(home_patched)
 
     meta_lines = [
+        "QMLPATCH_VER=2",
         f"STOCK_MENU_SHA={menu_sha}",
         f"STOCK_HOME_SHA={home_sha}",
     ]

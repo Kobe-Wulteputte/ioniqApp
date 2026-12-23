@@ -506,7 +506,7 @@ EOF
     append_section "IONIQAPP-INSTALL.log" "$STAGE/logs/IONIQAPP-INSTALL.log" 24576
     append_section "ioniqapp-boot.log" "$STAGE/logs/ioniqapp-boot.log" 32768
     append_section "ioniqapp.log (tail)" "$STAGE/logs/ioniqapp.log" 65536
-    for _af in ota-block.log precond.log remote-climate.log starkey.log sli.log bootlogo.log popup.log can-log.log usb-run.log; do
+    for _af in ota-block.log precond.log remote-climate.log starkey.log sli.log bootlogo.log fast-boot.log popup.log can-log.log usb-run.log; do
         append_section "$_af" "$STAGE/logs/$_af" 20480
     done
     append_section "iap2-bridge-boot.log (coexisting CarPlay)" "$STAGE/logs/iap2-bridge-boot.log" 24576

@@ -210,6 +210,7 @@ do_start() {
         set_theme_paths "$_t" || continue
         [ -f "$DST_MENU" ] && [ -f "$DST_HOME" ] || continue
 
+        QMLPATCH_VER=""
         STOCK_MENU_SHA=""
         STOCK_HOME_SHA=""
         STOCK_CONFIRM_PROFILE_SHA=""
@@ -218,7 +219,7 @@ do_start() {
         [ -f "$META" ] && . "$META"
 
         NEED_QML_PATCH=0
-        if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ]; then
+        if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ] || [ "$QMLPATCH_VER" != "2" ]; then
             NEED_QML_PATCH=1
         elif ! is_mounted "$DST_MENU" && ! is_mounted "$DST_HOME"; then
             [ "$(sha_of "$DST_MENU")" != "$STOCK_MENU_SHA" ] && NEED_QML_PATCH=1
@@ -293,6 +294,20 @@ do_start() {
         [ -f "$BASE/mock" ] && export IONIQAPP_MOCK=1
         if [ -x "$BASE/bin/ioniq-bootlogo.sh" ]; then
             /bin/sh "$BASE/bin/ioniq-bootlogo.sh" boot_apply >> "$LOG" 2>&1 || true
+        fi
+
+        # Optional Fast Boot ("Navigation later" + temporary Home priority) BEFORE ApplicationLauncher starts
+        if [ -f "$BASE/fast_boot" ] && [ -x "$BASE/bin/ioniq-fastboot.sh" ]; then
+            /bin/sh "$BASE/bin/ioniq-fastboot.sh" boot >> "$LOG" 2>&1 || true
+        fi
+
+        # Feed /tmp/om_bootstat for the zero-CPU boot progress overlay when skip_confirm is active
+        if [ -f "$BASE/skip_confirm" ] && [ -x "$BASE/bin/ioniq-fastboot.sh" ]; then
+            if command -v setsid >/dev/null 2>&1; then
+                setsid /bin/sh "$BASE/bin/ioniq-fastboot.sh" bootstat </dev/null >/dev/null 2>&1 &
+            else
+                nohup /bin/sh "$BASE/bin/ioniq-fastboot.sh" bootstat </dev/null >/dev/null 2>&1 &
+            fi
         fi
 
         # Clear boot_attempts to 0 once AppHomeScreen stays alive for >35s
@@ -370,6 +385,7 @@ do_stop() {
         fi
     done
 
+    [ -x "$BASE/bin/ioniq-fastboot.sh" ] && /bin/sh "$BASE/bin/ioniq-fastboot.sh" release >/dev/null 2>&1 || true
     unbind_all_home
     while is_mounted /app/bin/hyundaiENew.mp4; do umount -l /app/bin/hyundaiENew.mp4 2>/dev/null || break; done
     do_unbind_confirm

@@ -1,0 +1,443 @@
+#!/bin/sh
+# ioniq-fastboot.sh - Safe non-destructive Fast Boot ("Navigation later" + "Home screen first")
+# and zero-CPU boot progress feeder (/tmp/om_bootstat) for IONIQ Tools on Gen5W_L.
+#
+# Never remounts / read-write or modifies firmware files on disk:
+#   - Uses temporary RAM bind-mounts over /navi/Bin/AppNavi.sign and /navi/Bin/AppNavi during the
+#     first ~25 s of cold boot so AppLauncher does not block preloadcomplete on the 144 MB AppNavi
+#     signature check + startup (~10-15 s faster Home screen).
+#   - Temporarily boosts AppHomeScreen (-10) and lowers non-audio background apps (18) until Home
+#     draws in front, then restores all priorities to 0, unmounts the temporary binds, and launches
+#     AppNavi in the background.
+set -u
+
+PATH=/usr/sbin:/sbin:/usr/bin:/bin:$PATH
+export PATH
+
+BASE=${IONIQAPP_BASE:-/rw_data/ioniqapp}
+RUNDIR=/run/ioniqapp
+LOGDIR="$BASE/logs"
+mkdir -p "$RUNDIR" "$LOGDIR" 2>/dev/null || { RUNDIR=/tmp; LOGDIR=/tmp; }
+
+FLAG="$BASE/fast_boot"
+ETA_FILE="$BASE/.fc_eta"
+LOG="$LOGDIR/fast-boot.log"
+SIGN=/navi/Bin/AppNavi.sign
+NAVI_BIN=/navi/Bin/AppNavi
+EMPTY="$RUNDIR/navlate_empty"
+EMPTYX="$RUNDIR/navlate_emptyx"
+HELD=/run/om_navlate.held
+HOMEUP="$RUNDIR/homeup"
+ALT_HOMEUP=/run/om_homeup
+MON="$RUNDIR/fastboot.mon"
+PIDF="$RUNDIR/fastboot.pid"
+STAT_PIDF="$RUNDIR/bootstat.pid"
+
+HOME_APP=AppHomeScreen
+HOMEPRIO=-10
+LOWPRIO=18
+TRANS="ApplicationManager weston AppStandbyClock"
+LATER="AppSetup:60 TmsGuiApp:200 TmsFgApp:212 AppVH:40 TmsVcrmApp:209 BluetoothHMI:121"
+
+up() { read _u _ < /proc/uptime 2>/dev/null && echo "$_u" || echo 0; }
+upn() { _u=$(up); echo "${_u%.*}"; }
+
+log_fb() {
+    printf '[%s up %s] %s\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" "$(up)" "$*" >> "$LOG" 2>/dev/null || true
+    chsmack -a '_' "$LOG" 2>/dev/null || true
+}
+
+is_bound() {
+    grep -qF " $1 " /proc/mounts 2>/dev/null
+}
+
+navi_pid() {
+    pidof AppNavi 2>/dev/null || true
+}
+
+session_bus() {
+    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && return 0
+    [ -s /tmp/session_appmgr.env ] || return 1
+    . /tmp/session_appmgr.env 2>/dev/null || return 1
+    export DBUS_SESSION_BUS_ADDRESS
+    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]
+}
+
+launcher_call() {
+    dbus-send --session --print-reply --reply-timeout=2500 --dest=com.lge.avn.applauncher "$@" 2>&1 | tail -n 1
+}
+
+setprio() {
+    _sp_pid=$1; _sp_from=$2; _sp_to=$3; _ids=""
+    for _t in /proc/"$_sp_pid"/task/*; do
+        [ -r "$_t/stat" ] || continue
+        read _l < "$_t/stat" 2>/dev/null || continue
+        _l=${_l##*) }
+        set -- $_l
+        [ "${17:-}" = "$_sp_from" ] && _ids="$_ids ${_t##*/}"
+    done
+    [ -n "$_ids" ] && renice "$_sp_to" -p $_ids >/dev/null 2>&1 || true
+}
+
+restore_all_prios() {
+    _names="$HOME_APP $TRANS"
+    for _a in $LATER; do _names="$_names ${_a%%:*}"; done
+    for _c in $_names; do
+        for _p in $(pidof "$_c" 2>/dev/null); do
+            setprio "$_p" "$HOMEPRIO" 0
+            setprio "$_p" "$LOWPRIO" 0
+        done
+    done
+}
+
+hide_navi() {
+    is_bound "$SIGN" && return 0
+    [ -f "$SIGN" ] || return 1
+    : > "$EMPTY" 2>/dev/null || return 1
+    chmod 644 "$EMPTY" 2>/dev/null || true
+    chsmack -a '_' "$EMPTY" 2>/dev/null || true
+    mount --bind "$EMPTY" "$SIGN" 2>> "$LOG" || return 1
+    if is_bound "$SIGN"; then
+        : > "$HELD" 2>/dev/null || true
+        chmod 644 "$HELD" 2>/dev/null || true
+        chsmack -a '*' "$HELD" 2>/dev/null || true
+    else
+        return 1
+    fi
+    if ! is_bound "$NAVI_BIN" && [ -f "$NAVI_BIN" ]; then
+        : > "$EMPTYX" 2>/dev/null || true
+        chmod 755 "$EMPTYX" 2>/dev/null || true
+        chsmack -a '_' "$EMPTYX" 2>/dev/null || true
+        mount --bind "$EMPTYX" "$NAVI_BIN" 2>> "$LOG" || true
+    fi
+    return 0
+}
+
+unmount_navi_binds() {
+    _n=0
+    while is_bound "$NAVI_BIN" && [ "$_n" -lt 5 ]; do
+        umount "$NAVI_BIN" 2>> "$LOG" || umount -l "$NAVI_BIN" 2>> "$LOG" || break
+        _n=$((_n + 1))
+    done
+    _n=0
+    while is_bound "$SIGN" && [ "$_n" -lt 5 ]; do
+        umount "$SIGN" 2>> "$LOG" || umount -l "$SIGN" 2>> "$LOG" || break
+        _n=$((_n + 1))
+    done
+    rm -f "$HELD" 2>/dev/null || true
+}
+
+release_navi_and_launch() {
+    restore_all_prios
+    unmount_navi_binds
+    if is_bound "$NAVI_BIN" || is_bound "$SIGN"; then
+        log_fb "WARN: bind over AppNavi still present after unmount attempt"
+        return 1
+    fi
+    _np=$(navi_pid)
+    if [ -n "$_np" ]; then
+        log_fb "AppNavi already running (pid $_np)"
+        return 0
+    fi
+    [ -f "$NAVI_BIN" ] || return 0
+    _try=0
+    while [ "$_try" -lt 6 ]; do
+        _try=$((_try + 1))
+        if session_bus; then
+            _r=$(launcher_call /Request com.lge.avn.applauncher.request.launch int32:30 string:AppNavi string:/navi/Bin/AppNavi)
+        else
+            _r="no session bus"
+        fi
+        _i=0
+        while [ "$_i" -lt 25 ] && [ -z "$(navi_pid)" ]; do
+            sleep 0.2 2>/dev/null || sleep 1
+            _i=$((_i + 1))
+        done
+        _np=$(navi_pid)
+        if [ -n "$_np" ]; then
+            log_fb "AppNavi launched in background (pid $_np, try $_try)"
+            return 0
+        fi
+        log_fb "AppNavi launch try $_try pending ($_r)"
+        sleep 3
+    done
+    log_fb "WARN: AppNavi did not start after 6 tries"
+    return 1
+}
+
+home_painted_3() {
+    grep -q '^3 ' "$HOMEUP" 2>/dev/null || grep -q '^3 ' "$ALT_HOMEUP" 2>/dev/null
+}
+
+front_app_drawn() {
+    [ -f "$MON" ] || return 1
+    _p=""; _w=""
+    while IFS= read -r _l; do
+        case "$_l" in
+            *member=preloadcomplete*) _p=1; _w="" ;;
+            *member=front_drawing_application*) _w="$_p" ;;
+            *int32*)
+                if [ -n "$_w" ]; then
+                    case "$_l" in
+                        *"int32 10"*) ;;
+                        *) return 0 ;;
+                    esac
+                fi
+                _w=""
+                ;;
+            *) _w="" ;;
+        esac
+    done < "$MON" 2>/dev/null
+    return 1
+}
+
+run_bootstat_loop() {
+    _u0=$(upn)
+    case "$_u0" in ''|*[!0-9]*) _u0=0 ;; esac
+    [ "$_u0" -lt 120 ] || exit 0
+    echo $$ > "$STAT_PIDF" 2>/dev/null || true
+    _eta=$(cat "$ETA_FILE" 2>/dev/null || echo "")
+    case "$_eta" in ''|*[!0-9]*) _eta=36 ;; esac
+    [ "$_eta" -lt 18 ] && _eta=18
+    [ "$_eta" -gt 90 ] && _eta=90
+
+    _c=0
+    while [ "$_c" -lt 95 ]; do
+        _now=$(upn)
+        case "$_now" in ''|*[!0-9]*) _now=0 ;; esac
+        _s=""
+        if session_bus; then
+            _names=$(dbus-send --session --print-reply --reply-timeout=1200 --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames 2>/dev/null || echo "")
+            for _k in home:avn.appfunc.AppHomeScreen media:avn.mediaplayer radio:avn.AppEURadio bt:avn.BluetoothHMI setup:avn.appfunc.AppSetup; do
+                case "$_names" in
+                    *"\"com.lge.hkmc.${_k#*:}\""*) _s="$_s ${_k%%:*}" ;;
+                esac
+            done
+        fi
+        [ -f "$HELD" ] && _s="$_s nonav"
+        _pc=$(( _now * 100 / _eta ))
+        [ "$_pc" -gt 95 ] && _pc=95
+        [ "$_pc" -lt 5 ] && _pc=5
+        printf 'pct=%d up=%s \n' "$_pc" "$_s" > /tmp/.om_bootstat.new 2>/dev/null && \
+            chmod 644 /tmp/.om_bootstat.new 2>/dev/null && \
+            { chsmack -a '*' /tmp/.om_bootstat.new 2>/dev/null || chsmack -a '_' /tmp/.om_bootstat.new 2>/dev/null || true; } && \
+            mv -f /tmp/.om_bootstat.new /tmp/om_bootstat 2>/dev/null || true
+
+        if home_painted_3 && [ "$_now" -ge 15 ]; then
+            if [ "$_now" -ge 18 ] && [ "$_now" -le 85 ]; then
+                printf '%d\n' "$_now" > "$ETA_FILE" 2>/dev/null || true
+                chsmack -a '_' "$ETA_FILE" 2>/dev/null || true
+            fi
+            # Keep feeding for a few more seconds until transition completes
+            _tail=0
+            while [ "$_tail" -lt 8 ]; do
+                sleep 1
+                _tail=$((_tail + 1))
+                _s2="$_s"
+                [ ! -f "$HELD" ] && _s2=$(printf '%s' "$_s" | sed 's/ nonav//g')
+                printf 'pct=95 up=%s \n' "$_s2" > /tmp/.om_bootstat.new 2>/dev/null && \
+                    chmod 644 /tmp/.om_bootstat.new 2>/dev/null && \
+                    { chsmack -a '*' /tmp/.om_bootstat.new 2>/dev/null || true; } && \
+                    mv -f /tmp/.om_bootstat.new /tmp/om_bootstat 2>/dev/null || true
+            done
+            break
+        fi
+        sleep 1
+        _c=$((_c + 1))
+    done
+    rm -f "$STAT_PIDF" 2>/dev/null || true
+}
+
+run_late() {
+    echo $$ > "$PIDF" 2>/dev/null || true
+    _mon=""
+    trap '[ -n "$_mon" ] && kill "$_mon" 2>/dev/null || true; rm -f "$MON" "$PIDF" 2>/dev/null || true; restore_all_prios; unmount_navi_binds' EXIT TERM INT
+
+    # 1. If /navi was not mounted yet when boot ran, bind-hide as soon as it appears
+    _n=0
+    while ! is_bound "$SIGN"; do
+        if [ -n "$(navi_pid)" ]; then
+            log_fb "AppLauncher started AppNavi before bind - normal boot"
+            exit 0
+        fi
+        if hide_navi; then
+            log_fb "AppNavi signature hidden (/navi appeared)"
+            break
+        fi
+        _n=$((_n + 1))
+        if [ "$_n" -gt 400 ]; then
+            log_fb "No $SIGN within 20 s - leaving stock boot"
+            exit 0
+        fi
+        sleep 0.05 2>/dev/null || sleep 1
+    done
+
+    # 2. Priority boost for AppHomeScreen & background deferral while waiting for session bus + 3rd paint
+    renice -15 -p $$ >/dev/null 2>&1 || true
+    : > "$MON" 2>/dev/null || true
+    _boosted_home=0
+    _boosted_trans=0
+    _told_navi=0
+    _pre_at=""
+    _cap=55
+
+    while :; do
+        _now=$(upn)
+        case "$_now" in ''|*[!0-9]*) _now=0 ;; esac
+
+        if [ "$_boosted_home" = "0" ]; then
+            _hp=$(pidof "$HOME_APP" 2>/dev/null || echo "")
+            if [ -n "$_hp" ] && is_bound "$NAVI_BIN"; then
+                for _p in $_hp; do setprio "$_p" 0 "$HOMEPRIO"; done
+                _boosted_home=1
+                log_fb "boosted $HOME_APP (pid $_hp) to $HOMEPRIO"
+            fi
+        fi
+
+        for _entry in $LATER; do
+            _cname=${_entry%%:*}
+            _cid=${_entry##*:}
+            for _lp in $(pidof "$_cname" 2>/dev/null); do
+                setprio "$_lp" 0 "$LOWPRIO"
+            done
+        done
+
+        if [ -z "$_mon" ] && session_bus; then
+            dbus-monitor --session \
+                "type='signal',interface='com.lge.avn.applauncher.inform',member='preloadcomplete'" \
+                "type='signal',interface='com.lge.avn.appmanager.info',member='front_drawing_application'" \
+                > "$MON" 2>&1 &
+            _mon=$!
+        fi
+
+        if [ "$_told_navi" = "0" ]; then
+            if [ -n "$(navi_pid)" ]; then
+                log_fb "AppNavi already running - releasing fast-boot hold"
+                break
+            fi
+            if home_painted_3 || [ "$_now" -ge "$_cap" ]; then
+                if session_bus; then
+                    for _entry in $LATER; do
+                        _cname=${_entry%%:*}
+                        _cid=${_entry##*:}
+                        [ -n "$(pidof "$_cname" 2>/dev/null)" ] && \
+                            launcher_call /Inform com.lge.avn.applauncher.inform.launched "int32:$_cid" "string:$_cname" >/dev/null 2>&1 || true
+                    done
+                    _lr=$(launcher_call /Inform com.lge.avn.applauncher.inform.launched int32:30 string:AppNavi)
+                    log_fb "Home ready (up=${_now}s) -> signaled AppNavi launched ($_lr)"
+                else
+                    log_fb "Home ready (up=${_now}s) -> session bus not ready"
+                fi
+                _told_navi=1
+            fi
+        fi
+
+        if [ "$_boosted_trans" = "0" ] && grep -q "member=preloadcomplete" "$MON" 2>/dev/null; then
+            _boosted_trans=1
+            _pre_at="$_now"
+            for _tc in $TRANS; do
+                for _tp in $(pidof "$_tc" 2>/dev/null); do setprio "$_tp" 0 "$HOMEPRIO"; done
+            done
+            log_fb "preloadcomplete seen at ${_now}s -> boosted screen transition processes"
+        fi
+
+        if [ "$_told_navi" = "1" ]; then
+            if front_app_drawn; then
+                log_fb "Home screen drawn in front at ${_now}s -> waiting 2s before starting AppNavi"
+                sleep 2
+                break
+            fi
+            if [ -n "$_pre_at" ] && [ $((_now - _pre_at)) -ge 12 ]; then
+                log_fb "12s elapsed since preloadcomplete -> releasing AppNavi"
+                break
+            fi
+            if [ "$_now" -ge 68 ]; then
+                log_fb "68s uptime cap reached -> releasing AppNavi"
+                break
+            fi
+        fi
+
+        sleep 0.2 2>/dev/null || sleep 1
+    done
+
+    [ -n "$_mon" ] && kill "$_mon" 2>/dev/null || true
+    _mon=""
+    rm -f "$MON" "$PIDF" 2>/dev/null || true
+    trap - EXIT TERM INT
+    release_navi_and_launch
+}
+
+case "${1:-state}" in
+    on)
+        mkdir -p "$BASE" 2>/dev/null || true
+        printf '1\n' > "$FLAG"
+        chmod 644 "$FLAG" 2>/dev/null || true
+        chsmack -a '_' "$FLAG" 2>/dev/null || true
+        echo "on"
+        ;;
+    off)
+        rm -f "$FLAG" 2>/dev/null || true
+        if is_bound "$SIGN" || is_bound "$NAVI_BIN" || [ -f "$HELD" ] || [ -f "$PIDF" ]; then
+            /bin/sh "$0" release >/dev/null 2>&1 || true
+        fi
+        echo "off"
+        ;;
+    state)
+        [ -f "$FLAG" ] && echo "on" || echo "off"
+        ;;
+    active)
+        if [ -f "$HELD" ] || is_bound "$SIGN"; then
+            echo "true"
+        else
+            echo "false"
+        fi
+        ;;
+    bootstat)
+        run_bootstat_loop
+        ;;
+    boot)
+        [ -f "$FLAG" ] || exit 0
+        [ "${IONIQAPP_MOCK:-0}" = "1" ] && exit 0
+        pidof AppLauncher >/dev/null 2>&1 && exit 0
+        rm -f "$HOMEUP" "$ALT_HOMEUP" 2>/dev/null || true
+        tail -n 120 "$LOG" > "$LOG.tmp" 2>/dev/null && mv -f "$LOG.tmp" "$LOG" 2>/dev/null || : > "$LOG"
+        log_fb "==== cold boot: Fast Boot (Navigation later + Home priority) active ===="
+        if hide_navi; then
+            log_fb "bound temporary empty files over AppNavi.sign + AppNavi"
+        else
+            log_fb "AppNavi.sign not yet mounted - background watcher will catch /navi mount"
+        fi
+        if command -v setsid >/dev/null 2>&1; then
+            setsid /bin/sh "$0" late </dev/null >/dev/null 2>&1 &
+        else
+            nohup /bin/sh "$0" late </dev/null >/dev/null 2>&1 &
+        fi
+        ;;
+    late)
+        run_late
+        ;;
+    release)
+        if [ -f "$PIDF" ]; then
+            _p=$(cat "$PIDF" 2>/dev/null || echo "")
+            if [ -n "$_p" ]; then
+                kill -- "-$_p" 2>/dev/null || kill "$_p" 2>/dev/null || true
+            fi
+            rm -f "$PIDF" "$MON" 2>/dev/null || true
+        fi
+        if [ -f "$STAT_PIDF" ]; then
+            _sp=$(cat "$STAT_PIDF" 2>/dev/null || echo "")
+            [ -n "$_sp" ] && kill "$_sp" 2>/dev/null || true
+            rm -f "$STAT_PIDF" 2>/dev/null || true
+        fi
+        if is_bound "$SIGN" || is_bound "$NAVI_BIN" || [ -f "$HELD" ]; then
+            log_fb "release requested -> restoring priorities & launching AppNavi"
+            release_navi_and_launch || true
+        else
+            restore_all_prios
+        fi
+        ;;
+    *)
+        echo "Usage: $0 {on|off|state|active|boot|bootstat|release}" >&2
+        exit 2
+        ;;
+esac

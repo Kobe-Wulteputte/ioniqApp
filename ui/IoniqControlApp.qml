@@ -80,6 +80,7 @@ Rectangle {
     property string cpWirelessMode: "both"
     property string cpEvPack: "auto"
     property string cpEvPlug: "auto"
+    property string cpUltraMode: "off"
     property bool sshRunning: false
     property int sshPort: 2222
     property bool sshBinPresent: true
@@ -88,6 +89,8 @@ Rectangle {
 
     property bool confirmSkipEnabled: false
     property bool confirmSkipBound: false
+    property bool fastBootEnabled: false
+    property bool fastBootActive: false
 
     // Tier 1 + Tier 2 vehicle, OTA, star key, remote climate, statusbar, CAN & logs state
     property bool precondRunning: false
@@ -353,6 +356,10 @@ Rectangle {
                 confirmSkipEnabled = !!d.confirm.skip_enabled;
                 confirmSkipBound = !!d.confirm.bound;
             }
+            if (d.fastboot) {
+                fastBootEnabled = !!d.fastboot.enabled;
+                fastBootActive = !!d.fastboot.active;
+            }
             if (d.precond) {
                 precondRunning = !!d.precond.running;
                 precondElapsed = d.precond.elapsed_s || 0;
@@ -412,6 +419,7 @@ Rectangle {
                 cpWirelessMode = d.carplay.wireless_mode || "both";
                 cpEvPack = d.carplay.ev_pack || "auto";
                 cpEvPlug = d.carplay.ev_plug || "auto";
+                cpUltraMode = d.carplay.ultra_mode || "off";
             }
             if (d.ssh) {
                 sshRunning = !!d.ssh.running;
@@ -1438,6 +1446,86 @@ Rectangle {
                     }
                 }
 
+                // Row 2e: CarPlay Ultra (Climate, Car Page, Car Volume & Notices)
+                Rectangle {
+                    visible: cpInstalled
+                    width: parent.width; height: 90
+                    color: "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: cpUltraSegRow.left; anchors.rightMargin: 16
+                        spacing: 4
+
+                        Text {
+                            text: tr("CarPlay Climate & Car Page")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            text: cpUltraMode === "all"
+                                  ? tr("Full control — HVAC, seats, heated wheel, Car Page & volume")
+                                  : (cpUltraMode === "temp"
+                                     ? tr("Temperature control + live Car Page & volume")
+                                     : (cpUltraMode === "read"
+                                        ? tr("Read-only — shows live climate, Car Page & volume")
+                                        : tr("Disabled — standard CarPlay interface")))
+                            color: cpUltraMode !== "off" ? cAccent : cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 20
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Row {
+                        id: cpUltraSegRow
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { val: "off",  label: tr("Off|ev"),   w: 84 },
+                                { val: "read", label: tr("View"),     w: 96 },
+                                { val: "temp", label: tr("Temp"),     w: 96 },
+                                { val: "all",  label: tr("Full"),     w: 96 }
+                            ]
+                            delegate: Rectangle {
+                                width: modelData.w; height: 52; radius: 12
+                                property bool sel: appRoot.cpUltraMode === modelData.val
+                                color: sel ? (modelData.val === "off" ? cSwitchOff : cAccent) : (cpUltraMa.pressed ? cBtnPressed : cBtnBg)
+                                border.color: sel ? (modelData.val === "off" ? cBtnBorder : cAccent) : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.sel ? "#FFFFFF" : cText
+                                    font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 20
+                                }
+                                MouseArea {
+                                    id: cpUltraMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Updating CarPlay Ultra mode..."),
+                                            "/api/carplay/ultra", "extra=" + modelData.val
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
+                    }
+                }
                 // Row 3: Auto-Confirm Safety Disclaimer on boot
                 Rectangle {
                     width: parent.width; height: 90
@@ -1504,6 +1592,78 @@ Rectangle {
                                     tr("Enabling auto-confirm..."),
                                     "/api/confirm/enable", "", null,
                                     tr("Auto-confirm enabled for every boot!")
+                                );
+                            }
+                        }
+                    }
+                }
+
+                // Row 3b: Fast Boot (Navigation later + Home screen priority)
+                Rectangle {
+                    width: parent.width; height: 90
+                    color: rowFbMa.pressed ? cRowPressed : "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: fbSwitch.left; anchors.rightMargin: 24
+                        spacing: 4
+
+                        Text {
+                            text: tr("Fast Boot (Navigation later)")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            text: fastBootEnabled
+                                  ? tr("Enabled — Home screen ~10s sooner; Navigation starts right after")
+                                  : tr("Disabled — stock boot order (waits for Navigation before Home)")
+                            color: fastBootEnabled ? cAccent : cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 20
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Rectangle {
+                        id: fbSwitch
+                        anchors.right: parent.right; anchors.rightMargin: 36
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 104; height: 50; radius: 25
+                        color: fastBootEnabled ? cAccent : cSwitchOff
+
+                        Rectangle {
+                            width: 40; height: 40; radius: 20
+                            y: 5
+                            x: fastBootEnabled ? 59 : 5
+                            color: "#FFFFFF"
+                            Behavior on x { NumberAnimation { duration: 150 } }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
+                    }
+
+                    MouseArea {
+                        id: rowFbMa; anchors.fill: parent
+                        onClicked: {
+                            playBeep();
+                            if (fastBootEnabled) {
+                                runAction(
+                                    tr("Disabling Fast Boot..."),
+                                    "/api/fastboot/disable", "", null,
+                                    tr("Fast Boot disabled (stock boot order restored).")
+                                );
+                            } else {
+                                runAction(
+                                    tr("Enabling Fast Boot..."),
+                                    "/api/fastboot/enable", "", null,
+                                    tr("Fast Boot enabled from next cold start!")
                                 );
                             }
                         }

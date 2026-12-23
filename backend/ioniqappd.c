@@ -478,6 +478,35 @@ static void handle_client(int cfd) {
         return;
     }
 
+    /* Fast zero-fork C handler for HomeScreen 3rd-paint readiness (/api/homeup?n=1|2|3) */
+    if (strcmp(path, "/api/homeup") == 0) {
+        if (!is_get) {
+            send_json(cfd, 405, "Method Not Allowed", "{\"ok\":false,\"error\":\"method_not_allowed\"}");
+            return;
+        }
+        char nbuf[16] = {0};
+        get_param(query, "n", nbuf, sizeof(nbuf));
+        int paint_n = atoi(nbuf);
+        if (paint_n >= 1 && paint_n <= 9) {
+            char upbuf[32] = "0";
+            FILE *uf = fopen("/proc/uptime", "r");
+            if (uf) {
+                if (fscanf(uf, "%31s", upbuf) != 1) snprintf(upbuf, sizeof(upbuf), "0");
+                fclose(uf);
+            }
+            const char *targets[2] = { "/run/ioniqapp/homeup", "/run/om_homeup" };
+            for (int ti = 0; ti < 2; ti++) {
+                FILE *hf = fopen(targets[ti], "a");
+                if (hf) {
+                    fprintf(hf, "%d %s\n", paint_n, upbuf);
+                    fclose(hf);
+                }
+            }
+        }
+        send_json(cfd, 200, "OK", "{\"ok\":true}");
+        return;
+    }
+
     /* Fast zero-fork C handler for HomeScreen Star-button polling (reads tmpfs counter directly) */
     if (strcmp(path, "/api/starkey/poll") == 0) {
         if (!is_get) {
@@ -526,6 +555,8 @@ static void handle_client(int cfd) {
         action = "carplay_mode";
     } else if (strcmp(path, "/api/carplay/ev") == 0) {
         action = "carplay_ev";
+    } else if (strcmp(path, "/api/carplay/ultra") == 0) {
+        action = "carplay_ultra";
     } else if (strcmp(path, "/api/ssh/enable") == 0) {
         action = "ssh_enable";
     } else if (strcmp(path, "/api/ssh/disable") == 0) {
@@ -544,6 +575,10 @@ static void handle_client(int cfd) {
         action = "confirm_enable";
     } else if (strcmp(path, "/api/confirm/disable") == 0) {
         action = "confirm_disable";
+    } else if (strcmp(path, "/api/fastboot/enable") == 0) {
+        action = "fastboot_enable";
+    } else if (strcmp(path, "/api/fastboot/disable") == 0) {
+        action = "fastboot_disable";
     } else if (strcmp(path, "/api/carplay/front") == 0) {
         action = "carplay_front";
     } else if (strcmp(path, "/api/precond/start") == 0) {

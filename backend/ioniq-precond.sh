@@ -43,6 +43,11 @@ popup() {
     [ -x "$BIN/ioniq-popup.sh" ] && /bin/sh "$BIN/ioniq-popup.sh" "$1" "$2" "${3:-7000}" >/dev/null 2>&1 || true
 }
 
+carplay_notice() {
+    [ -p /run/iap2bt/vs.notice ] || return 0
+    ( exec 3<>/run/iap2bt/vs.notice && printf '%s\n' "$1" >&3 ) 2>/dev/null || true
+}
+
 send_frame() {
     if [ "${IONIQAPP_MOCK:-0}" = "1" ] || [ ! -c "$TTY" ]; then
         return 0
@@ -143,12 +148,14 @@ case "${1:-state}" in
             log_pc "toggled OFF from $src"
             [ "$src" = "star" ] && sleep 1.5 2>/dev/null || true
             popup "$(msg precond_stopped_title)" "$(msg precond_stopped_body)" 5000
+            carplay_notice "bolt.car|$(msg precond_stopped_title)|$(msg precond_stopped)"
             echo "stopped"
         else
             do_start >/dev/null
             log_pc "toggled ON from $src"
             [ "$src" = "star" ] && sleep 1.5 2>/dev/null || true
             popup "$(msg precond_requested_title)" "$(msg precond_requested_body)" 8000
+            carplay_notice "bolt.car|$(msg precond_requested_title)|$(msg precond_requested_eta)"
             echo "started"
         fi
         ;;

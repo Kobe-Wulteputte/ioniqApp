@@ -294,5 +294,21 @@ var strings = {
     "Jumps to Apple CarPlay or Android Auto": "Bascule vers Apple CarPlay ou Android Auto",
     "Sends Speed Limit Info (ISLA mute) pulse + pop-up": "Envoie la commande Limite de vitesse (SLI/ISLA) + notif.",
     "Runs star.sh from /rw_data/ioniqapp or USB stick": "Exécute star.sh depuis /rw_data/ioniqapp ou clé USB",
-    "Steering-Wheel Star (★) Button": "Bouton Étoile (★) au Volant"
+    "Steering-Wheel Star (★) Button": "Bouton Étoile (★) au Volant",
+    "CarPlay Climate & Car Page": "Climatisation et Page Véhicule CarPlay",
+    "Full control — HVAC, seats, heated wheel, Car Page & volume": "Contrôle complet — clim, sièges, volant, Page Véhicule et volume",
+    "Temperature control + live Car Page & volume": "Contrôle température + Page Véhicule et volume en direct",
+    "Read-only — shows live climate, Car Page & volume": "Lecture seule — affiche clim, Page Véhicule et volume en direct",
+    "Disabled — standard CarPlay interface": "Désactivé — interface CarPlay standard",
+    "View": "Lecture",
+    "Temp": "Temp.",
+    "Full": "Complet",
+    "Updating CarPlay Ultra mode...": "Mise à jour du mode CarPlay Ultra...",
+    "Fast Boot (Navigation later)": "Démarrage rapide (Navigation différée)",
+    "Enabled — Home screen ~10s sooner; Navigation starts right after": "Activé — Accueil ~10 s plus tôt ; Navigation lancée juste après",
+    "Disabled — stock boot order (waits for Navigation before Home)": "Désactivé — démarrage d'origine (attend la Navigation avant l'Accueil)",
+    "Disabling Fast Boot...": "Désactivation du Démarrage rapide...",
+    "Fast Boot disabled (stock boot order restored).": "Démarrage rapide désactivé (ordre d'origine rétabli).",
+    "Enabling Fast Boot...": "Activation du Démarrage rapide...",
+    "Fast Boot enabled from next cold start!": "Démarrage rapide activé dès le prochain démarrage !"
 };

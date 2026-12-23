@@ -214,6 +214,37 @@ confirm_is_bound() {
     grep -qE ' /app/share/AppStandbyClock/(qml_eco3\.0|new_qml|qml_genesis)/Screen_AppStandbyClock_Confirm_Profile\.qml ' /proc/mounts 2>/dev/null
 }
 
+fastboot_enabled() {
+    [ -f "$BASE/fast_boot" ]
+}
+
+cmd_fastboot_enable() {
+    _h_fb=$(helper_path ioniq-fastboot.sh)
+    if [ -x "$_h_fb" ]; then
+        /bin/sh "$_h_fb" on >/dev/null 2>&1 || true
+    else
+        mkdir -p "$BASE" 2>/dev/null || true
+        printf '1\n' > "$BASE/fast_boot"
+        chmod 644 "$BASE/fast_boot" 2>/dev/null || true
+        chsmack -a '_' "$BASE/fast_boot" 2>/dev/null || true
+    fi
+    sync 2>/dev/null || true
+    log "fastboot_enable: fast_boot enabled"
+    printf '{"ok":true,"enabled":true,"message":"%s"}\n' "$(msg fastboot_on)"
+}
+
+cmd_fastboot_disable() {
+    _h_fb=$(helper_path ioniq-fastboot.sh)
+    if [ -x "$_h_fb" ]; then
+        /bin/sh "$_h_fb" off >/dev/null 2>&1 || true
+    else
+        rm -f "$BASE/fast_boot" 2>/dev/null || true
+    fi
+    sync 2>/dev/null || true
+    log "fastboot_disable: fast_boot disabled"
+    printf '{"ok":true,"enabled":false,"message":"%s"}\n' "$(msg fastboot_off)"
+}
+
 cmd_confirm_enable() {
     mkdir -p "$BASE" 2>/dev/null || true
     printf '1\n' > "$BASE/skip_confirm"
@@ -265,6 +296,7 @@ emit_tier12_status_json() {
     _h_rc=$(helper_path ioniq-rclimate.sh)
     _h_can=$(helper_path ioniq-canlog.sh)
     _h_bl=$(helper_path ioniq-bootlogo.sh)
+    _h_fb=$(helper_path ioniq-fastboot.sh)
 
     pc_run=false; pc_el=0
     if [ -x "$_h_pc" ]; then
@@ -324,8 +356,15 @@ emit_tier12_status_json() {
         bl_usb=$(/bin/sh "$_h_bl" usb_find 2>/dev/null || echo "")
     fi
 
-    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
+    fb_en=false; fastboot_enabled && fb_en=true
+    fb_act=false
+    if [ -x "$_h_fb" ]; then
+        [ "$(/bin/sh "$_h_fb" active 2>/dev/null)" = "true" ] && fb_act=true
+    fi
+
+    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
         "$pc_run" "$pc_el" \
+        "$fb_en" "$fb_act" \
         "$ota_en" "$ota_w" "$(jesc "$ota_cl")" "$(jesc "$ota_last")" \
         "$(jesc "$sk_mode")" "$(jesc "$sk_wheel")" "$sk_w" \
         "$(jesc "$sli_mode")" "$sli_w" "$(jesc "$sli_last")" \
@@ -511,6 +550,99 @@ get_carplay_ev_pack() {
         return
     fi
     printf '%s' "auto"
+}
+
+get_carplay_ultra_mode() {
+    if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
+        if [ -f "$BASE/mock_cp_ultra" ]; then
+            _mu=$(tr -d '\r\n ' < "$BASE/mock_cp_ultra" 2>/dev/null)
+            case "$_mu" in off|read|temp|all) printf '%s' "$_mu"; return ;; esac
+        fi
+        printf '%s' "off"
+        return
+    fi
+    if [ ! -f /rw_data/om/iap2/vs_listen ]; then
+        printf '%s' "off"
+        return
+    fi
+    _vc=$(tr -d '\r\n ' < /rw_data/om/iap2/vs_cmd 2>/dev/null)
+    case "$_vc" in
+        all)  printf '%s' "all" ;;
+        temp) printf '%s' "temp" ;;
+        *)    printf '%s' "read" ;;
+    esac
+}
+
+cmd_carplay_ultra() {
+    _um=$(printf '%s' "${IQ_EXTRA:-}" | tr 'A-Z' 'a-z' | tr -d '\r\n ')
+    case "$_um" in
+        off|read|temp|all) ;;
+        *)
+            printf '{"ok":false,"error":"invalid_ultra","message":"%s"}\n' "$(msg cp_ultra_invalid)"
+            return
+            ;;
+    esac
+    if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
+        mkdir -p "$BASE" 2>/dev/null || true
+        printf '%s\n' "$_um" > "$BASE/mock_cp_ultra" 2>/dev/null || true
+        case "$_um" in
+            off)  _m=$(msg cp_ultra_off) ;;
+            read) _m=$(msg cp_ultra_read) ;;
+            temp) _m=$(msg cp_ultra_temp) ;;
+            all)  _m=$(msg cp_ultra_all) ;;
+        esac
+        printf '{"ok":true,"ultra_mode":"%s","message":"%s"}\n' "$_um" "$_m"
+        return
+    fi
+    mkdir -p /rw_data/om/iap2 "$IAP2_RUN" 2>/dev/null || true
+    _vsb="/rw_data/om/iap2/iap2_bridge.sh"
+    if [ "$_um" = "off" ]; then
+        rm -f /rw_data/om/iap2/vs_listen /rw_data/om/iap2/vs_cmd "$IAP2_RUN/cpaac.vspi" "$IAP2_RUN/vs-cmd" /tmp/CANService 2>/dev/null || true
+        [ ! -f /rw_data/om/iap2/dock.conf ] && rm -f "$IAP2_RUN/cpaac.dock" 2>/dev/null || true
+        [ -f "$IAP2_RUN/cpaac.ids" ] && sed -i 's/,vehicleStateProtocol//' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
+        [ -f "$_vsb" ] && /bin/sh "$_vsb" vs-stop >/dev/null 2>&1 || true
+        sync 2>/dev/null || true
+        log "carplay_ultra: set to off"
+        printf '{"ok":true,"ultra_mode":"off","message":"%s"}\n' "$(msg cp_ultra_off)"
+        return
+    fi
+    if [ ! -s /rw_data/om/iap2/vspi.bplist ]; then
+        printf '{"ok":false,"error":"missing_vspi","message":"%s"}\n' "$(msg cp_ultra_missing)"
+        return
+    fi
+    : > /rw_data/om/iap2/vs_listen
+    chmod 644 /rw_data/om/iap2/vs_listen 2>/dev/null || true
+    chsmack -a '*' /rw_data/om/iap2/vs_listen 2>/dev/null || true
+    if [ "$_um" = "read" ]; then
+        rm -f /rw_data/om/iap2/vs_cmd "$IAP2_RUN/vs-cmd" /tmp/CANService 2>/dev/null || true
+    else
+        printf '%s\n' "$_um" > /rw_data/om/iap2/vs_cmd
+        chmod 644 /rw_data/om/iap2/vs_cmd 2>/dev/null || true
+        chsmack -a '*' /rw_data/om/iap2/vs_cmd 2>/dev/null || true
+    fi
+    if [ -d "$IAP2_RUN" ]; then
+        cp /rw_data/om/iap2/vspi.bplist "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+        chmod 644 "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+        chsmack -a '*' "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+        if [ ! -s /rw_data/om/iap2/dock.conf ]; then
+            printf '1\n' > "$IAP2_RUN/cpaac.dock" 2>/dev/null || true
+            chmod 644 "$IAP2_RUN/cpaac.dock" 2>/dev/null || true
+            chsmack -a '*' "$IAP2_RUN/cpaac.dock" 2>/dev/null || true
+        fi
+        if [ -f "$IAP2_RUN/cpaac.ids" ] && grep -q '^enabledFeatures=..*' "$IAP2_RUN/cpaac.ids" 2>/dev/null && \
+           ! grep -q 'vehicleStateProtocol' "$IAP2_RUN/cpaac.ids" 2>/dev/null; then
+            sed -i 's/^\(enabledFeatures=..*\)$/\1,vehicleStateProtocol/' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
+        fi
+    fi
+    [ -f "$_vsb" ] && /bin/sh "$_vsb" vs-start >/dev/null 2>&1 || true
+    sync 2>/dev/null || true
+    log "carplay_ultra: set to $_um"
+    case "$_um" in
+        read) _m=$(msg cp_ultra_read) ;;
+        temp) _m=$(msg cp_ultra_temp) ;;
+        all)  _m=$(msg cp_ultra_all) ;;
+    esac
+    printf '{"ok":true,"ultra_mode":"%s","message":"%s"}\n' "$_um" "$_m"
 }
 
 get_carplay_ev_plug() {
@@ -1275,10 +1407,11 @@ run_mock() {
             cp_wmode=$(get_carplay_mode)
             cp_evpack=$(get_carplay_ev_pack)
             cp_evplug=$(get_carplay_ev_plug)
+            cp_ultra=$(get_carplay_ultra_mode)
             t12_json=$(emit_tier12_status_json)
-            printf '{"ok":true,"mock":true,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":true,"autostart":%s,"service_enabled":true,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":false,"wiredboot":false,"hudshim_loaded":true,"hudshim_active":%s,"hudshim_enabled":true,"ap_ssid":"IONIQ6-CarPlay","reboot_pending":%s,"ev_soc":"","wireless_mode":"%s","ev_pack":"%s","ev_plug":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":true,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":true,"iface":"wlan0","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"fe80::292:a5ff:fe5d:5b5e","mac":"00:92:a5:5d:5b:5e","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":1843200,"tx_bytes":4920110},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"CE_E.EUR.S5W_L.001.001.260128","car_type":"55","lcd_type":"4"}}\n' \
+            printf '{"ok":true,"mock":true,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":true,"autostart":%s,"service_enabled":true,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":false,"wiredboot":false,"hudshim_loaded":true,"hudshim_active":%s,"hudshim_enabled":true,"ap_ssid":"IONIQ6-CarPlay","reboot_pending":%s,"ev_soc":"","wireless_mode":"%s","ev_pack":"%s","ev_plug":"%s","ultra_mode":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":true,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":true,"iface":"wlan0","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"fe80::292:a5ff:fe5d:5b5e","mac":"00:92:a5:5d:5b:5e","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":1843200,"tx_bytes":4920110},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"CE_E.EUR.S5W_L.001.001.260128","car_type":"55","lcd_type":"4"}}\n' \
                 "$cur_lang" "$cf_en" "$cf_bd" "$t12_json" \
-                "$cp_auto_b" "$cp_shim_b" "$cp_ap_b" "$cp_ap_b" "$cp_ap_b" "$cp_rb_b" "$(jesc "$cp_wmode")" "$(jesc "$cp_evpack")" "$(jesc "$cp_evplug")" \
+                "$cp_auto_b" "$cp_shim_b" "$cp_ap_b" "$cp_ap_b" "$cp_ap_b" "$cp_rb_b" "$(jesc "$cp_wmode")" "$(jesc "$cp_evpack")" "$(jesc "$cp_evplug")" "$(jesc "$cp_ultra")" \
                 "$ssh_b" "$SSH_PORT" "$(jesc "$M_WIFI_IP")" "$(jesc "$ssh_cmd_m")" \
                 "$(jesc "$M_WIFI_MODE")" "$conn" "$(jesc "$M_WIFI_SSID")" "$(jesc "$M_WIFI_BSSID")" \
                 "$(jesc "$M_WIFI_IP")" "$M_WIFI_FREQ" "$ch" "$M_WIFI_SIG" "$bars" \
@@ -1417,6 +1550,9 @@ run_mock() {
         confirm_disable)
             cmd_confirm_disable
             ;;
+        fastboot_enable)   cmd_fastboot_enable ;;
+        fastboot_disable)  cmd_fastboot_disable ;;
+        carplay_ultra)     cmd_carplay_ultra ;;
         carplay_front)     cmd_carplay_front ;;
         precond_start)     cmd_precond_start ;;
         precond_stop)      cmd_precond_stop ;;
@@ -1824,12 +1960,13 @@ cmd_status() {
     cp_wmode=$(get_carplay_mode)
     cp_evpack=$(get_carplay_ev_pack)
     cp_evplug=$(get_carplay_ev_plug)
+    cp_ultra=$(get_carplay_ultra_mode)
     t12_json=$(emit_tier12_status_json)
 
-    printf '{"ok":true,"mock":false,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":%s,"autostart":%s,"service_enabled":%s,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":%s,"wiredboot":%s,"hudshim_loaded":%s,"hudshim_active":%s,"hudshim_enabled":%s,"ap_ssid":"%s","reboot_pending":%s,"ev_soc":"%s","wireless_mode":"%s","ev_pack":"%s","ev_plug":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":%s,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":%s,"iface":"%s","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"%s","mac":"%s","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":%s,"tx_bytes":%s},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"%s","car_type":"%s","lcd_type":"%s"}}\n' \
+    printf '{"ok":true,"mock":false,"settings":{"lang":"%s"},"confirm":{"skip_enabled":%s,"bound":%s},%s,"carplay":{"installed":%s,"autostart":%s,"service_enabled":%s,"shim_loaded":%s,"iap2bt_running":%s,"ap_active":%s,"starting":%s,"wiredboot":%s,"hudshim_loaded":%s,"hudshim_active":%s,"hudshim_enabled":%s,"ap_ssid":"%s","reboot_pending":%s,"ev_soc":"%s","wireless_mode":"%s","ev_pack":"%s","ev_plug":"%s","ultra_mode":"%s"},"ssh":{"running":%s,"port":%d,"binary_present":%s,"ip":"%s","cmd":"%s"},"wifi":{"has_radio":%s,"iface":"%s","mode":"%s","connected":%s,"ssid":"%s","bssid":"%s","ipv4":"%s","ipv6_ll":"%s","mac":"%s","freq_mhz":%d,"channel":%d,"signal_dbm":%d,"signal_bars":%d,"wpa_state":"%s","security":"%s","gateway":"%s","ap_clients":%d,"rx_bytes":%s,"tx_bytes":%s},"system":{"uptime_s":%s,"hostname":"%s","fw_version":"%s","car_type":"%s","lcd_type":"%s"}}\n' \
         "$cur_lang" "$cf_en" "$cf_bd" "$t12_json" \
         "$cp_installed" "$cp_autostart" "$cp_svc" "$cp_shim" "$cp_iap2bt" "$ap_active" "$cp_starting" "$cp_wiredboot" \
-        "$cp_hud_loaded" "$cp_hud_active" "$cp_hud_enabled" "$(jesc "$ap_ssid")" "$cp_reboot_pending" "$(jesc "$ev_soc")" "$(jesc "$cp_wmode")" "$(jesc "$cp_evpack")" "$(jesc "$cp_evplug")" \
+        "$cp_hud_loaded" "$cp_hud_active" "$cp_hud_enabled" "$(jesc "$ap_ssid")" "$cp_reboot_pending" "$(jesc "$ev_soc")" "$(jesc "$cp_wmode")" "$(jesc "$cp_evpack")" "$(jesc "$cp_evplug")" "$(jesc "$cp_ultra")" \
         "$ssh_run" "$SSH_PORT" "$ssh_bin" "$(jesc "$ssh_ip")" "$(jesc "$ssh_cmd")" \
         "$has_radio" "$(jesc "${W:-wlan0}")" "$(jesc "$wifi_mode")" "$wifi_conn" \
         "$(jesc "$wifi_ssid")" "$(jesc "$wifi_bssid")" "$(jesc "$wifi_ip")" "$(jesc "$wifi_ip6")" "$(jesc "$wifi_mac")" \
@@ -2671,6 +2808,7 @@ case "$ACTION" in
     carplay_switch)        cmd_carplay_switch ;;
     carplay_mode)          cmd_carplay_mode ;;
     carplay_ev)            cmd_carplay_ev ;;
+    carplay_ultra)         cmd_carplay_ultra ;;
     ssh_enable)            cmd_ssh_enable ;;
     ssh_disable)           cmd_ssh_disable ;;
     wifi_scan)             cmd_wifi_scan ;;
@@ -2682,6 +2820,8 @@ case "$ACTION" in
     set_lang)              cmd_set_lang ;;
     confirm_enable)        cmd_confirm_enable ;;
     confirm_disable)       cmd_confirm_disable ;;
+    fastboot_enable)       cmd_fastboot_enable ;;
+    fastboot_disable)      cmd_fastboot_disable ;;
     carplay_front)         cmd_carplay_front ;;
     precond_start)         cmd_precond_start ;;
     precond_stop)          cmd_precond_stop ;;

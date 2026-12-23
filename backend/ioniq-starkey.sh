@@ -183,6 +183,9 @@ dispatch_action() {
                 if [ -x "$_pop" ] || [ -f "$_pop" ]; then
                     /bin/sh "$_pop" "$(msg sli_popup_title)" "$(msg sli_sent)" 3500 >/dev/null 2>&1 || true
                 fi
+                if [ -p /run/iap2bt/vs.notice ]; then
+                    ( exec 3<>/run/iap2bt/vs.notice && printf 'speedometer|%s|%s\n' "$(msg sli_popup_title)" "$(msg sli_sent)" >&3 ) 2>/dev/null || true
+                fi
             ) </dev/null >/dev/null 2>&1 &
             ;;
         script)

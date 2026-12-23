@@ -2,6 +2,21 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.6.0] — 2026-12-23
+
+### Added
+- **Zero-Flash Cold-Boot Disclaimer Hide + Lightweight Boot Progress Bar ("fastconfirm v11" — `backend/ioniq-qmlpatch.c`, `patch/patch_qml.py`, `backend/ioniq-fastboot.sh`, `systemd/ioniqapp-boot.sh`, researched by Hurty / `ioniq5-mods`):**
+  - Upgrades `Screen_AppStandbyClock_Confirm_Profile.qml` across all 3 Gen5W_L theme families (`qml_eco3.0`, `qml_new2.0` / `new_qml`, `qml_genesis`, auto-regenerated on upgrade via `QMLPATCH_VER=2`) using safe `tmpfs` bind-mounts (zero `/` writes):
+    1. **Preloaded-frame hide (`isComingAppID === 0` & `10`):** Raises `idStandbyBackground.z = 1000` and sets `root.enabled = !omHide` during both cold-boot preload (`isComingAppID === 0`, ~12–37 s after power-on) and the confirm transition (`isComingAppID === 10`), eliminating the 0.6–1 s Confirm flash and blocking phantom touches on disabled buttons.
+    2. **Zero-animation boot progress overlay ("Starting up" → "Ready"):** Displays a non-animated module status row (`Home · Media · Radio · Bluetooth · Settings · Navigation`) and 5%-stepped progress bar fed once per second from `/tmp/om_bootstat` (`ioniq-fastboot.sh bootstat`), avoiding Qt animation CPU overhead during startup.
+    3. **Single-press Confirm + safety fallbacks:** Fires `KEY_EVT_CONFIRMSCREEN_BUTTON_CONFIRM_CLICKED` once when `appIDFromAppMainFront === 10 && enableBtn`, keeps the screen masked until `appIDFromAppMainFront !== 10`, re-arms cleanly on warm ACC cycles, and falls back to the stock screen on active calls, system popups (`currentPopupID > 0`), secondary-driver lockout, or after ~12 s.
+- **Optional "Fast Boot (Navigation later)" Toggle (`backend/ioniq-fastboot.sh`, `backend/ioniq-qmlpatch.c`, `backend/ioniqappd.c`, `ui/IoniqControlApp.qml`, researched by Hurty / `ioniq5-mods`):**
+  - Reaches the interactive Home screen ~10–18 s sooner on cold start (opt-in toggle under **IONIQ Control → CarPlay & SSH / Boot**, `POST /api/fastboot/{enable,disable}`): temporarily bind-mounts over `/navi/Bin/AppNavi.sign` in RAM so `AppLauncher` does not block `preloadcomplete` on the 144 MB OEM `AppNavi` binary, boosts `AppHomeScreen` scheduling priority (`-10`) while deferring background daemons (`18`) until Home paints 3 frames (`2px` `Canvas` → `GET /api/homeup?n=3`), restores all priorities to `0`, releases the RAM bind-mounts, and launches `AppNavi` quietly in the background 2 s later.
+- **1-Tap CarPlay Climate & Car Page ("CarPlay Ultra-Lite") Selector & Live CarPlay Notices (`backend/ioniqapp-ctl.sh`, `backend/ioniqappd.c`, `backend/ioniq-precond.sh`, `backend/ioniq-starkey.sh`, `ui/IoniqControlApp.qml`):**
+  - Added **CarPlay Climate & Car Page** (`Off` | `View` | `Temp` | `Full`, `POST /api/carplay/ultra`) in **IONIQ Control → CarPlay & SSH** to configure `addioCable v1.2.0+`'s CarPlay bottom climate bar, Car Page telemetry/controls, and Car Volume sliders (`/rw_data/om/iap2/{vs_listen,vs_cmd}`) with live `iap2vs` management.
+  - Physical `★` button triggers for **Battery Pre-conditioning** and **SLI / ISLA** now also push non-blocking native CarPlay banner notices to `/run/iap2bt/vs.notice` when CarPlay Ultra-Lite is active.
+  - Full English, Français, and Italiano translations (`316` UI strings, `93` backend messages verified by `make check-i18n`).
+
 ## [v2.5.0] — 2026-12-23
 
 ### Added

@@ -294,5 +294,21 @@ var strings = {
     "Jumps to Apple CarPlay or Android Auto": "Apre subito Apple CarPlay o Android Auto",
     "Sends Speed Limit Info (ISLA mute) pulse + pop-up": "Invia impulso Limite Velocita (SLI/ISLA) + notifica",
     "Runs star.sh from /rw_data/ioniqapp or USB stick": "Esegue star.sh da /rw_data/ioniqapp o chiavetta USB",
-    "Steering-Wheel Star (★) Button": "Tasto Stella (★) al Volante"
+    "Steering-Wheel Star (★) Button": "Tasto Stella (★) al Volante",
+    "CarPlay Climate & Car Page": "Clima e Pagina Auto CarPlay",
+    "Full control — HVAC, seats, heated wheel, Car Page & volume": "Controllo completo — clima, sedili, volante, Pagina Auto e volume",
+    "Temperature control + live Car Page & volume": "Controllo temperatura + Pagina Auto e volume live",
+    "Read-only — shows live climate, Car Page & volume": "Sola lettura — mostra clima, Pagina Auto e volume live",
+    "Disabled — standard CarPlay interface": "Disattivato — interfaccia CarPlay standard",
+    "View": "Vista",
+    "Temp": "Temp",
+    "Full": "Totale",
+    "Updating CarPlay Ultra mode...": "Aggiornamento modalita CarPlay Ultra...",
+    "Fast Boot (Navigation later)": "Avvio Rapido (Navigatore differito)",
+    "Enabled — Home screen ~10s sooner; Navigation starts right after": "Attivo — Home ~10s prima; Navigatore avviato subito dopo",
+    "Disabled — stock boot order (waits for Navigation before Home)": "Disattivato — avvio standard (attende il Navigatore prima della Home)",
+    "Disabling Fast Boot...": "Disattivazione Avvio Rapido...",
+    "Fast Boot disabled (stock boot order restored).": "Avvio Rapido disattivato (avvio standard ripristinato).",
+    "Enabling Fast Boot...": "Attivazione Avvio Rapido...",
+    "Fast Boot enabled from next cold start!": "Avvio Rapido attivo dal prossimo avvio a freddo!"
 };
