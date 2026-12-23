@@ -11,8 +11,9 @@
 [![Backend](https://img.shields.io/badge/Daemons-Static%20C%20(x86__64%20musl)-334155?style=flat-square)](#architecture)
 [![Security](https://img.shields.io/badge/Smack-UNECE%3D1%20Enforcing-22C55E?style=flat-square)](#safety--reversibility)
 [![Releases](https://img.shields.io/badge/USB%20Packages-Ready--to--Unzip%20(No%20Reboot)-F59E0B?style=flat-square)](https://github.com/LocalPaperAI/ioniqApp/releases/latest)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Development-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/iannedev)
 
-[Highlights](#highlights) · [Screenshots](#screenshots) · [3-Step USB Install](#installation) · [How to Report a Bug](#troubleshooting--reporting-an-issue) · [Architecture](#architecture) · [Build From Source](#building-from-source)
+[Highlights](#highlights) · [Screenshots](#screenshots) · [3-Step USB Install](#installation) · [How to Report a Bug](#troubleshooting--reporting-an-issue) · [Architecture](#architecture) · [Build From Source](#building-from-source) · [Support](#support-the-project)
 
 <br>
 
@@ -294,6 +295,17 @@ Need help or testing a new Hyundai/Kia/Genesis `eco3.0` software version? Grab a
 
 - **iPhone Personal Hotspot**: Stock `wpa_supplicant v2.5` + `bcmdhd` requires WPA2 / 2.4 GHz compatibility — enable **Settings → Personal Hotspot → Maximize Compatibility** on iOS.
 - **Windows `.txt` USB Markers**: Creating `collect-ioniqapp.txt`, `uninstall-ioniqapp.txt`, `deploy-ioniqapp.txt`, or `diag-ioniqapp.txt` via Windows *New → Text Document* works automatically in any letter case.
+
+---
+
+## Support the Project
+
+**IONIQ Tools** is 100% free and open-source. If it made your daily drives better, you can support development on Ko-fi:
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/iannedev)
+
+- Every € donated goes straight to active development (AI subscriptions, test hardware, and devices).
+- Once the project reaches stable, donations go directly to an **Italian Diabetes Research Lab**.
 
 ---
 
