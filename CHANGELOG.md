@@ -2,6 +2,13 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.6.3] — 2026-12-23
+
+### Added
+- **1-Tap CarPlay Display Corners Toggle (`backend/ioniqapp-ctl.sh`, `backend/ioniqappd.c`, `ui/IoniqControlApp.qml`):**
+  - Added **CarPlay Display Corners** (`Rounded` | `Square`, `POST /api/carplay/corners`) in **IONIQ Control → CarPlay & SSH** to toggle `addioCable v1.2.1+`'s edge-to-edge square corner clipping (`cornerMasks = true` + full-display view area in `/rw_data/om/iap2/corners.conf` and `/run/iap2bt/cpaac.corners`) and eliminate the four black corner triangles on rectangular 12.3" panels. Takes effect on the next CarPlay connection with zero reboot.
+  - Full English, Français, and Italiano translations (`330` UI strings, `100` backend messages verified by `make check-i18n`).
+
 ## [v2.6.2] — 2026-12-23
 
 ### Improved & Fixed

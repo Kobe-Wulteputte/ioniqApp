@@ -82,6 +82,7 @@ Rectangle {
     property string cpEvPlug: "auto"
     property string cpUltraMode: "off"
     property string cpDockMode: "auto"
+    property string cpCornersMode: "rounded"
     property bool sshRunning: false
     property int sshPort: 2222
     property bool sshBinPresent: true
@@ -422,6 +423,7 @@ Rectangle {
                 cpEvPlug = d.carplay.ev_plug || "auto";
                 cpUltraMode = d.carplay.ultra_mode || "off";
                 cpDockMode = d.carplay.dock_mode || "auto";
+                cpCornersMode = d.carplay.corners_mode || "rounded";
             }
             if (d.ssh) {
                 sshRunning = !!d.ssh.running;
@@ -1595,6 +1597,81 @@ Rectangle {
                                         runAction(
                                             tr("Updating CarPlay dock..."),
                                             "/api/carplay/dock", "extra=" + modelData.val
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
+                    }
+                }
+
+                // Row 2g: CarPlay Display Corners (Rounded / Square)
+                Rectangle {
+                    visible: cpInstalled
+                    width: parent.width; height: 90
+                    color: "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: cpCornersSegRow.left; anchors.rightMargin: 16
+                        spacing: 4
+
+                        Text {
+                            text: tr("CarPlay Display Corners")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            text: cpCornersMode === "square"
+                                  ? tr("Square — edge-to-edge video with no black corner triangles (reconnect CarPlay)")
+                                  : tr("Rounded — stock iOS rounded corners")
+                            color: cpCornersMode === "square" ? cAccent : cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 20
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Row {
+                        id: cpCornersSegRow
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { val: "rounded", label: tr("Rounded"), w: 128 },
+                                { val: "square",  label: tr("Square"),  w: 120 }
+                            ]
+                            delegate: Rectangle {
+                                width: modelData.w; height: 52; radius: 12
+                                property bool sel: appRoot.cpCornersMode === modelData.val
+                                color: sel ? cAccent : (cpCornersMa.pressed ? cBtnPressed : cBtnBg)
+                                border.color: sel ? cAccent : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.sel ? "#FFFFFF" : cText
+                                    font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 20
+                                }
+                                MouseArea {
+                                    id: cpCornersMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Updating CarPlay corners..."),
+                                            "/api/carplay/corners", "extra=" + modelData.val
                                         );
                                     }
                                 }

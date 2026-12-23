@@ -96,3 +96,6 @@ cp_dock_auto=Dock CarPlay réglé sur Auto (actif à la prochaine connexion CarP
 cp_dock_bottom=Dock CarPlay fixé en Bas (reconnectez CarPlay pour appliquer).
 cp_dock_side=Dock CarPlay fixé sur le Côté (reconnectez CarPlay pour appliquer).
 cp_dock_invalid=Position du dock CarPlay invalide.
+cp_corners_rounded=Coins CarPlay réglés sur Arrondis (reconnectez CarPlay pour appliquer).
+cp_corners_square=Coins CarPlay réglés sur Carrés — sans triangles noirs (reconnectez CarPlay pour appliquer).
+cp_corners_invalid=Mode de coins CarPlay invalide.

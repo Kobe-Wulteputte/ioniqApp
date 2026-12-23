@@ -348,10 +348,10 @@ redact_file() {
         awk -F '\t' '$1 != "" { printf "  ssid=%s sec=%s has_psk=%s\n", $1, ($3 != "" ? $3 : "WPA2"), ($2 != "" ? "yes" : "no") }' "$RW_IQ/wifi_saved.tsv" 2>/dev/null || true
     fi
     if [ -d "$RW_OM/iap2" ] || [ -d "$RUN_OM" ]; then
-        echo "-- Coexisting CarPlay Ultra / Dock State --"
-        ls -la "$RW_OM/iap2/vs_listen" "$RW_OM/iap2/vs_classic" "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/dock.conf" \
-               "$RUN_OM/cpaac.ultra" "$RUN_OM/cpaac.vspi" "$RUN_OM/cpaac.dock" "$RUN_OM/vs-cmd" /tmp/CANService 2>&1 || true
-        for _vf in "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/vs_kept" "$RW_OM/iap2/dock.conf" "$RUN_OM/cpaac.ids" "$RUN_OM/vs-climate"; do
+        echo "-- Coexisting CarPlay Ultra / Dock / Corners State --"
+        ls -la "$RW_OM/iap2/vs_listen" "$RW_OM/iap2/vs_classic" "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/dock.conf" "$RW_OM/iap2/corners.conf" \
+               "$RUN_OM/cpaac.ultra" "$RUN_OM/cpaac.vspi" "$RUN_OM/cpaac.dock" "$RUN_OM/cpaac.corners" "$RUN_OM/cpaac.rhd" "$RUN_OM/vs-cmd" /tmp/CANService 2>&1 || true
+        for _vf in "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/vs_kept" "$RW_OM/iap2/dock.conf" "$RW_OM/iap2/corners.conf" "$RUN_OM/cpaac.corners" "$RUN_OM/cpaac.rhd" "$RUN_OM/cpaac.ids" "$RUN_OM/vs-climate"; do
             [ -f "$_vf" ] && printf '%s=%s\n' "$_vf" "$(tr '\n' ' ' < "$_vf" 2>/dev/null)"
         done
     fi

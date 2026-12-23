@@ -318,5 +318,11 @@ var strings = {
     "Auto — side dock (switches to bottom when CarPlay Climate is enabled)": "Auto — dock laterale (passa in basso quando il Clima CarPlay è attivo)",
     "Bottom": "Basso",
     "Side": "Lato",
-    "Updating CarPlay dock...": "Aggiornamento dock CarPlay..."
+    "Updating CarPlay dock...": "Aggiornamento dock CarPlay...",
+    "CarPlay Display Corners": "Angoli Schermo CarPlay",
+    "Square — edge-to-edge video with no black corner triangles (reconnect CarPlay)": "Squadrati — video pieno senza triangoli neri agli angoli (riconnetti CarPlay)",
+    "Rounded — stock iOS rounded corners": "Arrotondati — angoli arrotondati iOS standard",
+    "Rounded": "Arrotondati",
+    "Square": "Squadrati",
+    "Updating CarPlay corners...": "Aggiornamento angoli CarPlay..."
 };

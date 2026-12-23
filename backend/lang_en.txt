@@ -96,3 +96,6 @@ cp_dock_auto=CarPlay Dock set to Auto (applies on next CarPlay connection).
 cp_dock_bottom=CarPlay Dock pinned to Bottom (reconnect CarPlay to apply).
 cp_dock_side=CarPlay Dock pinned to Side (reconnect CarPlay to apply).
 cp_dock_invalid=Invalid CarPlay Dock mode.
+cp_corners_rounded=CarPlay display corners set to Rounded (reconnect CarPlay to apply).
+cp_corners_square=CarPlay display corners set to Square — no black corner triangles (reconnect CarPlay to apply).
+cp_corners_invalid=Invalid CarPlay display corners mode.

@@ -96,3 +96,6 @@ cp_dock_auto=Dock CarPlay impostato su Auto (attivo dalla prossima connessione C
 cp_dock_bottom=Dock CarPlay fissato in Basso (riconnetti CarPlay per applicare).
 cp_dock_side=Dock CarPlay fissato a Lato (riconnetti CarPlay per applicare).
 cp_dock_invalid=Posizione dock CarPlay non valida.
+cp_corners_rounded=Angoli schermo CarPlay impostati su Arrotondati (riconnetti CarPlay per applicare).
+cp_corners_square=Angoli schermo CarPlay impostati su Squadrati — nessun triangolo nero (riconnetti CarPlay per applicare).
+cp_corners_invalid=Modalita angoli CarPlay non valida.
