@@ -1,6 +1,7 @@
 .pragma library
 .import "lang_it.js" as It
 .import "lang_fr.js" as Fr
+.import "lang_de.js" as De
 
 // To add a language: create ui/lang_<code>.js and backend/lang_<code>.txt, then
 // add an .import above, an entry in `languages` and one in `catalogs`.
@@ -10,11 +11,12 @@
 var languages = [
     { code: "it", name: "Italiano", hint: "Italian" },
     { code: "en", name: "English",  hint: "Inglese" },
-    { code: "fr", name: "Français", hint: "French" }
+    { code: "fr", name: "Français", hint: "French" },
+    { code: "de", name: "Deutsch",  hint: "German" }
 ];
 
 // English has no catalog: the text passed to tr() is the English text
-var catalogs = { it: It.strings, fr: Fr.strings };
+var catalogs = { it: It.strings, fr: Fr.strings, de: De.strings };
 
 function isSupported(code) {
     for (var i = 0; i < languages.length; i++) {

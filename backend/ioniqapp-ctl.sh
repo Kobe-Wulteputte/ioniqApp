@@ -202,6 +202,11 @@ cmd_set_lang() {
     printf 'LANG=%s\n' "$l" > "$SETTINGS_FILE"
     chmod 644 "$SETTINGS_FILE" 2>/dev/null || true
     chsmack -a '_' "$SETTINGS_FILE" 2>/dev/null || true
+    if [ -d /rw_data/om/iap2 ]; then
+        printf '%s\n' "$l" > /rw_data/om/iap2/lang.conf 2>/dev/null || true
+        chmod 644 /rw_data/om/iap2/lang.conf 2>/dev/null || true
+        chsmack -a '_' /rw_data/om/iap2/lang.conf 2>/dev/null || true
+    fi
     sync 2>/dev/null || true
     printf '{"ok":true,"lang":"%s","message":"%s"}\n' "$l" "$(msg lang_set)"
 }

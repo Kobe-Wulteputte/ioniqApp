@@ -29,8 +29,8 @@ Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, o
 
 ### 1. IONIQ Control (`v2.6`)
 - **Hyundai, Kia & Genesis Multi-Theme Support** — Automatically patches and stages all present Gen5W_L QML theme trees (`qml_eco3.0` for IONIQ 5/6/Inster, `qml_new2.0` / `new_qml` for Kia Niro/Sportage/EV6/Ceed/Sorento & Hyundai `new2.0`, and `qml_genesis` for Genesis), including Kia's always-dark status bar palette and automatic Home page expansion when the last page is full.
-- **Wireless CarPlay, Android Auto, CarPlay Ultra-Lite, Dock & 1-Tap EV Routing Selector (Live)** — Pause/resume `addioCable` (`ap_keeper`, 5 GHz AP, `iap2bt`) on the fly without rebooting while keeping the `libcpaac.so` shim loaded, switch wireless modes (`CarPlay + AA`, `CarPlay Only`, `AA Only`), configure **CarPlay Climate & Car Page** (`Off` | `View` | `Temp` | `Full`) and **CarPlay Dock Position** (`Auto` | `Bottom` | `Side`), pick your exact **EV Routing Battery** (`Auto` | `42` | `49` | `53` | `58` | `64` | `72.6` | `77.4` | `84 kWh` | `Off`) and **EV Charging Plugs** (`Auto (CCS2)` | `CCS1` | `NACS` | `CHAdeMO`) for Apple Maps & Google Maps with live `iap2bt` hot-reload, plus Cluster/HUD TBT filter and boot autostart controls.
-- **EU Speed Limit Information (`SLI`) on Ignition** — Event-driven switcher (**`Off` | `OEM` | `CAN 4AE`** + live **`Test`** button) that listens for `ApplicationManager` `ign_status` (`0 → 1`) signals and fires **once per ignition cycle** (both cold starts and warm standby restarts) to switch UNECE acoustic Speed Limit Warning (`SLW`) to visual Speed Limit Information (`SLI`) — zero 15-second CAN polling loops, zero `/` writes, and manual mid-drive changes stay respected.
+- **Wireless CarPlay, Android Auto, CarPlay Climate/Car Page, Dock, Display Corners & 1-Tap EV Routing Selector (Live)** — Pause/resume `addioCable` (`ap_keeper`, 5 GHz AP, `iap2bt`) on the fly without rebooting while keeping the `libcpaac.so` shim loaded, switch wireless modes (`CarPlay + AA`, `CarPlay Only`, `AA Only`), configure **CarPlay Climate & Car Page** (`Off` | `View` | `Temp` | `Full`), **CarPlay Dock Position** (`Auto` | `Bottom` | `Side`), and **CarPlay Display Corners** (`Rounded` | `Square`), pick your exact **EV Routing Battery** (`Auto` | `42` | `49` | `53` | `58` | `64` | `72.6` | `77.4` | `84 kWh` | `Off`) and **EV Charging Plugs** (`Auto (CCS2)` | `CCS1` | `NACS` | `CHAdeMO`) for Apple Maps & Google Maps with live `iap2bt` hot-reload, plus Cluster/HUD TBT filter and boot autostart controls.
+- **EU Speed Limit Information (`SLI`) on Ignition** — Event-driven switcher (**`Off` | `OEM` | `Mute 2s` | `CAN`** + live **`Test`** button) that listens for `ApplicationManager` `ign_status` (`0 → 1`) signals and fires **once per ignition cycle** (both cold starts and warm standby restarts) to mute UNECE acoustic Speed Limit Warning (`SLW`) into visual Speed Limit Information (`SLI`) — supporting OEM `vrSetISLA`, the 2023+ steering-wheel 2 s Mute shortcut (`Mute 2s`), and vehicle-aware direct CAN frames (`0x00C2` / `0x0013` / `0x04AE`), with zero 15-second CAN polling loops and zero `/` writes.
 - **Zero-Flash Auto-Confirm Disclaimer (`v11`) & Optional Fast Boot ("Navigation later")** — Hides both the cold-boot preloaded Confirm frame (`isComingAppID === 0`) and active disclaimer (`10`) behind a zero-CPU 5%-stepped startup progress bar (`Home · Media · Radio · Bluetooth · Settings · Navigation`), while preserving PIN profiles, Valet Mode, active calls, and **Change User**. Optional **Fast Boot** defers OEM `AppNavi` startup via safe RAM bind-mounts and prioritizes `AppHomeScreen` so the Home screen becomes interactive ~10–18 s sooner on cold start, then launches Navigation quietly in the background 2 s later.
 - **Block OTA Updates (Keep Bluelink & SOS)** — Sets `AppDMClient` offline over session D-Bus (`setOFFlineMode(1)`) with a persistent 10 s watcher so Hyundai cannot push an OTA that wipes root/mods — Bluelink, modem, eCall/SOS, and USB updates stay untouched.
 - **Manual Battery Pre-conditioning** — Trigger or cancel E-GMP battery heating on demand via native nav-to-charger CAN frames (`0x4ED` / `0x0C7` to `/dev/ttyS1`, 30 min auto-stop) without entering a charger in stock Navigation.
@@ -39,7 +39,7 @@ Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, o
 - **Bluelink Remote Climate — Auto-Heat Front Seats** — Automatically turns on Driver + Passenger heated seats (**Low / Med / High**, CAN `0x4A2`) when Bluelink remote climate starts in cold weather without seats requested, plus optional DLT remote-climate logging.
 - **SSH Access (Dropbear `:2222`) & Wi-Fi Manager** — One-tap Dropbear SSH, live `wlan0` telemetry, network scan, saved networks, static `udhcpc`, and full-width OOTB **Touch Keyboard**.
 - **Tools & Diagnostics** — In-app **Log Viewer + 1-Tap USB Export**, **CAN Bus Logger** (DLT `TX`/`RX`/`SIG`/`MCU` capture with 40 MB cap & quick/custom event markers), **Run Script from USB** as root (auto-stages off `noexec` FAT sticks with native completion pop-up), and **Custom Boot Logo & Splash Animation** (switch between built-in Hyundai/N/Genesis/Kia firmware `.mp4` presets or import a custom USB `.mp4` `< 50 MB`, staged on `tmpfs` and bind-mounted read-only onto `/app/bin/hyundaiENew.mp4` before `ApplicationLauncher` with zero `/` writes).
-- **Multilingual Settings (`English` / `Italiano` / `Français`, English default)** — Instant UI, keyboard, and system pop-up translation persisted in `/rw_data/ioniqapp/settings.conf`.
+- **Multilingual Settings (`English` / `Italiano` / `Français` / `Deutsch`, English default)** — Instant UI, keyboard, and system pop-up translation persisted in `/rw_data/ioniqapp/settings.conf` (and automatically shared with `addioCable` CarPlay Car Page & notices).
 
 ### 2. Terminal
 - **Real Linux PTY + VT100/ANSI TrueColor** — Interactive `bash` shell running via `forkpty()`, rendering 16/256/24-bit colors and alt-screen TUIs with `Liberation Mono`.
@@ -103,7 +103,7 @@ Two native Home Grid applications styled with genuine Hyundai `eco3.0` tokens, o
   <tr>
     <td width="50%">
       <img src="docs/screenshots/settings.jpg" alt="Settings Tab" width="100%">
-      <p align="center"><sub><b>Settings</b> — Persistent English / Italiano / Français language switch & system info</sub></p>
+      <p align="center"><sub><b>Settings</b> — Persistent English / Italiano / Français / Deutsch language switch & system info</sub></p>
     </td>
     <td width="50%">
       <img src="docs/screenshots/boot-direct-home.jpg" alt="Direct boot to Home screen" width="100%">
@@ -176,7 +176,7 @@ ioniqApp/
 │   ├── ioniq-*.sh            # Helpers (precond, ota, starkey, rclimate, canlog, bootlogo, popup)
 │   └── udhcpc.script         # Minimal BusyBox udhcpc hook (preserves IPv6 link-local)
 ├── ui/
-│   ├── IoniqControlApp.qml   # OOTB eco3.0 Control UI (Day/Night, IT/EN, 6 tabs)
+│   ├── IoniqControlApp.qml   # OOTB eco3.0 Control UI (Day/Night, EN/IT/FR/DE, 6 tabs)
 │   ├── IoniqTerminalApp.qml  # OOTB eco3.0 Terminal UI (PTY grid, quick keys)
 │   ├── TouchKeyboard.qml     # Full-width car touch keyboard
 │   └── gen_*.py              # Pure-Python generators for Home & Status Bar icons
@@ -279,7 +279,7 @@ Need help or testing a new Hyundai/Kia/Genesis `eco3.0` software version? Grab a
 | `ioniqappd` | `POST` | `/api/ssh/enable` / `disable` | Start/stop Dropbear SSH on port `2222` |
 | `ioniqappd` | `POST` | `/api/wifi/connect` | Connect to Wi-Fi (`ssid`, `psk`, `use_saved`) + DHCP |
 | `ioniqappd` | `POST` | `/api/wifi/disconnect` / `forget` | Disconnect client Wi-Fi or forget saved SSID |
-| `ioniqappd` | `POST` | `/api/settings/lang` | Set UI language (`lang=en` \| `it`; default `en`) |
+| `ioniqappd` | `POST` | `/api/settings/lang` | Set UI language (`lang=en` \| `it` \| `fr` \| `de`; default `en`) |
 | `ioniqappd` | `POST` | `/api/system/reboot` | Cleanly reboot head unit |
 | `ioniqtermd` | `GET` | `/health` | Terminal daemon health & PTY dimensions |
 | `ioniqtermd` | `GET` | `/api/term/screen?since=<seq>` | Rich-text HTML cell grid snapshot (deduplicated by `seq`) |

@@ -4413,16 +4413,16 @@ Rectangle {
                     }
                 }
 
-                // Language list (I18n.languages); scrolls beyond 3 entries
+                // Language list (I18n.languages); fits 4 entries without scrolling, scrolls beyond 4
                 ListView {
-                    width: parent.width; height: 336
+                    width: parent.width; height: 324
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentHeight > height
                     model: I18n.languages
                     delegate: Rectangle {
                         id: langRow
-                        width: parent ? parent.width : 0; height: 112
+                        width: parent ? parent.width : 0; height: 81
                         property bool selected: appLang === modelData.code
                         color: langMa.pressed ? cRowPressed : "transparent"
 
@@ -4431,7 +4431,7 @@ Rectangle {
                             id: langRadio
                             anchors.left: parent.left; anchors.leftMargin: 36
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 40; height: 40; radius: 20
+                            width: 38; height: 38; radius: 19
                             color: "transparent"
                             border.color: langRow.selected ? cAccent : cBtnBorder
                             border.width: langRow.selected ? 3 : 2
@@ -4439,7 +4439,7 @@ Rectangle {
                             Rectangle {
                                 visible: langRow.selected
                                 anchors.centerIn: parent
-                                width: 20; height: 20; radius: 10
+                                width: 18; height: 18; radius: 9
                                 color: cAccent
                             }
                         }
@@ -4447,18 +4447,18 @@ Rectangle {
                         Column {
                             anchors.left: langRadio.right; anchors.leftMargin: 24
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
+                            spacing: 1
                             Text {
                                 text: modelData.name
                                 color: langRow.selected ? cAccent : cTextStrong
                                 font.family: langRow.selected ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                font.pixelSize: 34
+                                font.pixelSize: 30
                             }
                             Text {
                                 text: modelData.hint
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 22
+                                font.pixelSize: 20
                             }
                         }
 

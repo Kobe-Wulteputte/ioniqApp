@@ -2,6 +2,16 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.6.5] — 2026-12-23
+
+### Added & Improved
+- **German (`Deutsch`, `de`) Language Support (`ui/lang_de.js`, `backend/lang_de.txt`, `ui/I18n.js`, `ui/IoniqControlApp.qml`, `backend/ioniqapp-ctl.sh`):**
+  - Complete German localization across all 6 **IONIQ Control** tabs, the **Touch Keyboard**, backend responses, and native head-unit toast pop-ups (`332` UI strings and `101` backend messages verified by `make check-i18n`).
+  - Updated the **Settings** language selector layout so all four languages (**Italiano**, **English**, **Français**, **Deutsch**) are visible on screen simultaneously without scrolling.
+  - Synchronizes the selected language code to `/rw_data/om/iap2/lang.conf` when `addioCable` is installed so CarPlay's **Vehicle / Car Page** and **Notices** localize automatically on the next session.
+- **Documentation Refresh (`README.md`):**
+  - Updated feature overview and API reference for German (`de`), 4-mode EU Speed Limit Info (`Off` | `OEM` | `Mute 2s` | `CAN`), and 1-tap CarPlay Display Corners (`Rounded` | `Square`).
+
 ## [v2.6.4] — 2026-12-23
 
 ### Fixed & Improved
