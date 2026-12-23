@@ -2,6 +2,15 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.7.3] — 2026-12-23
+
+### Added
+- **In-App `Classic` / `Ultra` CarPlay Climate Style Toggle (`ui/IoniqControlApp.qml`, `backend/ioniqappd.c`, `backend/ioniqapp-ctl.sh`, `backend/collect_logs.sh`, `ui/lang_*.js`, `backend/lang_*.txt`, suggested by `@Th0masDB` in `addioCable#40`):**
+  - Added a dedicated **CarPlay Climate Style** (`Classic` | `Ultra`) selector directly below **CarPlay Climate & Car Page** (`POST /api/carplay/ultra-style`, visible whenever CarPlay Climate is set to `View`, `Temp`, or `Full`), eliminating the need for USB `vs-ultra` / `vs-classic` marker files:
+    - **`Classic`** *(default)* — Bottom climate bar + Car Page telemetry; works immediately on existing CarPlay pairings with zero re-pairing required.
+    - **`Ultra`** — Dedicated standalone **`Climate`** and **`Vehicle`** apps in the CarPlay app grid (notes the one-time iPhone *Forget This Car* re-pair on first activation, backed by `addioCable v1.2.10+`'s automatic rapid-teardown circuit breaker).
+  - Live switching updates `/rw_data/om/iap2/vs_ultra` / `vs_classic`, stages or clears `/run/iap2bt/cpaac.ultra`, refreshes `/run/iap2bt/cpaac.vspi`, and restarts `iap2vs` via `iap2_bridge.sh vs-start`, with complete 5-language localization (**English**, **Deutsch**, **Français**, **Italiano**, **Svenska**).
+
 ## [v2.7.2] — 2026-12-23
 
 ### Fixed & Improved

@@ -369,5 +369,11 @@ var strings = {
     "Last 5 minutes": "Ultimi 5 minuti",
     "avg %1": "media %1",
     "peak %1 kW": "picco %1 kW",
-    "in %1 kW": "rig. %1 kW"
+    "in %1 kW": "rig. %1 kW",
+    "CarPlay Climate Style": "Stile Clima CarPlay",
+    "Classic — bottom climate bar & Car Page (works immediately without re-pairing)": "Classico — barra clima in basso e Pagina Auto (attivo subito senza riassociare)",
+    "Ultra — dedicated Climate & Vehicle apps (first time: Forget This Car on iPhone & re-pair)": "Ultra — app Clima e Veicolo dedicate (1a volta: Ignora questa auto su iPhone e riassocia)",
+    "Classic": "Classico",
+    "Ultra": "Ultra",
+    "Updating CarPlay Climate style...": "Aggiornamento stile Clima CarPlay..."
 };

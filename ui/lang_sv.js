@@ -369,5 +369,11 @@ var strings = {
     "Last 5 minutes": "Senaste 5 minuterna",
     "avg %1": "snitt %1",
     "peak %1 kW": "topp %1 kW",
-    "in %1 kW": "regen %1 kW"
+    "in %1 kW": "regen %1 kW",
+    "CarPlay Climate Style": "CarPlay-klimatstil",
+    "Classic — bottom climate bar & Car Page (works immediately without re-pairing)": "Klassisk — nedre klimatfält och bilsida (fungerar direkt utan ny parkoppling)",
+    "Ultra — dedicated Climate & Vehicle apps (first time: Forget This Car on iPhone & re-pair)": "Ultra — egna Klimat- och Fordonsappar (första gången: Glöm denna bil på iPhone och parkoppla igen)",
+    "Classic": "Klassisk",
+    "Ultra": "Ultra",
+    "Updating CarPlay Climate style...": "Uppdaterar CarPlay-klimatstil..."
 };

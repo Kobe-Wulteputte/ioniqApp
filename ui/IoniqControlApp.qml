@@ -81,6 +81,7 @@ Rectangle {
     property string cpEvPack: "auto"
     property string cpEvPlug: "auto"
     property string cpUltraMode: "off"
+    property string cpUltraStyle: "classic"
     property string cpDockMode: "auto"
     property string cpCornersMode: "rounded"
     property bool sshRunning: false
@@ -428,6 +429,7 @@ Rectangle {
                 cpEvPack = d.carplay.ev_pack || "auto";
                 cpEvPlug = d.carplay.ev_plug || "auto";
                 cpUltraMode = d.carplay.ultra_mode || "off";
+                cpUltraStyle = d.carplay.ultra_style || "classic";
                 cpDockMode = d.carplay.dock_mode || "auto";
                 cpCornersMode = d.carplay.corners_mode || "rounded";
             }
@@ -1524,6 +1526,81 @@ Rectangle {
                                         runAction(
                                             tr("Updating CarPlay Ultra mode..."),
                                             "/api/carplay/ultra", "extra=" + modelData.val
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
+                    }
+                }
+
+                // Row 2e2: CarPlay Climate Style (Classic / Ultra)
+                Rectangle {
+                    visible: cpInstalled && cpUltraMode !== "off"
+                    width: parent.width; height: 90
+                    color: "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: cpStyleSegRow.left; anchors.rightMargin: 16
+                        spacing: 4
+
+                        Text {
+                            text: tr("CarPlay Climate Style")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            text: cpUltraStyle === "ultra"
+                                  ? tr("Ultra — dedicated Climate & Vehicle apps (first time: Forget This Car on iPhone & re-pair)")
+                                  : tr("Classic — bottom climate bar & Car Page (works immediately without re-pairing)")
+                            color: cpUltraStyle === "ultra" ? cAccent : cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 20
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Row {
+                        id: cpStyleSegRow
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { val: "classic", label: tr("Classic"), w: 118 },
+                                { val: "ultra",   label: tr("Ultra"),   w: 108 }
+                            ]
+                            delegate: Rectangle {
+                                width: modelData.w; height: 52; radius: 12
+                                property bool sel: appRoot.cpUltraStyle === modelData.val
+                                color: sel ? cAccent : (cpStyleMa.pressed ? cBtnPressed : cBtnBg)
+                                border.color: sel ? cAccent : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.sel ? "#FFFFFF" : cText
+                                    font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 20
+                                }
+                                MouseArea {
+                                    id: cpStyleMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Updating CarPlay Climate style..."),
+                                            "/api/carplay/ultra-style", "extra=" + modelData.val
                                         );
                                     }
                                 }

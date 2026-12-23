@@ -557,6 +557,8 @@ static void handle_client(int cfd) {
         action = "carplay_ev";
     } else if (strcmp(path, "/api/carplay/ultra") == 0) {
         action = "carplay_ultra";
+    } else if (strcmp(path, "/api/carplay/ultra-style") == 0) {
+        action = "carplay_ultra_style";
     } else if (strcmp(path, "/api/carplay/dock") == 0) {
         action = "carplay_dock";
     } else if (strcmp(path, "/api/carplay/corners") == 0) {
