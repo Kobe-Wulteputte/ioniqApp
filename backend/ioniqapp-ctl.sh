@@ -596,17 +596,20 @@ cmd_carplay_ultra() {
     fi
     mkdir -p /rw_data/om/iap2 "$IAP2_RUN" 2>/dev/null || true
     _vsb="/rw_data/om/iap2/iap2_bridge.sh"
+    [ -f "$_vsb" ] || _vsb="/rw_data/om/b/iap2_bridge.sh"
     if [ "$_um" = "off" ]; then
-        rm -f /rw_data/om/iap2/vs_listen /rw_data/om/iap2/vs_cmd "$IAP2_RUN/cpaac.vspi" "$IAP2_RUN/vs-cmd" /tmp/CANService 2>/dev/null || true
+        rm -f /rw_data/om/iap2/vs_listen /rw_data/om/iap2/vs_cmd "$IAP2_RUN/cpaac.vspi" "$IAP2_RUN/cpaac.ultra" "$IAP2_RUN/vs-cmd" /tmp/CANService 2>/dev/null || true
         [ ! -f /rw_data/om/iap2/dock.conf ] && rm -f "$IAP2_RUN/cpaac.dock" 2>/dev/null || true
-        [ -f "$IAP2_RUN/cpaac.ids" ] && sed -i 's/,vehicleStateProtocol//' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
+        if [ -f "$IAP2_RUN/cpaac.ids" ]; then
+            sed -i -e 's/,vehicleStateProtocol//g' -e 's/,altScreen//g' -e 's/,uiSync//g' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
+        fi
         [ -f "$_vsb" ] && /bin/sh "$_vsb" vs-stop >/dev/null 2>&1 || true
         sync 2>/dev/null || true
         log "carplay_ultra: set to off"
         printf '{"ok":true,"ultra_mode":"off","message":"%s"}\n' "$(msg cp_ultra_off)"
         return
     fi
-    if [ ! -s /rw_data/om/iap2/vspi.bplist ]; then
+    if [ ! -s /rw_data/om/iap2/vspi.bplist ] && [ ! -x /rw_data/om/iap2/iap2vs ]; then
         printf '{"ok":false,"error":"missing_vspi","message":"%s"}\n' "$(msg cp_ultra_missing)"
         return
     fi
@@ -614,16 +617,25 @@ cmd_carplay_ultra() {
     chmod 644 /rw_data/om/iap2/vs_listen 2>/dev/null || true
     chsmack -a '*' /rw_data/om/iap2/vs_listen 2>/dev/null || true
     if [ "$_um" = "read" ]; then
-        rm -f /rw_data/om/iap2/vs_cmd "$IAP2_RUN/vs-cmd" /tmp/CANService 2>/dev/null || true
+        rm -f /rw_data/om/iap2/vs_cmd "$IAP2_RUN/vs-cmd" 2>/dev/null || true
     else
         printf '%s\n' "$_um" > /rw_data/om/iap2/vs_cmd
         chmod 644 /rw_data/om/iap2/vs_cmd 2>/dev/null || true
         chsmack -a '*' /rw_data/om/iap2/vs_cmd 2>/dev/null || true
     fi
     if [ -d "$IAP2_RUN" ]; then
-        cp /rw_data/om/iap2/vspi.bplist "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
-        chmod 644 "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
-        chsmack -a '*' "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+        if [ -f /rw_data/om/iap2/vs_classic ]; then
+            rm -f "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+        else
+            : > "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+            chmod 644 "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+            chsmack -a '*' "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+        fi
+        if [ ! -s "$IAP2_RUN/cpaac.vspi" ] && [ -s /rw_data/om/iap2/vspi.bplist ]; then
+            cp /rw_data/om/iap2/vspi.bplist "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+            chmod 644 "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+            chsmack -a '*' "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+        fi
         if [ ! -s /rw_data/om/iap2/dock.conf ] || [ "$(tr -d '\r\n ' < /rw_data/om/iap2/dock.conf 2>/dev/null)" = "1" ]; then
             printf '1\n' > "$IAP2_RUN/cpaac.dock" 2>/dev/null || true
             chmod 644 "$IAP2_RUN/cpaac.dock" 2>/dev/null || true

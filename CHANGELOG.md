@@ -2,6 +2,15 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.6.2] — 2026-12-23
+
+### Improved & Fixed
+- **Full CarPlay Ultra Handshake Integration (`backend/ioniqapp-ctl.sh`, `backend/lang_*.txt`):**
+  - Updated `POST /api/carplay/ultra` (`Off` | `View` | `Temp` | `Full`) for `addioCable v1.2.2+`'s full CarPlay Ultra theme (`Climate` & `Vehicle` apps + `Settings -> Themes`), staging `/run/iap2bt/cpaac.ultra` (unless `/rw_data/om/iap2/vs_classic` opts into Classic Dock-Only mode), delegating dynamic `cpaac.vspi` generation to `iap2_bridge.sh vs-start` (`iap2vs describe`) instead of overwriting it with the static fallback plist, keeping `/tmp/CANService` intact in `View` mode for read-only initial DATC/USM CAN state queries, and cleanly stripping `,vehicleStateProtocol`, `,altScreen`, and `,uiSync` when turned `Off`.
+  - Updated English, Français, and Italiano status messages to remind first-time CarPlay Ultra users to *Forget This Car* once in iPhone `Settings -> General -> CarPlay` and reconnect with mobile data enabled so iOS downloads the CarPlay Ultra theme.
+- **CarPlay Ultra Diagnostics (`backend/collect_logs.sh`):**
+  - Added `/run/iap2bt/iap2vs.log` (privacy-redacted tail), `iap2vs` process inspection, and `/rw_data/om/iap2/{vs_listen,vs_classic,vs_cmd,vs_seats,vs_kept,dock.conf}` summary to `ioniqApp-bugreport.txt` and `ioniqApp-logs.tar.gz`.
+
 ## [v2.6.1] — 2026-12-23
 
 ### Added

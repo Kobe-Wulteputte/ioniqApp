@@ -347,6 +347,14 @@ redact_file() {
         echo "-- Saved Wi-Fi SSIDs (PSKs omitted) --"
         awk -F '\t' '$1 != "" { printf "  ssid=%s sec=%s has_psk=%s\n", $1, ($3 != "" ? $3 : "WPA2"), ($2 != "" ? "yes" : "no") }' "$RW_IQ/wifi_saved.tsv" 2>/dev/null || true
     fi
+    if [ -d "$RW_OM/iap2" ] || [ -d "$RUN_OM" ]; then
+        echo "-- Coexisting CarPlay Ultra / Dock State --"
+        ls -la "$RW_OM/iap2/vs_listen" "$RW_OM/iap2/vs_classic" "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/dock.conf" \
+               "$RUN_OM/cpaac.ultra" "$RUN_OM/cpaac.vspi" "$RUN_OM/cpaac.dock" "$RUN_OM/vs-cmd" /tmp/CANService 2>&1 || true
+        for _vf in "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/vs_kept" "$RW_OM/iap2/dock.conf" "$RUN_OM/cpaac.ids" "$RUN_OM/vs-climate"; do
+            [ -f "$_vf" ] && printf '%s=%s\n' "$_vf" "$(tr '\n' ' ' < "$_vf" 2>/dev/null)"
+        done
+    fi
     echo ""
 
     echo "== Jailbreak & Smack (UNECE=1) State =="
@@ -369,7 +377,7 @@ redact_file() {
         _comm=$(cat "$pdir/comm" 2>/dev/null || true)
         _cmd=$(tr '\0' ' ' < "$pdir/cmdline" 2>/dev/null || true)
         case "$_comm $_cmd" in
-            *ioniq*|*AppHomeScreen*|*AppStandbyClock*|*Statusbar*|*ApplicationManager*|*NotificationManager*|*AppDMClient*|*micommanager*|*CANService*|*dropbear*|*wpa_supplicant*|*udhcpc*|*iap2bt*|*AppProjection*)
+            *ioniq*|*AppHomeScreen*|*AppStandbyClock*|*Statusbar*|*ApplicationManager*|*NotificationManager*|*AppDMClient*|*micommanager*|*CANService*|*dropbear*|*wpa_supplicant*|*udhcpc*|*iap2bt*|*iap2vs*|*AppProjection*)
                 _pid=${pdir#/proc/}
                 _rss=$(awk '/^VmRSS:/{print $2 " " $3}' "$pdir/status" 2>/dev/null || true)
                 _smk=$(tr -d '\0\n' < "$pdir/attr/current" 2>/dev/null || true)
@@ -432,6 +440,7 @@ fi
 redact_file "$RW_OM/iap2-bridge-boot.log" "$STAGE/logs/iap2-bridge-boot.log" 131072
 redact_file "$RW_OM/iap2bt.log" "$STAGE/logs/iap2bt.log" 196608
 redact_file "$RUN_OM/cpaac.log" "$STAGE/logs/cpaac-run.log" 131072
+redact_file "$RUN_OM/iap2vs.log" "$STAGE/logs/iap2vs.log" 131072
 redact_file "$RUN_OM/hud-shim.log" "$STAGE/logs/hud-shim.log" 131072
 
 # ---- 3. Decoded DLT extracts (newest 2 .dlt files) -----------------------------------------
@@ -512,6 +521,7 @@ EOF
     append_section "iap2-bridge-boot.log (coexisting CarPlay)" "$STAGE/logs/iap2-bridge-boot.log" 24576
     append_section "iap2bt.log (coexisting CarPlay tail)" "$STAGE/logs/iap2bt.log" 32768
     append_section "cpaac-run.log (coexisting AppProjection shim)" "$STAGE/logs/cpaac-run.log" 24576
+    append_section "iap2vs.log (coexisting CarPlay Ultra)" "$STAGE/logs/iap2vs.log" 24576
     append_section "dlt-ioniqapp-hmi.txt" "$STAGE/logs/dlt-ioniqapp-hmi.txt" 49152
     append_section "kernel-and-crashes.txt" "$STAGE/logs/kernel-and-crashes.txt" 40960
 } > "$USB/ioniqApp-bugreport.txt"
