@@ -310,5 +310,13 @@ var strings = {
     "Disabling Fast Boot...": "Disattivazione Avvio Rapido...",
     "Fast Boot disabled (stock boot order restored).": "Avvio Rapido disattivato (avvio standard ripristinato).",
     "Enabling Fast Boot...": "Attivazione Avvio Rapido...",
-    "Fast Boot enabled from next cold start!": "Avvio Rapido attivo dal prossimo avvio a freddo!"
+    "Fast Boot enabled from next cold start!": "Avvio Rapido attivo dal prossimo avvio a freddo!",
+    "CarPlay Dock Position": "Posizione Dock CarPlay",
+    "Bottom dock — status & app bar across bottom edge (reconnect CarPlay)": "Dock in basso — barra stato e app sul bordo inferiore (riconnetti CarPlay)",
+    "Side dock — classic vertical bar on left/right edge (reconnect CarPlay)": "Dock laterale — barra verticale classica a lato (riconnetti CarPlay)",
+    "Auto — bottom dock active (shows climate temperatures)": "Auto — dock in basso attivo (mostra le temperature clima)",
+    "Auto — side dock (switches to bottom when CarPlay Climate is enabled)": "Auto — dock laterale (passa in basso quando il Clima CarPlay è attivo)",
+    "Bottom": "Basso",
+    "Side": "Lato",
+    "Updating CarPlay dock...": "Aggiornamento dock CarPlay..."
 };

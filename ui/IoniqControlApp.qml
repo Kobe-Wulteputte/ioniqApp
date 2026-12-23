@@ -81,6 +81,7 @@ Rectangle {
     property string cpEvPack: "auto"
     property string cpEvPlug: "auto"
     property string cpUltraMode: "off"
+    property string cpDockMode: "auto"
     property bool sshRunning: false
     property int sshPort: 2222
     property bool sshBinPresent: true
@@ -420,6 +421,7 @@ Rectangle {
                 cpEvPack = d.carplay.ev_pack || "auto";
                 cpEvPlug = d.carplay.ev_plug || "auto";
                 cpUltraMode = d.carplay.ultra_mode || "off";
+                cpDockMode = d.carplay.dock_mode || "auto";
             }
             if (d.ssh) {
                 sshRunning = !!d.ssh.running;
@@ -1513,6 +1515,86 @@ Rectangle {
                                         runAction(
                                             tr("Updating CarPlay Ultra mode..."),
                                             "/api/carplay/ultra", "extra=" + modelData.val
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
+                    }
+                }
+
+                // Row 2f: CarPlay Dock Position (Auto / Bottom / Side)
+                Rectangle {
+                    visible: cpInstalled
+                    width: parent.width; height: 90
+                    color: "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: cpDockSegRow.left; anchors.rightMargin: 16
+                        spacing: 4
+
+                        Text {
+                            text: tr("CarPlay Dock Position")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            text: cpDockMode === "bottom"
+                                  ? tr("Bottom dock — status & app bar across bottom edge (reconnect CarPlay)")
+                                  : (cpDockMode === "side"
+                                     ? tr("Side dock — classic vertical bar on left/right edge (reconnect CarPlay)")
+                                     : (cpUltraMode !== "off"
+                                        ? tr("Auto — bottom dock active (shows climate temperatures)")
+                                        : tr("Auto — side dock (switches to bottom when CarPlay Climate is enabled)")))
+                            color: cpDockMode !== "auto" ? cAccent : cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 20
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Row {
+                        id: cpDockSegRow
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { val: "auto",   label: tr("Auto|ev"), w: 96 },
+                                { val: "bottom", label: tr("Bottom"),  w: 118 },
+                                { val: "side",   label: tr("Side"),    w: 108 }
+                            ]
+                            delegate: Rectangle {
+                                width: modelData.w; height: 52; radius: 12
+                                property bool sel: appRoot.cpDockMode === modelData.val
+                                color: sel ? cAccent : (cpDockMa.pressed ? cBtnPressed : cBtnBg)
+                                border.color: sel ? cAccent : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.sel ? "#FFFFFF" : cText
+                                    font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 20
+                                }
+                                MouseArea {
+                                    id: cpDockMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Updating CarPlay dock..."),
+                                            "/api/carplay/dock", "extra=" + modelData.val
                                         );
                                     }
                                 }

@@ -92,3 +92,7 @@ cp_ultra_temp=CarPlay Climate & Car Page enabled (temperature control + telemetr
 cp_ultra_all=CarPlay Climate & Car Page enabled (full HVAC, steering wheel, Car Page & volume control).
 cp_ultra_missing=Update addioCable to v1.2.0+ first (vspi.bplist not found).
 cp_ultra_invalid=Invalid CarPlay Ultra mode.
+cp_dock_auto=CarPlay Dock set to Auto (applies on next CarPlay connection).
+cp_dock_bottom=CarPlay Dock pinned to Bottom (reconnect CarPlay to apply).
+cp_dock_side=CarPlay Dock pinned to Side (reconnect CarPlay to apply).
+cp_dock_invalid=Invalid CarPlay Dock mode.

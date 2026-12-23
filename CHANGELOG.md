@@ -2,6 +2,13 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.6.1] — 2026-12-23
+
+### Added
+- **1-Tap CarPlay Dock Position Toggle (`backend/ioniqapp-ctl.sh`, `backend/ioniqappd.c`, `ui/IoniqControlApp.qml`):**
+  - Added **CarPlay Dock Position** (`Auto` | `Bottom` | `Side`, `POST /api/carplay/dock`) in **IONIQ Control → CarPlay & SSH** to switch live between automatic dock placement (`Auto` — side dock normally, bottom dock when CarPlay Climate is enabled), pinned **Bottom** dock (`dock.conf=1` + `/run/iap2bt/cpaac.dock`), and pinned classic **Side** dock (`dock.conf=stock`, overriding bottom dock even when CarPlay Climate / Car Page is active). Takes effect on the next CarPlay connection with zero reboot.
+  - Full English, Français, and Italiano translations (`324` UI strings, `97` backend messages verified by `make check-i18n`).
+
 ## [v2.6.0] — 2026-12-23
 
 ### Added

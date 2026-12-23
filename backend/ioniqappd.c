@@ -557,6 +557,8 @@ static void handle_client(int cfd) {
         action = "carplay_ev";
     } else if (strcmp(path, "/api/carplay/ultra") == 0) {
         action = "carplay_ultra";
+    } else if (strcmp(path, "/api/carplay/dock") == 0) {
+        action = "carplay_dock";
     } else if (strcmp(path, "/api/ssh/enable") == 0) {
         action = "ssh_enable";
     } else if (strcmp(path, "/api/ssh/disable") == 0) {

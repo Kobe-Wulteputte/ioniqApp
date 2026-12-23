@@ -92,3 +92,7 @@ cp_ultra_temp=Clima e Pagina Auto CarPlay attivati (controllo temperatura + tele
 cp_ultra_all=Clima e Pagina Auto CarPlay attivati (controllo completo clima, volante, Pagina Auto e volume).
 cp_ultra_missing=Aggiorna prima addioCable alla v1.2.0+ (vspi.bplist non trovato).
 cp_ultra_invalid=Modalita CarPlay Ultra non valida.
+cp_dock_auto=Dock CarPlay impostato su Auto (attivo dalla prossima connessione CarPlay).
+cp_dock_bottom=Dock CarPlay fissato in Basso (riconnetti CarPlay per applicare).
+cp_dock_side=Dock CarPlay fissato a Lato (riconnetti CarPlay per applicare).
+cp_dock_invalid=Posizione dock CarPlay non valida.
