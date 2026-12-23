@@ -2,6 +2,13 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Fast Boot no longer announces apps it does not control (`backend/ioniq-fastboot.sh`):**
+  - When the Home screen painted before AppNavi started (the fallback path, logged as `Home ready (up=..s) -> signaled AppNavi launched`), Fast Boot sent `com.lge.avn.applauncher.inform.launched` for every running `$LATER` app (`AppSetup`, `TmsGuiApp`, `TmsFgApp`, `AppVH`, `TmsVcrmApp`, `BluetoothHMI`) as well as for AppNavi. Those apps then sent their own `launched`, and AppManager SIGTERMed and relaunched exactly that set, plus `AppProjection`, every ~10 s for about two minutes until it gave up on `AppProjection` (no CarPlay/Android Auto that boot). Seen on a Gen5W_L `260128` EV6 on the first boot after an install; boots that took the normal `AppNavi already running` path were unaffected, and AppNavi itself was never killed.
+  - Only AppNavi (the app Fast Boot hides) is announced now. The `$LATER` priority handling is unchanged.
+
 ## [v2.6.2] — 2026-12-23
 
 ### Improved & Fixed

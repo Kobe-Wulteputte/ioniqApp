@@ -317,12 +317,12 @@ run_late() {
             fi
             if home_painted_3 || [ "$_now" -ge "$_cap" ]; then
                 if session_bus; then
-                    for _entry in $LATER; do
-                        _cname=${_entry%%:*}
-                        _cid=${_entry##*:}
-                        [ -n "$(pidof "$_cname" 2>/dev/null)" ] && \
-                            launcher_call /Inform com.lge.avn.applauncher.inform.launched "int32:$_cid" "string:$_cname" >/dev/null 2>&1 || true
-                    done
+                    # Only AppNavi is announced: it is the app Fast Boot hides, so AppLauncher would
+                    # otherwise wait for it. The $LATER apps are running and send their own
+                    # "launched"; announcing them here as well made AppManager SIGTERM and relaunch
+                    # exactly those apps (and AppProjection) every ~10 s for minutes on a Gen5W_L
+                    # 260128 EV6 (AppNavi itself was never killed), until it gave up on
+                    # AppProjection - no CarPlay/Android Auto that boot.
                     _lr=$(launcher_call /Inform com.lge.avn.applauncher.inform.launched int32:30 string:AppNavi)
                     log_fb "Home ready (up=${_now}s) -> signaled AppNavi launched ($_lr)"
                 else
