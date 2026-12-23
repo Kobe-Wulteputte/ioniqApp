@@ -4492,16 +4492,16 @@ Rectangle {
                     }
                 }
 
-                // Language list (I18n.languages); fits 4 entries without scrolling, scrolls beyond 4
+                // Language list (I18n.languages); fits 5 entries without scrolling, scrolls beyond 5
                 ListView {
-                    width: parent.width; height: 324
+                    width: parent.width; height: 390
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentHeight > height
                     model: I18n.languages
                     delegate: Rectangle {
                         id: langRow
-                        width: parent ? parent.width : 0; height: 81
+                        width: parent ? parent.width : 0; height: 78
                         property bool selected: appLang === modelData.code
                         color: langMa.pressed ? cRowPressed : "transparent"
 
@@ -4571,7 +4571,7 @@ Rectangle {
                             font.pixelSize: 28
                         }
                         Text {
-                            text: "IONIQ Control v2.0  ·  " + (sysFwVersion ? sysFwVersion : "Gen5W_L") + "  ·  Host: " + sysHostname
+                            text: "IONIQ Control v2.7  ·  " + (sysFwVersion ? sysFwVersion : "Gen5W_L") + "  ·  Host: " + sysHostname
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 23

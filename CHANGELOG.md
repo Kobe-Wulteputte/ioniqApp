@@ -2,6 +2,13 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.7.1] — 2026-12-23
+
+### Added
+- **Swedish (`Svenska`, `sv`) Language Support (`ui/lang_sv.js`, `backend/lang_sv.txt`, `ui/I18n.js`, `ui/IoniqControlApp.qml`, `backend/ioniq-evpanel.sh`, PR #12 by @Gust3n):**
+  - Complete Swedish localization across all 6 **IONIQ Control** tabs, the **Live EV Split-Screen Dashboard**, the **Touch Keyboard**, backend responses, and native head-unit pop-ups (`375` UI strings and `103` backend messages across 5 languages verified by `make check-i18n`).
+  - Updated the **Settings** language selector layout so all five languages (**Italiano**, **English**, **Français**, **Deutsch**, **Svenska**) fit on screen without scrolling.
+
 ## [v2.7.0] — 2026-12-23
 
 ### Added

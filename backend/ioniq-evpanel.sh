@@ -36,16 +36,10 @@ ST="$T/state"
 OUT="$T/line"
 CONF="$BASE/panel.conf"
 SETTINGS_FILE="$BASE/settings.conf"
+. "${0%/*}/ioniq-lang.sh"
 
 cur_lang() {
-    _l=""
-    if [ -f "$SETTINGS_FILE" ]; then
-        _l=$(sed -n 's/^LANG=//p' "$SETTINGS_FILE" 2>/dev/null | tr -d '\r\n ' | sed -n '1p')
-    fi
-    case "$_l" in
-        en|it|fr|de) printf '%s' "$_l" ;;
-        *)           printf '%s' "en" ;;
-    esac
+    get_lang
 }
 
 fallback_soc() {
