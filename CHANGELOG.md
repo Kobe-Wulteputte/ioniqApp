@@ -2,6 +2,17 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.7.2] — 2026-12-23
+
+### Fixed & Improved
+- **3-Option & 4-Option ISLA / Speed Limit Support via Native `AppSetup` QML USM Bridge (`backend/ioniq-sli.sh`, `systemd/ioniqapp-boot.sh`):**
+  - Some Gen5W_L vehicles expose **4 Speed Limit options** (`ISLA_OptUsm2Sta`: *Speed limit assist* · *Speed limit warning* · *Speed limit information* · *Off*), while pre-ISA2 / 3-mode vehicles expose **3 Speed Limit options** (`ISLA_OptUsmSta`: *Speed limit assist* · *Speed limit warning* · *Off* — where *Speed limit information* does not exist, causing `vrSetISLA(0)` and `mute_2s_press` to no-op).
+  - Stages a read-only `tmpfs` QML bridge on `AppSetup`'s singleton `Q_Appsetting_TopBar_New.qml` before `ApplicationLauncher` starts (`oem` / `can4ae` modes; zero `/` writes, zero Smack denials, unmounted cleanly when set to `Off` or stopped) that inspects live `modelUsm.listModelUsmDriveAssistSpeedLimit` inside `AppSetup`:
+    - **4-option EU ISA cars:** selects `Speed limit information` (`usmSpeedLimit = 2`) once CAN feedback arrives, keeping the speed-limit sign on the cluster/HUD while muting warning chimes.
+    - **3-option ISLA cars:** automatically falls back to `Off` (`usmSpeedLimit = 3`; opt-out via `/rw_data/ioniqapp/sli_3mode_skip`), dispatching the vehicle's native `AppSetup` CAN TX (`0x04AE` on 3DHigh, `0x006B` on 2D/3DLow).
+    - Stops immediately upon cluster CAN RX confirmation (bounded to at most 3 retries, zero bus spam, never overrides manual mid-drive changes) and also handles live **Test** / **Star button → SLI** triggers.
+  - Corrected the direct M-CAN fallback frames in `ioniq-sli.sh` (`0x00C2` zero-fill `[00 00 00 00 00 04 00 00]` matching `AppSetup` 3DHigh `0x545cc0`, and `0x04AE` `[00 02 08 20 00 00 00 01]` for 3-mode *Off*).
+
 ## [v2.7.1] — 2026-12-23
 
 ### Added

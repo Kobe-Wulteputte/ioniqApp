@@ -1,28 +1,27 @@
 #!/bin/sh
 # ioniq-sli.sh - Event-driven EU UNECE Speed Limit Information (SLI / ISLA mute) on Ignition for Gen5W_L.
 #
-# Replaces continuous 15-second CAN polling loops with a zero-CPU D-Bus ignition signal watcher:
-#   - Fires per ignition cycle (cold boot after AppHomeScreen/AppSetup finish startup with IGN ON,
-#     plus every warm 0 -> 1 ign_status transition emitted by ApplicationManager on /tmp/session_appmgr).
-#   - Primes AppSetup's USM support/state cache via read-only micom SetUSMInitialRequest so vrSetISLA
-#     and mute_2s_press work even when Hyundai's Settings -> Vehicle screen was not opened yet.
-#   - Never writes to '/' (stages busctl once in tmpfs /run/ioniqapp/AppHomeScreen) and never
-#     overrides manual mid-drive speed-limit mode changes.
+# Combines:
+#   1. Native AppSetup QML USM bridge (tmpfs bind-mount on Q_Appsetting_TopBar_New.qml before AppLauncher
+#      starts, zero rootfs writes, zero Smack denials) that inspects live CAN feedback inside AppSetup
+#      (`modelUsm.listModelUsmDriveAssistSpeedLimit`) to handle BOTH:
+#        - 4-option EU ISA cars (`ISLA_OptUsm2Sta`: Assist | Warning | Info | Off) -> `Info` (2)
+#        - 3-option ISLA cars   (`ISLA_OptUsmSta`:  Assist | Warning | Off, no Info) -> `Off` (3)
+#      with single-shot cluster ACK verification (max 3 bounded retries) and zero mid-drive override fights.
+#   2. Zero-CPU D-Bus ignition signal watcher (`ign_status` on `/tmp/session_appmgr`) that primes
+#      AppSetup's USM cache via read-only `SetUSMInitialRequest` and handles `mute2s` (260820 2-second
+#      steering-wheel Mute shortcut) plus immediate mid-drive enable / Star-button triggers before reboot.
 #
 # Modes (persisted in /rw_data/ioniqapp/sli_mode):
-#   off     -> disabled (100% stock EU UNECE behavior; watcher stopped)
-#   oem     -> primes SetUSMInitialRequest + sends idempotent OEM session D-Bus vrSetISLA(int32:0)
-#              (4-mode usmSpeedLimit -> Speed Limit Information) AND vrSetISLA(int32:3)
-#              (260820+ usmDASpeedLimitWarningSound -> OFF) on /com/lge/avn/appmanager/info
+#   off     -> disabled (100% stock behavior; watcher stopped; TopBar overlay unmounted)
+#   oem     -> AppSetup native 4-mode->Info / 3-mode->Off QML bridge + primed vrSetISLA(0 + 3)
 #   mute2s  -> primes SetUSMInitialRequest + emits single-shot OEM mute_2s_press signal on /Information
-#              (invokes AppSetup::onMuteLongPress() — exact 260820 2-second steering-wheel Mute handler)
-#   can4ae  -> runs primed OEM vrSetISLA(0 + 3) + vehicle-matched 120 ms M-CAN SLI pulse via
-#              micommanager SetCANMicomRecv:
-#                - IONIQ 6 (CE_E*, 3DHigh USM):  0x00C2 [FF FF FF FF FF 04 FF FF] -> [00..00]
-#                - IONIQ 5 / Inster (NE_E*/AX_E*, 3DLow/2D USM): 0x0013 [00 00 00 00 00 20 00 00] -> [00..00]
-#                - Other UNECE Hyundai/Kia (ISLA2): 0x04AE [00 02 08 20 00 00 00 04] -> [00 02 08 20 00 00 00 00]
+#   can4ae  -> AppSetup native 4-mode->Info / 3-mode->Off QML bridge + vehicle-matched 120 ms M-CAN fallback:
+#                - IONIQ 6 4-mode (3DHigh ISLA2):    0x00C2 [00 00 00 00 00 04 00 00] -> [00..00]
+#                - IONIQ 5 / Inster 4-mode (2D/3DL): 0x0013 [00 00 00 00 00 20 00 00] -> [00..00]
+#                - 3-mode ISLA (`ISLA_OptUsmSta`):   0x04AE [00 02 08 20 00 00 00 01] -> [00 02 08 20 00 00 00 00]
 #
-# Usage: ioniq-sli.sh {off|oem|mute2s|can4ae|can|state|watcher_state|last_event|trigger|watch|restart}
+# Usage: ioniq-sli.sh {off|oem|mute2s|can4ae|can|state|watcher_state|last_event|trigger|watch|restart|stop}
 set -u
 
 PATH=/usr/sbin:/sbin:/usr/bin:/bin:$PATH
@@ -38,6 +37,16 @@ FLAG="$BASE/sli_mode"
 PGF="$RUNDIR/sli.pgid"
 LASTF="$RUNDIR/sli.last"
 BUSCTL_STAGE="$RUNDIR/AppHomeScreen"
+SLI_JSON="$RUNDIR/sli.json"
+SLI_SEQF="$RUNDIR/sli.seq"
+TOPBAR_LIVE_FLAG="$RUNDIR/sli.topbar_live"
+
+smack_open() {
+    if command -v chsmack >/dev/null 2>&1; then
+        chsmack -a '_' "$@" 2>/dev/null || true
+    fi
+}
+smack_open "$RUNDIR"
 
 log_sli() {
     if [ -f "$LOG" ]; then
@@ -48,14 +57,14 @@ log_sli() {
         esac
     fi
     printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 00:00:00)" "$*" >> "$LOG" 2>/dev/null || true
-    command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$LOG" 2>/dev/null || true
+    smack_open "$LOG"
 }
 
 set_last() {
     _stamp="$(date '+%H:%M:%S' 2>/dev/null || echo now) ($1)"
     printf '%s\n' "$_stamp" > "$LASTF.tmp" 2>/dev/null && mv -f "$LASTF.tmp" "$LASTF" 2>/dev/null || true
     chmod 644 "$LASTF" 2>/dev/null || true
-    command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$LASTF" 2>/dev/null || true
+    smack_open "$LASTF"
 }
 
 is_running() {
@@ -77,6 +86,423 @@ get_mode() {
     [ -f "$FLAG" ] || { echo "off"; return; }
     _m=$(tr -d '\r\n ' < "$FLAG" 2>/dev/null)
     normalize_mode "$_m"
+}
+
+next_seq() {
+    _s=0
+    if [ -f "$SLI_SEQF" ]; then
+        _s=$(tr -d '\r\n ' < "$SLI_SEQF" 2>/dev/null || echo 0)
+    fi
+    case "$_s" in ''|*[!0-9]*) _s=0 ;; esac
+    if [ "${1:-0}" = "1" ]; then
+        _s=$((_s + 1))
+        printf '%s\n' "$_s" > "$SLI_SEQF" 2>/dev/null || true
+        smack_open "$SLI_SEQF"
+    fi
+    echo "$_s"
+}
+
+write_sli_json() {
+    _jm=$(normalize_mode "${1:-$(get_mode)}")
+    _jbump=${2:-0}
+    _jseq=$(next_seq "$_jbump")
+    _jtarget="disabled"
+    case "$_jm" in
+        oem|can4ae) _jtarget="auto" ;;
+        *)          _jtarget="disabled" ;;
+    esac
+    if [ -f "$BASE/sli_3mode_skip" ]; then
+        _jfb="false"
+    else
+        _jfb="true"
+    fi
+    _jtmp="$RUNDIR/.sli.json.tmp"
+    printf '{"target":"%s","mode":"%s","fallback_off_on_3mode":%s,"settle_ms":1500,"max_retries":3,"retry_interval_ms":2500,"seq":%s}\n' \
+        "$_jtarget" "$_jm" "$_jfb" "$_jseq" > "$_jtmp" 2>/dev/null || return 1
+    chmod 644 "$_jtmp" 2>/dev/null || true
+    smack_open "$_jtmp"
+    mv -f "$_jtmp" "$SLI_JSON" 2>/dev/null || return 1
+    smack_open "$SLI_JSON"
+    return 0
+}
+
+write_sli_snippet() {
+    _snip="$1"
+    cat > "$_snip" << 'EOF_SNIPPET'
+    /* === GEN5W_IONIQ_SLI_BRIDGE_START === */
+    Item {
+        id: ioniqSliBridge
+        visible: false
+
+        property string cfgTarget: "auto"
+        property bool cfgFallbackOffOn3Mode: true
+        property int cfgSettleMs: 1500
+        property int cfgMaxRetries: 3
+        property int cfgRetryIntervalMs: 2500
+        property int lastHandledSeq: 0
+        property bool configLoaded: false
+
+        property string fsmState: "WAIT_FEEDBACK"
+        property int attempts: 0
+        property int activeTargetVal: -1
+        property bool sawIgnOff: false
+        property bool lastIgnOn: false
+
+        function logMsg(msg) {
+            console.log("[ioniq_sli] " + msg)
+        }
+
+        function isOptionReady(speedLimitVal) {
+            if (typeof modelUsm === "undefined" || modelUsm === null) return false
+            var list = modelUsm.listModelUsmDriveAssistSpeedLimit
+            if (!list || typeof list.length === "undefined") return false
+            var wantedIdx = AppSetting_Enum.E_DA_SPEED_LIMIT_ASSIST + speedLimitVal
+            for (var i = 0; i < list.length; i++) {
+                var item = list[i]
+                if (item && item.idx === wantedIdx) {
+                    return !!(item.itemVisible && item.itemEnabled)
+                }
+            }
+            return false
+        }
+
+        function isAlreadySatisfied(curVal, desiredVal) {
+            if (curVal < 0) return false
+            if (curVal === desiredVal) return true
+            if (desiredVal === 2 && curVal === 3) return true
+            return false
+        }
+
+        function resolveDesiredTarget() {
+            if (cfgTarget === "disabled") return -1
+            if (cfgTarget === "off") {
+                return isOptionReady(3) ? 3 : -2
+            }
+            // "auto" / "info": prefer 4-option Speed Limit Information (2), fall back to Off (3) on 3-option ISLA cars
+            if (isOptionReady(2)) return 2
+            if (cfgFallbackOffOn3Mode && isOptionReady(3) && (isOptionReady(0) || isOptionReady(1))) {
+                return 3
+            }
+            return -2
+        }
+
+        function stopTimers() {
+            ioniqSliSettleTimer.stop()
+            ioniqSliRetryTimer.stop()
+            ioniqSliIgnWindowTimer.stop()
+        }
+
+        function disarm(newState, reason) {
+            stopTimers()
+            fsmState = newState
+            logMsg("disarmed state=" + newState + " reason=" + reason +
+                   " cur=" + (typeof modelUsm !== "undefined" && modelUsm ? modelUsm.usmSpeedLimit : -99) +
+                   " target=" + activeTargetVal + " attempts=" + attempts)
+        }
+
+        function loadConfig(onDone) {
+            try {
+                var xhr = new XMLHttpRequest()
+                xhr.onreadystatechange = function() {
+                    if (xhr.readyState !== 4) return
+                    var newSeq = lastHandledSeq
+                    if ((xhr.status === 200 || xhr.status === 0) && xhr.responseText && xhr.responseText.length > 0) {
+                        try {
+                            var cfg = JSON.parse(xhr.responseText)
+                            if (typeof cfg.target === "string") cfgTarget = cfg.target
+                            if (typeof cfg.fallback_off_on_3mode === "boolean") cfgFallbackOffOn3Mode = cfg.fallback_off_on_3mode
+                            if (typeof cfg.settle_ms === "number" && cfg.settle_ms >= 200) cfgSettleMs = cfg.settle_ms
+                            if (typeof cfg.max_retries === "number" && cfg.max_retries >= 1 && cfg.max_retries <= 5) cfgMaxRetries = cfg.max_retries
+                            if (typeof cfg.retry_interval_ms === "number" && cfg.retry_interval_ms >= 1500) cfgRetryIntervalMs = cfg.retry_interval_ms
+                            if (typeof cfg.seq === "number") newSeq = cfg.seq
+                        } catch (pe) {}
+                    }
+                    var manualBump = (configLoaded && newSeq > lastHandledSeq)
+                    lastHandledSeq = newSeq
+                    configLoaded = true
+                    if (onDone) onDone(manualBump)
+                }
+                xhr.open("GET", "file:///run/ioniqapp/sli.json", true)
+                xhr.send()
+            } catch (e) {
+                configLoaded = true
+                if (onDone) onDone(false)
+            }
+        }
+
+        function evaluate(sourceTag) {
+            if (!configLoaded) return
+            if (fsmState === "DONE_CONFIRMED" || fsmState === "DONE_SKIPPED") return
+            if (cfgTarget === "disabled") {
+                disarm("DONE_SKIPPED", "config_disabled")
+                return
+            }
+            if (typeof modelUsm === "undefined" || modelUsm === null) return
+
+            var cur = modelUsm.usmSpeedLimit
+            if (cur < 0) {
+                if (fsmState === "IGN_REARM_WAIT") {
+                    ioniqSliIgnWindowTimer.stop()
+                    fsmState = "WAIT_FEEDBACK"
+                } else if (fsmState === "SETTLING") {
+                    ioniqSliSettleTimer.stop()
+                    fsmState = "WAIT_FEEDBACK"
+                }
+                return
+            }
+
+            var desired = resolveDesiredTarget()
+            if (desired === -2) {
+                if (isOptionReady(0) || isOptionReady(1) || isOptionReady(3)) {
+                    disarm("DONE_SKIPPED", "target_option_unavailable")
+                }
+                return
+            }
+            activeTargetVal = desired
+
+            if (isAlreadySatisfied(cur, desired)) {
+                if (fsmState === "IGN_REARM_WAIT") return
+                disarm("DONE_CONFIRMED", "confirmed_via_" + sourceTag)
+                return
+            }
+
+            if (fsmState === "WAIT_FEEDBACK" || fsmState === "IGN_REARM_WAIT") {
+                ioniqSliIgnWindowTimer.stop()
+                fsmState = "SETTLING"
+                ioniqSliSettleTimer.interval = (sourceTag === "manualSeq") ? 200 : cfgSettleMs
+                ioniqSliSettleTimer.restart()
+                logMsg("armed settle src=" + sourceTag + " cur=" + cur + " -> target=" + desired)
+            }
+        }
+
+        function performWrite() {
+            if (fsmState !== "SETTLING" && fsmState !== "APPLYING") return
+            if (cfgTarget === "disabled") {
+                disarm("DONE_SKIPPED", "config_disabled")
+                return
+            }
+            if (typeof modelUsm === "undefined" || modelUsm === null) return
+
+            var cur = modelUsm.usmSpeedLimit
+            if (cur < 0) {
+                fsmState = "WAIT_FEEDBACK"
+                return
+            }
+
+            var desired = resolveDesiredTarget()
+            if (desired < 0) {
+                disarm("DONE_SKIPPED", "target_option_unavailable")
+                return
+            }
+            activeTargetVal = desired
+
+            if (isAlreadySatisfied(cur, desired)) {
+                disarm("DONE_CONFIRMED", "already_satisfied_before_write")
+                return
+            }
+
+            if (typeof modelUsm.isSettingTimerRunning === "function" && modelUsm.isSettingTimerRunning()) {
+                if (attempts < cfgMaxRetries) {
+                    ioniqSliRetryTimer.interval = 600
+                    ioniqSliRetryTimer.restart()
+                }
+                return
+            }
+
+            if (attempts >= cfgMaxRetries) {
+                disarm("DONE_SKIPPED", "max_retries_exhausted")
+                return
+            }
+
+            attempts++
+            fsmState = "APPLYING"
+            logMsg("writing modelUsm.usmSpeedLimit=" + desired + " (was " + cur + ", attempt " + attempts + "/" + cfgMaxRetries + ")")
+            modelUsm.usmSpeedLimit = desired
+            if (isOptionReady(5) && modelUsm.usmDASpeedLimitWarningSound === true) {
+                modelUsm.usmDASpeedLimitWarningSound = false
+            }
+
+            ioniqSliRetryTimer.interval = cfgRetryIntervalMs
+            ioniqSliRetryTimer.restart()
+        }
+
+        Timer {
+            id: ioniqSliSettleTimer
+            interval: 1500
+            repeat: false
+            running: false
+            onTriggered: ioniqSliBridge.performWrite()
+        }
+
+        Timer {
+            id: ioniqSliRetryTimer
+            interval: 2500
+            repeat: false
+            running: false
+            onTriggered: {
+                if (ioniqSliBridge.fsmState !== "APPLYING" && ioniqSliBridge.fsmState !== "SETTLING") return
+                if (typeof modelUsm !== "undefined" && modelUsm !== null &&
+                    ioniqSliBridge.isAlreadySatisfied(modelUsm.usmSpeedLimit, ioniqSliBridge.activeTargetVal)) {
+                    ioniqSliBridge.disarm("DONE_CONFIRMED", "confirmed_at_retry_check")
+                    return
+                }
+                if (ioniqSliBridge.attempts >= ioniqSliBridge.cfgMaxRetries) {
+                    ioniqSliBridge.disarm("DONE_SKIPPED", "no_feedback_after_max_retries")
+                    return
+                }
+                ioniqSliBridge.performWrite()
+            }
+        }
+
+        Timer {
+            id: ioniqSliIgnWindowTimer
+            interval: 20000
+            repeat: false
+            running: false
+            onTriggered: {
+                if (ioniqSliBridge.fsmState === "IGN_REARM_WAIT") {
+                    ioniqSliBridge.disarm("DONE_CONFIRMED", "ign_window_elapsed_already_muted")
+                }
+            }
+        }
+
+        Connections {
+            target: modelUsm
+            onUsmSpeedLimitChanged: {
+                ioniqSliBridge.evaluate("usmSpeedLimitChanged")
+            }
+            onListModelUsmDriveAssistSpeedLimitChanged: {
+                if (ioniqSliBridge.fsmState === "DONE_CONFIRMED" || ioniqSliBridge.fsmState === "DONE_SKIPPED") {
+                    ioniqSliBridge.loadConfig(function(manualBump) {
+                        if (manualBump && ioniqSliBridge.cfgTarget !== "disabled") {
+                            ioniqSliBridge.stopTimers()
+                            ioniqSliBridge.attempts = 0
+                            ioniqSliBridge.activeTargetVal = -1
+                            ioniqSliBridge.fsmState = "WAIT_FEEDBACK"
+                            ioniqSliBridge.evaluate("manualSeq")
+                        }
+                    })
+                    return
+                }
+                ioniqSliBridge.evaluate("listModelChanged")
+            }
+            onIgnOnChanged: {
+                if (typeof modelUsm === "undefined" || modelUsm === null) return
+                var nowIgn = !!modelUsm.ignOn
+                if (nowIgn === ioniqSliBridge.lastIgnOn) return
+                ioniqSliBridge.lastIgnOn = nowIgn
+                if (!nowIgn) {
+                    ioniqSliBridge.sawIgnOff = true
+                    ioniqSliBridge.stopTimers()
+                } else if (ioniqSliBridge.sawIgnOff) {
+                    ioniqSliBridge.sawIgnOff = false
+                    ioniqSliBridge.stopTimers()
+                    ioniqSliBridge.attempts = 0
+                    ioniqSliBridge.activeTargetVal = -1
+                    ioniqSliBridge.fsmState = "IGN_REARM_WAIT"
+                    ioniqSliBridge.loadConfig(function() {
+                        if (ioniqSliBridge.fsmState === "IGN_REARM_WAIT") {
+                            ioniqSliIgnWindowTimer.restart()
+                            ioniqSliBridge.evaluate("ignOn")
+                        }
+                    })
+                }
+            }
+        }
+
+        Component.onCompleted: {
+            try {
+                if (rootTopBar.parent && rootTopBar.parent.parent &&
+                    rootTopBar.parent.parent.isChangedLang === true) {
+                    fsmState = "DONE_SKIPPED"
+                    return
+                }
+            } catch (e) {}
+
+            if (typeof modelUsm !== "undefined" && modelUsm !== null) {
+                lastIgnOn = !!modelUsm.ignOn
+            }
+            loadConfig(function() {
+                evaluate("init")
+            })
+        }
+    }
+    /* === GEN5W_IONIQ_SLI_BRIDGE_END === */
+EOF_SNIPPET
+}
+
+sli_topbar_is_live() {
+    [ -f "$TOPBAR_LIVE_FLAG" ] && grep -q 'Q_Appsetting_TopBar_New.qml' /proc/mounts 2>/dev/null
+}
+
+mount_sli_topbar() {
+    [ "${IONIQAPP_MOCK:-0}" = "1" ] && return 0
+    _m_now=$(get_mode)
+    case "$_m_now" in
+        oem|can4ae) ;;
+        *) return 0 ;;
+    esac
+
+    write_sli_json "$_m_now" 0 || true
+    _snip="$RUNDIR/.sli_bridge.snippet.qml"
+    write_sli_snippet "$_snip"
+    smack_open "$_snip"
+
+    _any_mounted=0
+    _appsetup_running=0
+    pidof AppSetup >/dev/null 2>&1 && _appsetup_running=1
+
+    for _theme in qml_eco3.0 qml_new2.0 qml_genesis; do
+        _tb="/app/share/AppSetup/$_theme/components/mainComponents/Q_Appsetting_TopBar_New.qml"
+        [ -f "$_tb" ] || continue
+        if grep -qE 'GEN5W_IONIQ_SLI_BRIDGE_START|GEN5W_ISA_MUTE_BRIDGE_START' "$_tb" 2>/dev/null; then
+            _any_mounted=1
+            continue
+        fi
+        if ! grep -q 'id: rootTopBar' "$_tb" 2>/dev/null || ! grep -q 'import AppSetting_Enum 1.0' "$_tb" 2>/dev/null; then
+            log_sli "WARN: TopBar anchor mismatch in $_tb (skipping overlay)"
+            continue
+        fi
+        _last_brace=$(grep -n '^[[:space:]]*}[[:space:]]*$' "$_tb" 2>/dev/null | tail -n 1 | cut -d: -f1)
+        case "$_last_brace" in ''|*[!0-9]*) continue ;; esac
+        [ "$_last_brace" -gt 1 ] || continue
+        _head_lines=$((_last_brace - 1))
+        _staged="$RUNDIR/Q_Appsetting_TopBar_New_${_theme}.qml"
+        {
+            head -n "$_head_lines" "$_tb"
+            cat "$_snip"
+            tail -n +"$_last_brace" "$_tb"
+        } > "$_staged" 2>/dev/null || continue
+        if ! grep -q 'GEN5W_IONIQ_SLI_BRIDGE_START' "$_staged" 2>/dev/null || ! grep -q 'id: rootTopBar' "$_staged" 2>/dev/null; then
+            rm -f "$_staged" 2>/dev/null || true
+            continue
+        fi
+        chmod 644 "$_staged" 2>/dev/null || true
+        smack_open "$_staged"
+        if mount --bind "$_staged" "$_tb" 2>/dev/null; then
+            _any_mounted=1
+            log_sli "mounted native 3/4-mode ISLA QML bridge on $_tb"
+        fi
+    done
+    rm -f "$_snip" 2>/dev/null || true
+
+    if [ "$_any_mounted" = "1" ] && [ "$_appsetup_running" = "0" ]; then
+        printf '1\n' > "$TOPBAR_LIVE_FLAG" 2>/dev/null || true
+        smack_open "$TOPBAR_LIVE_FLAG"
+    fi
+    return 0
+}
+
+unmount_sli_topbar() {
+    rm -f "$TOPBAR_LIVE_FLAG" 2>/dev/null || true
+    for _theme in qml_eco3.0 qml_new2.0 qml_genesis; do
+        _tb="/app/share/AppSetup/$_theme/components/mainComponents/Q_Appsetting_TopBar_New.qml"
+        if [ -f "$_tb" ] && grep -q 'GEN5W_IONIQ_SLI_BRIDGE_START' "$_tb" 2>/dev/null; then
+            umount -l "$_tb" 2>/dev/null || umount "$_tb" 2>/dev/null || true
+            log_sli "unmounted native ISLA QML bridge from $_tb"
+        fi
+        rm -f "$RUNDIR/Q_Appsetting_TopBar_New_${_theme}.qml" 2>/dev/null || true
+    done
 }
 
 load_session_bus() {
@@ -121,9 +547,9 @@ ensure_busctl_stage() {
     mkdir -p "$RUNDIR" 2>/dev/null || return 1
     cp -f /usr/bin/busctl "$BUSCTL_STAGE.tmp" 2>/dev/null || return 1
     chmod 755 "$BUSCTL_STAGE.tmp" 2>/dev/null || true
-    command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$RUNDIR" "$BUSCTL_STAGE.tmp" 2>/dev/null || true
+    smack_open "$RUNDIR" "$BUSCTL_STAGE.tmp"
     mv -f "$BUSCTL_STAGE.tmp" "$BUSCTL_STAGE" 2>/dev/null || return 1
-    command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$BUSCTL_STAGE" 2>/dev/null || true
+    smack_open "$BUSCTL_STAGE"
     return 0
 }
 
@@ -141,6 +567,10 @@ pause_ms() {
 }
 
 detect_usm_can_family() {
+    if [ -f "$BASE/sli_3mode" ]; then
+        printf '04ae:sli_3mode'
+        return 0
+    fi
     _ver=""
     for _vf in /app/share/version/* /etc/version.txt; do
         [ -f "$_vf" ] || continue
@@ -157,7 +587,7 @@ detect_usm_can_family() {
     done
     case "$_ver" in
         CE_E.*|CE.*)
-            # IONIQ 6 uses 3DHigh USM (AppSetup 0x545cc0 -> CAN 0x00C2 d5=0x04 with 0xFF no-request fill)
+            # IONIQ 6 uses 3DHigh USM (AppSetup 0x545cc0 -> CAN 0x00C2 d5=0x04 Info / 0x02 Off)
             printf '00c2:%s' "$_ver"
             return 0
             ;;
@@ -167,7 +597,6 @@ detect_usm_can_family() {
             return 0
             ;;
     esac
-    # On 260820 units where /etc/version.txt is generic (5W.XXX.S5W_L...), inspect VBTConfig.json and AP SSID
     _hint=""
     if [ -f /app/data/vbt/VBTConfig.json ]; then
         _hint=$(grep -i 'Default Device Name' /app/data/vbt/VBTConfig.json 2>/dev/null | head -n 1)
@@ -188,7 +617,7 @@ detect_usm_can_family() {
             return 0
             ;;
     esac
-    # Kia / ISLA2 fallback (M-CAN 0x04AE)
+    # 3-mode ISLA_OptUsmSta / fallback (M-CAN 0x04AE d7=0x01 Off)
     printf '04ae:%s' "${_ver:-unknown}"
 }
 
@@ -208,30 +637,42 @@ apply_sli() {
     [ "$_mode" = "off" ] && _mode="can4ae"
 
     if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
+        write_sli_json "$_mode" 1 || true
         log_sli "MOCK apply SLI mode=$_mode reason=$_reason -> ok"
         set_last "$_reason"
         echo "ok:$_mode"
         return 0
     fi
 
+    # When manual Test / Star button is pressed and the native AppSetup QML bridge is active in RAM,
+    # bump seq in /run/ioniqapp/sli.json BEFORE SetUSMInitialRequest so AppSetup's own 3/4-mode FSM
+    # handles both 4-option (`-> Info`) and 3-option (`-> Off`) cars natively!
+    _bump=0
+    case "$_reason" in
+        manual_test|enable) _bump=1 ;;
+    esac
+    write_sli_json "$_mode" "$_bump" || true
+
     # Prime AppSetup's m_usmSupportMap, usmSpeedLimit (0x2e0), and usmDASpeedLimitWarningSound (0x202)
-    # so AppSetup knows the vehicle's live USM configuration even before Settings -> Vehicle is opened.
     prime_usm_initial_request
     _prime_rc=$?
+
+    if sli_topbar_is_live && [ "$_mode" != "mute2s" ]; then
+        log_sli "applied SLI via native AppSetup 3/4-mode QML bridge (mode=$_mode reason=$_reason prime=$_prime_rc)"
+        set_last "$_reason"
+        echo "ok:$_mode"
+        return 0
+    fi
 
     _vr0_rc="-"
     _vr3_rc="-"
     _mute_rc="-"
     if load_session_bus && command -v dbus-send >/dev/null 2>&1; then
         if [ "$_mode" = "mute2s" ]; then
-            # Exact 260820 steering-wheel 2-second Mute shortcut (AppSetup::onMuteLongPress).
             dbus-send --session --type=signal /Information \
                 com.lge.avn.appmanager.info.mute_2s_press >/dev/null 2>&1
             _mute_rc=$?
         else
-            # Idempotent OEM vrSetISLA signals (canonical AppVH path /com/lge/avn/appmanager/info):
-            #   int32:0 -> setUsmSpeedLimit(2) [Speed Limit Information on 4-mode ISLA_OptUsmSta]
-            #   int32:3 -> setUsmDASpeedLimitWarningSound(false) [Warning Sound OFF on 260820/ISLA2]
             dbus-send --session --type=signal /com/lge/avn/appmanager/info \
                 com.lge.avn.appmanager.info.vrSetISLA int32:0 >/dev/null 2>&1
             _vr0_rc=$?
@@ -251,8 +692,9 @@ apply_sli() {
         if ensure_busctl_stage; then
             case "$_fam" in
                 00c2)
+                    # AppSetup 3DHigh 4-mode ISLA_OptUsm2Sta -> Info (2): 00 c2 08 00 00 00 00 00 04 00 00
                     "$BUSCTL_STAGE" call com.lge.car.micom /Can com.lge.car.micom.can SetCANMicomRecv \
-                        ay 11 0 194 8 255 255 255 255 255 4 255 255 >/dev/null 2>&1
+                        ay 11 0 194 8 0 0 0 0 0 4 0 0 >/dev/null 2>&1
                     _rc1=$?
                     pause_ms 120
                     "$BUSCTL_STAGE" call com.lge.car.micom /Can com.lge.car.micom.can SetCANMicomRecv \
@@ -260,6 +702,7 @@ apply_sli() {
                     _rc2=$?
                     ;;
                 0013)
+                    # AppSetup 2D/3DLow 4-mode ISLA_OptUsm2Sta -> Info (2): 00 13 08 00 00 00 00 00 20 00 00
                     "$BUSCTL_STAGE" call com.lge.car.micom /Can com.lge.car.micom.can SetCANMicomRecv \
                         ay 11 0 19 8 0 0 0 0 0 32 0 0 >/dev/null 2>&1
                     _rc1=$?
@@ -269,8 +712,9 @@ apply_sli() {
                     _rc2=$?
                     ;;
                 *)
+                    # AppSetup 3DHigh 3-mode ISLA_OptUsmSta -> Off (3, raw=1): 04 ae 08 00 02 08 20 00 00 00 01
                     "$BUSCTL_STAGE" call com.lge.car.micom /Can com.lge.car.micom.can SetCANMicomRecv \
-                        ay 11 4 174 8 0 2 8 32 0 0 0 4 >/dev/null 2>&1
+                        ay 11 4 174 8 0 2 8 32 0 0 0 1 >/dev/null 2>&1
                     _rc1=$?
                     pause_ms 120
                     "$BUSCTL_STAGE" call com.lge.car.micom /Can com.lge.car.micom.can SetCANMicomRecv \
@@ -291,6 +735,7 @@ apply_sli() {
 }
 
 start_watcher() {
+    mount_sli_topbar
     is_running && return 0
     if command -v setsid >/dev/null 2>&1; then
         setsid /bin/sh "$0" watch </dev/null >/dev/null 2>&1 &
@@ -313,12 +758,16 @@ case "${1:-state}" in
         mkdir -p "$BASE" 2>/dev/null || true
         printf '%s\n' "$_nm" > "$FLAG"
         chmod 644 "$FLAG" 2>/dev/null || true
-        command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$FLAG" 2>/dev/null || true
+        smack_open "$FLAG"
+        write_sli_json "$_nm" 0 || true
+        if [ "$_nm" = "mute2s" ]; then
+            unmount_sli_topbar
+        else
+            mount_sli_topbar
+        fi
         sync 2>/dev/null || true
         start_watcher
         log_sli "mode set to: $_nm"
-        # Apply immediately when changed manually with ignition ON (except toggle-based mute2s uses Test button explicitly
-        # or applies once if user just selected mute2s while driving/ready).
         if [ "$(query_ign_status)" = "1" ] && [ "$_nm" != "mute2s" ]; then
             apply_sli "enable" "$_nm" >/dev/null 2>&1 || true
         fi
@@ -326,11 +775,19 @@ case "${1:-state}" in
         ;;
     off)
         rm -f "$FLAG" 2>/dev/null || true
+        write_sli_json "off" 0 || true
         stop_watcher
+        unmount_sli_topbar
         rm -f "$BUSCTL_STAGE" 2>/dev/null || true
         sync 2>/dev/null || true
-        log_sli "mode set to: off (watcher stopped)"
+        log_sli "mode set to: off (watcher stopped, overlay unmounted)"
         echo "off"
+        ;;
+    stop)
+        write_sli_json "off" 0 || true
+        stop_watcher
+        unmount_sli_topbar
+        rm -f "$BUSCTL_STAGE" 2>/dev/null || true
         ;;
     state)
         get_mode
@@ -353,14 +810,20 @@ case "${1:-state}" in
         ;;
     restart)
         stop_watcher
-        [ "$(get_mode)" != "off" ] && start_watcher
+        _rm=$(get_mode)
+        if [ "$_rm" != "off" ]; then
+            write_sli_json "$_rm" 0 || true
+            start_watcher
+        else
+            unmount_sli_topbar
+        fi
         ;;
     watch)
         is_running && exit 0
         echo $$ > "$PGF"
-        command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$PGF" 2>/dev/null || true
+        smack_open "$PGF"
         trap 'rm -f "$PGF"; kill 0 2>/dev/null || true; exit 0' TERM INT
-        log_sli "==== SLI ignition watcher started (mode=$(get_mode), can_family=$(detect_usm_can_family)) ===="
+        log_sli "==== SLI ignition watcher started (mode=$(get_mode), topbar_live=$(sli_topbar_is_live && echo 1 || echo 0), can_family=$(detect_usm_can_family)) ===="
 
         if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
             apply_sli "mock_boot" "$(get_mode)" >/dev/null 2>&1 || true
@@ -369,8 +832,6 @@ case "${1:-state}" in
             exit 0
         fi
 
-        # Wait up to ~75s on cold boot for session D-Bus + ApplicationManager + AppSetup + AppHomeScreen
-        # so we do not fire while AppLauncher is still mid-preload before AppSetup has registered its slots.
         _w=0
         while [ "$_w" -lt 75 ]; do
             if load_session_bus && pidof ApplicationManager >/dev/null 2>&1 && pidof AppSetup >/dev/null 2>&1 && pidof AppHomeScreen >/dev/null 2>&1; then
@@ -382,8 +843,6 @@ case "${1:-state}" in
 
         _last_ign=$(query_ign_status)
         if [ "$_last_ign" = "1" ] && [ "$(get_mode)" != "off" ]; then
-            # Cold boot with ignition already ON: give AppSetup D-Bus slots & ADAS camera 7s to settle.
-            # For idempotent modes (oem / can4ae), follow up once at +14s; for toggle-based mute2s, fire strictly ONCE.
             (
                 sleep 7
                 _cm=$(get_mode)
@@ -392,7 +851,7 @@ case "${1:-state}" in
                 fi
                 sleep 14
                 _cm2=$(get_mode)
-                if [ "$_cm2" = "oem" ] || [ "$_cm2" = "can4ae" ]; then
+                if ! sli_topbar_is_live && { [ "$_cm2" = "oem" ] || [ "$_cm2" = "can4ae" ]; }; then
                     if [ "$(query_ign_status)" = "1" ]; then
                         apply_sli "boot_confirm" "$_cm2" >/dev/null 2>&1 || true
                     fi
@@ -466,7 +925,7 @@ case "${1:-state}" in
         log_sli "watcher ended"
         ;;
     *)
-        echo "Usage: $0 {off|oem|mute2s|can4ae|can|state|watcher_state|last_event|trigger|watch|restart}" >&2
+        echo "Usage: $0 {off|oem|mute2s|can4ae|can|state|watcher_state|last_event|trigger|watch|restart|stop}" >&2
         exit 2
         ;;
 esac
