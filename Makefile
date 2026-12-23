@@ -71,11 +71,13 @@ release: daemon termd qmlpatch check-abi check-i18n icons
 	cp backend/ioniq-canlog.sh $(STAGE)/bin/ioniq-canlog.sh
 	cp backend/ioniq-bootlogo.sh $(STAGE)/bin/ioniq-bootlogo.sh
 	cp backend/ioniq-fastboot.sh $(STAGE)/bin/ioniq-fastboot.sh
+	cp backend/ioniq-evpanel.sh $(STAGE)/bin/ioniq-evpanel.sh
 	cp backend/udhcpc.script $(STAGE)/bin/udhcpc.script
 	cp systemd/ioniqapp-boot.sh $(STAGE)/bin/ioniqapp-boot.sh
 	chmod 755 $(STAGE)/bin/*
 	cp ui/IoniqControlApp.qml $(STAGE)/ui/
 	cp ui/IoniqTerminalApp.qml $(STAGE)/ui/
+	cp ui/IoniqSplitPanel.qml $(STAGE)/ui/
 	cp ui/TouchKeyboard.qml $(STAGE)/ui/
 	cp ui/I18n.js ui/lang_*.js $(STAGE)/ui/
 	cp $(BUILD)/icon_ioniq_control.png $(STAGE)/ui/

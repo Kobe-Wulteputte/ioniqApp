@@ -17,6 +17,14 @@ LOG=/tmp/ioniqapp-boot.log
 PIDFILE=/run/ioniqappd.pid
 TERMPID=/run/ioniqtermd.pid
 THEMES="eco3.0 new2.0 genesis"
+AW_COMP_DIR=/app/share/AssistantWindow/qml/components
+EU_QML_DIR=/app/plugins/ElectricityUseWidget/qml
+DST_RL="$AW_COMP_DIR/QHMI_RingList.qml"
+DST_RL4="$AW_COMP_DIR/QHMI_RingList4G.qml"
+DST_MAW="$EU_QML_DIR/main_AW.qml"
+DST_SAW="$EU_QML_DIR/QHMI_PHEVWidget_ScreenMain_AW.qml"
+SPLIT_QML_DIR="$BASE/qml/split"
+SPLIT_META="$SPLIT_QML_DIR/qml_stock.sha256"
 
 log() {
     printf '[%s] %s\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" "$*" >> "$LOG" 2>/dev/null || true
@@ -180,6 +188,77 @@ do_unbind_statusbar() {
     return 0
 }
 
+ensure_split_qml_patched() {
+    [ -f "$DST_RL" ] && [ -f "$DST_RL4" ] && [ -f "$DST_MAW" ] && [ -f "$DST_SAW" ] || return 1
+    SPLITPATCH_VER=""
+    STOCK_RINGLIST_SHA=""
+    STOCK_RINGLIST4G_SHA=""
+    STOCK_MAIN_AW_SHA=""
+    STOCK_SCREENMAIN_AW_SHA=""
+    [ -f "$SPLIT_META" ] && . "$SPLIT_META"
+
+    NEED_SPLIT_PATCH=0
+    if [ ! -f "$SPLIT_META" ] || [ ! -f "$SPLIT_QML_DIR/QHMI_RingList.qml" ] || \
+       [ ! -f "$SPLIT_QML_DIR/QHMI_RingList4G.qml" ] || [ ! -f "$SPLIT_QML_DIR/main_AW.qml" ] || \
+       [ "$SPLITPATCH_VER" != "1" ]; then
+        NEED_SPLIT_PATCH=1
+    elif ! is_mounted "$DST_RL" && ! is_mounted "$DST_RL4" && ! is_mounted "$DST_MAW" && ! is_mounted "$DST_SAW"; then
+        [ "$(sha_of "$DST_RL")" != "$STOCK_RINGLIST_SHA" ] && NEED_SPLIT_PATCH=1
+        [ "$(sha_of "$DST_RL4")" != "$STOCK_RINGLIST4G_SHA" ] && NEED_SPLIT_PATCH=1
+        [ "$(sha_of "$DST_MAW")" != "$STOCK_MAIN_AW_SHA" ] && NEED_SPLIT_PATCH=1
+        [ "$(sha_of "$DST_SAW")" != "$STOCK_SCREENMAIN_AW_SHA" ] && NEED_SPLIT_PATCH=1
+    fi
+
+    if [ "$NEED_SPLIT_PATCH" = "1" ] && [ -x "$BASE/bin/ioniq-qmlpatch" ]; then
+        do_unbind_evpanel
+        _stmp="/tmp/ioniqapp-splitpatch.$$"
+        if "$BASE/bin/ioniq-qmlpatch" --split "$AW_COMP_DIR" "$EU_QML_DIR" "$_stmp" >> "$LOG" 2>&1; then
+            mkdir -p "$SPLIT_QML_DIR" 2>/dev/null || true
+            chmod 755 "$SPLIT_QML_DIR" 2>/dev/null || true
+            cp -f "$_stmp"/* "$SPLIT_QML_DIR/" 2>> "$LOG" || true
+            chmod 644 "$SPLIT_QML_DIR"/* 2>/dev/null || true
+            label_floor "$BASE/qml" "$SPLIT_QML_DIR" "$SPLIT_QML_DIR"/* || true
+            log "[split] on-car Split-Screen QML patch generated/refreshed cleanly"
+        else
+            log "WARN [split]: Split-Screen QML patch failed (incompatible firmware anchors) - keeping stock Electricity Use panel"
+            rm -rf "$_stmp" 2>/dev/null || true
+            return 1
+        fi
+        rm -rf "$_stmp" 2>/dev/null || true
+    elif [ -d "$SPLIT_QML_DIR" ]; then
+        chmod 755 "$SPLIT_QML_DIR" 2>/dev/null || true
+        chmod 644 "$SPLIT_QML_DIR"/* 2>/dev/null || true
+        label_floor "$SPLIT_QML_DIR" "$SPLIT_QML_DIR"/* || true
+    fi
+    return 0
+}
+
+do_bind_evpanel() {
+    [ -f "$BASE/ui/IoniqSplitPanel.qml" ] || return 0
+    ensure_split_qml_patched || return 0
+    [ -f "$SPLIT_META" ] || return 0
+    STOCK_RINGLIST_SHA=""
+    STOCK_RINGLIST4G_SHA=""
+    STOCK_MAIN_AW_SHA=""
+    STOCK_SCREENMAIN_AW_SHA=""
+    . "$SPLIT_META"
+    META="$SPLIT_META"
+    label_floor "$BASE/qml" "$SPLIT_QML_DIR" "$SPLIT_META" "$SPLIT_QML_DIR"/* "$BASE/ui/IoniqSplitPanel.qml" || true
+    safe_bind_qml "split" "$SPLIT_QML_DIR/QHMI_RingList.qml" "$DST_RL" "$STOCK_RINGLIST_SHA" "QHMI_RingList.qml" || { do_unbind_evpanel; return 1; }
+    safe_bind_qml "split" "$SPLIT_QML_DIR/QHMI_RingList4G.qml" "$DST_RL4" "$STOCK_RINGLIST4G_SHA" "QHMI_RingList4G.qml" || { do_unbind_evpanel; return 1; }
+    safe_bind_qml "split" "$SPLIT_QML_DIR/main_AW.qml" "$DST_MAW" "$STOCK_MAIN_AW_SHA" "main_AW.qml" || { do_unbind_evpanel; return 1; }
+    safe_bind_qml "split" "$BASE/ui/IoniqSplitPanel.qml" "$DST_SAW" "$STOCK_SCREENMAIN_AW_SHA" "QHMI_PHEVWidget_ScreenMain_AW.qml" || { do_unbind_evpanel; return 1; }
+    return 0
+}
+
+do_unbind_evpanel() {
+    for _d in "$DST_SAW" "$DST_MAW" "$DST_RL4" "$DST_RL"; do
+        while is_mounted "$_d"; do umount -l "$_d" 2>/dev/null || break; done
+    done
+    log "unbound Split-Screen EV panel QMLs (if mounted)"
+    return 0
+}
+
 unbind_all_home() {
     for _t in $THEMES; do
         set_theme_paths "$_t" || continue
@@ -290,6 +369,13 @@ do_start() {
             do_unbind_statusbar
         fi
 
+        # Conditionally bind Split-Screen EV Dashboard QML (enabled by default unless no_evpanel exists)
+        if [ ! -f "$BASE/no_evpanel" ]; then
+            do_bind_evpanel || true
+        else
+            do_unbind_evpanel
+        fi
+
         # Apply saved Custom Boot Logo / Animation BEFORE ApplicationLauncher starts ApplicationManager
         [ -f "$BASE/mock" ] && export IONIQAPP_MOCK=1
         if [ -x "$BASE/bin/ioniq-bootlogo.sh" ]; then
@@ -352,6 +438,7 @@ do_start() {
     [ -x "$BASE/bin/ioniq-starkey.sh" ] && /bin/sh "$BASE/bin/ioniq-starkey.sh" restart >/dev/null 2>&1 || true
     [ -x "$BASE/bin/ioniq-rclimate.sh" ] && /bin/sh "$BASE/bin/ioniq-rclimate.sh" restart >/dev/null 2>&1 || true
     [ -x "$BASE/bin/ioniq-sli.sh" ] && /bin/sh "$BASE/bin/ioniq-sli.sh" restart >/dev/null 2>&1 || true
+    [ -x "$BASE/bin/ioniq-evpanel.sh" ] && /bin/sh "$BASE/bin/ioniq-evpanel.sh" restart >/dev/null 2>&1 || true
     return 0
 }
 
@@ -377,7 +464,7 @@ do_stop() {
     pkill -9 -x ioniqtermd 2>/dev/null || true
 
     # Stop Tier 1/2 background watchers & active sessions cleanly
-    for _pf in /run/ioniqapp/ota.pgid /run/ioniqapp/starkey.pgid /run/ioniqapp/rclimate.pgid /run/ioniqapp/sli.pgid /run/ioniqapp/precond.pid /run/ioniqapp/canlog.pid; do
+    for _pf in /run/ioniqapp/ota.pgid /run/ioniqapp/starkey.pgid /run/ioniqapp/rclimate.pgid /run/ioniqapp/sli.pgid /run/ioniqapp/evpanel.pgid /run/ioniqapp/precond.pid /run/ioniqapp/canlog.pid; do
         if [ -f "$_pf" ]; then
             _p=$(cat "$_pf" 2>/dev/null || echo "")
             [ -n "$_p" ] && { kill -TERM "-$_p" 2>/dev/null || kill "$_p" 2>/dev/null || true; }
@@ -385,11 +472,13 @@ do_stop() {
         fi
     done
 
+    [ -x "$BASE/bin/ioniq-evpanel.sh" ] && /bin/sh "$BASE/bin/ioniq-evpanel.sh" stop >/dev/null 2>&1 || true
     [ -x "$BASE/bin/ioniq-fastboot.sh" ] && /bin/sh "$BASE/bin/ioniq-fastboot.sh" release >/dev/null 2>&1 || true
     unbind_all_home
     while is_mounted /app/bin/hyundaiENew.mp4; do umount -l /app/bin/hyundaiENew.mp4 2>/dev/null || break; done
     do_unbind_confirm
     do_unbind_statusbar
+    do_unbind_evpanel
     log "stopped ioniqapp"
     return 0
 }
@@ -402,5 +491,7 @@ case "${1:-start}" in
     unbind-confirm)   do_unbind_confirm ;;
     bind-statusbar)   do_bind_statusbar ;;
     unbind-statusbar) do_unbind_statusbar ;;
-    *)                echo "Usage: $0 {start|stop|restart|bind-confirm|unbind-confirm|bind-statusbar|unbind-statusbar}" >&2; exit 2 ;;
+    bind-evpanel)     do_bind_evpanel ;;
+    unbind-evpanel)   do_unbind_evpanel ;;
+    *)                echo "Usage: $0 {start|stop|restart|bind-confirm|unbind-confirm|bind-statusbar|unbind-statusbar|bind-evpanel|unbind-evpanel}" >&2; exit 2 ;;
 esac

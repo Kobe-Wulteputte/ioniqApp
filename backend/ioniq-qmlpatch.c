@@ -9,6 +9,7 @@
  * Usage:
  *   ioniq-qmlpatch <AppHomeScreen_qml_eco3.0_dir> <out_dir> \
  *                  [AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url]
+ *   ioniq-qmlpatch --split <AssistantWindow_components_dir> <ElectricityUseWidget_qml_dir> <out_dir>
  */
 #include <errno.h>
 #include <stdint.h>
@@ -987,7 +988,141 @@ static char *patch_statusbar(char *src, const char *ui_base) {
     return replace_last_brace(src, both, 1, "Statusbar/main.qml");
 }
 
+/* ---- 6. Split-Screen AssistantWindow & ElectricityUseWidget ---------------- */
+static char *patch_ringlist(char *src, const char *label) {
+    src = replace_exact(
+        src,
+        "            Loader {\n"
+        "                id: load\n",
+        "            // MOD ioniqapp: Split-Screen EV Dashboard visibility hook\n"
+        "            Binding {\n"
+        "                target: pluginName === \"ElectricityUsePlugin\" ? load.item : null; property: \"omShown\"\n"
+        "                value: AWModel.parentVisible && delegateItem.y > -300 && delegateItem.y < 300\n"
+        "            }\n"
+        "            Loader {\n"
+        "                id: load\n",
+        1,
+        label
+    );
+    return replace_exact(
+        src,
+        "AWQML_Controller.qmlSendEvent(CARD_HMIEVENTS_AW.KEY_EVT_WIDGET_RELEASED)\n",
+        "AWQML_Controller.qmlSendEvent(CARD_HMIEVENTS_AW.KEY_EVT_WIDGET_RELEASED)\n"
+        "                                if(pluginName === \"ElectricityUsePlugin\" && load.item && load.item.omTap) load.item.omTap(mouseX, mouseY)\n",
+        1,
+        label
+    );
+}
+
+static char *patch_electricity_main_aw(char *src) {
+    src = replace_exact(
+        src,
+        "        anchors.centerIn: parent\n",
+        "        anchors.fill: parent\n",
+        1,
+        "ElectricityUseWidget/main_AW.centerIn"
+    );
+    return replace_exact(
+        src,
+        "    Loader {\n"
+        "        id: idLoader\n",
+        "    // MOD ioniqapp: forward visibility & taps from QHMI_RingList to IoniqSplitPanel\n"
+        "    property bool omShown: false\n"
+        "    function omTap(x, y) { if (idLoader.item && idLoader.item.omTap) idLoader.item.omTap(x, y) }\n"
+        "    Binding { target: idLoader.item; property: \"shown\"; value: root.omShown }\n"
+        "\n"
+        "    Loader {\n"
+        "        id: idLoader\n",
+        1,
+        "ElectricityUseWidget/main_AW.idLoader"
+    );
+}
+
+static int run_split_mode(const char *aw_dir, const char *eu_dir, const char *out_dir) {
+    char f_rl[1024], f_rl4[1024], f_maw[1024], f_saw[1024];
+    snprintf(f_rl, sizeof(f_rl), "%s/QHMI_RingList.qml", aw_dir);
+    snprintf(f_rl4, sizeof(f_rl4), "%s/QHMI_RingList4G.qml", aw_dir);
+    snprintf(f_maw, sizeof(f_maw), "%s/main_AW.qml", eu_dir);
+    snprintf(f_saw, sizeof(f_saw), "%s/QHMI_PHEVWidget_ScreenMain_AW.qml", eu_dir);
+
+    size_t rl_len = 0, rl4_len = 0, maw_len = 0, saw_len = 0;
+    char *rl_raw = read_entire_file(f_rl, &rl_len);
+    char *rl4_raw = rl_raw ? read_entire_file(f_rl4, &rl4_len) : NULL;
+    char *maw_raw = rl4_raw ? read_entire_file(f_maw, &maw_len) : NULL;
+    char *saw_raw = maw_raw ? read_entire_file(f_saw, &saw_len) : NULL;
+    if (!rl_raw || !rl4_raw || !maw_raw || !saw_raw) {
+        free(rl_raw); free(rl4_raw); free(maw_raw); free(saw_raw);
+        return 1;
+    }
+
+    char rl_sha[65], rl4_sha[65], maw_sha[65], saw_sha[65];
+    sha256_bytes((const uint8_t *)rl_raw, rl_len, rl_sha);
+    sha256_bytes((const uint8_t *)rl4_raw, rl4_len, rl4_sha);
+    sha256_bytes((const uint8_t *)maw_raw, maw_len, maw_sha);
+    sha256_bytes((const uint8_t *)saw_raw, saw_len, saw_sha);
+    free(saw_raw);
+
+    char *rl_patched = patch_ringlist(rl_raw, "QHMI_RingList.qml");
+    if (!rl_patched) { free(rl4_raw); free(maw_raw); return 1; }
+    char *rl4_patched = patch_ringlist(rl4_raw, "QHMI_RingList4G.qml");
+    if (!rl4_patched) { free(rl_patched); free(maw_raw); return 1; }
+    char *maw_patched = patch_electricity_main_aw(maw_raw);
+    if (!maw_patched) { free(rl_patched); free(rl4_patched); return 1; }
+
+    if (mkdir_p(out_dir) != 0) {
+        fprintf(stderr, "ERROR: Cannot create output directory: %s\n", out_dir);
+        free(rl_patched); free(rl4_patched); free(maw_patched);
+        return 1;
+    }
+
+    char out_path[1024];
+    snprintf(out_path, sizeof(out_path), "%s/QHMI_RingList.qml", out_dir);
+    if (write_entire_file(out_path, rl_patched, strlen(rl_patched)) != 0) goto sfail;
+
+    snprintf(out_path, sizeof(out_path), "%s/QHMI_RingList4G.qml", out_dir);
+    if (write_entire_file(out_path, rl4_patched, strlen(rl4_patched)) != 0) goto sfail;
+
+    snprintf(out_path, sizeof(out_path), "%s/main_AW.qml", out_dir);
+    if (write_entire_file(out_path, maw_patched, strlen(maw_patched)) != 0) goto sfail;
+
+    char meta[1024];
+    int mlen = snprintf(
+        meta, sizeof(meta),
+        "SPLITPATCH_VER=1\n"
+        "STOCK_RINGLIST_SHA=%s\n"
+        "STOCK_RINGLIST4G_SHA=%s\n"
+        "STOCK_MAIN_AW_SHA=%s\n"
+        "STOCK_SCREENMAIN_AW_SHA=%s\n",
+        rl_sha, rl4_sha, maw_sha, saw_sha
+    );
+    snprintf(out_path, sizeof(out_path), "%s/qml_stock.sha256", out_dir);
+    if (mlen <= 0 || mlen >= (int)sizeof(meta) ||
+        write_entire_file(out_path, meta, (size_t)mlen) != 0) goto sfail;
+
+    printf("Patched Split-Screen QML written to %s\n", out_dir);
+    printf("  QHMI_RingList.qml stock sha: %.16s\n", rl_sha);
+    printf("  QHMI_RingList4G.qml stock sha: %.16s\n", rl4_sha);
+    printf("  main_AW.qml stock sha: %.16s\n", maw_sha);
+    printf("  QHMI_PHEVWidget_ScreenMain_AW.qml stock sha: %.16s\n", saw_sha);
+
+    free(rl_patched); free(rl4_patched); free(maw_patched);
+    return 0;
+
+sfail:
+    free(rl_patched); free(rl4_patched); free(maw_patched);
+    return 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "--split") == 0) {
+        if (argc != 5) {
+            fprintf(stderr,
+                    "Usage: %s --split <AssistantWindow_components_dir> <ElectricityUseWidget_qml_dir> <out_dir>\n",
+                    argv[0]);
+            return 2;
+        }
+        return run_split_mode(argv[2], argv[3], argv[4]);
+    }
     if (argc < 3) {
         fprintf(stderr,
                 "Usage: %s <AppHomeScreen_qml_eco3.0_dir> <out_dir> "

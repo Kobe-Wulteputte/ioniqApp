@@ -2,6 +2,16 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.7.0] — 2026-12-23
+
+### Added
+- **Live EV Power & Efficiency Split-Screen Dashboard (`ui/IoniqSplitPanel.qml`, `backend/ioniq-evpanel.sh`, `backend/ioniq-qmlpatch.c`, `patch/patch_qml.py`, `systemd/ioniqapp-boot.sh`, `backend/ioniqapp-ctl.sh`, `backend/ioniqappd.c`, `ui/IoniqControlApp.qml`, researched by Hurty / `ioniq5-mods`):**
+  - Upgrades the stock right-hand Split Screen **Electricity Use** widget (`/app/plugins/ElectricityUseWidget/qml/{main_AW.qml,QHMI_PHEVWidget_ScreenMain_AW.qml}` and `/app/share/AssistantWindow/qml/components/{QHMI_RingList.qml,QHMI_RingList4G.qml}`) across all Split-Screen host apps (`AppHomeScreen`, `AppNavi`, `AppProjection`, `AppMedia`, `AppEURadio`) using fail-closed SHA-256 verification and read-only `tmpfs` bind-mounts (`ioniq-qmlpatch --split`, zero `/` writes).
+  - **Interactive Power & Per-km Efficiency Graphs:** Tap the top chart to toggle between live **Power now / Charging** (`kW` drawn vs. regenerated/charging, 60 × 5 s 5-minute bar graph) and **Consumption** (`kWh/100 km`, `km/kWh`, `Wh/km`, or `mi/kWh`, 30-km per-km bar graph with average line); tap the unit pill or period pill (`This drive` / `Last drive`, `Since charge`, `Last N km`) to cycle.
+  - **6 Customizable Live Telemetry Tiles (15 Metrics):** Tap any of the 6 tiles to cycle through Charge (`%`), Range (`km`), Period efficiency, Battery temperature (`°C`), Outside temperature (`°C`), Climate (`kW`), Energy left (`kWh`), Climate-off range gain (`+km`), Trip distance (`km`), Trip energy (`kWh`), Regen braking (`kWh`), Electronics (`kW`), Time left / Fast charge to target (`min`), Range at target (`km`), and 12V battery (`%`), with layout and unit choices persisted across apps and reboots in `/rw_data/ioniqapp/panel.conf`.
+  - **Zero-Crash Local File Dropbox & Multi-Platform CAN Decoder (`backend/ioniq-evpanel.sh`):** Communicates via `file:///tmp/ioniq_panel/line` and `Canvas.save()` triggers (`chmod 777` + Smack `*`) instead of HTTP `XMLHttpRequest` (avoiding `AppNavi`'s `libssl` conflict), sleeps at 0% CPU on a FIFO when the widget is off-screen, and decodes 11-bit CAN frames (`IONIQ 5`, `EV6`, `Niro`, `Kona`), 29-bit CAN-FD sub-frames (`IONIQ 6`), and `2D` cluster frames (`Hyundai Inster`) from `/log_data/dltlog` with live `/run/iap2bt/ev-soc` fallback.
+  - **1-Tap Toggle & 4-Language Localization:** Added **Split-Screen EV Dashboard** toggle (`POST /api/evpanel/{enable,disable}`) under **IONIQ Control → Vehicle & Controls**, with complete **English**, **Italiano**, **Français**, and **Deutsch** translations (`375` UI strings and `103` backend messages verified by `make check-i18n`) across both **IONIQ Control** and the Split-Screen Dashboard itself.
+
 ## [v2.6.5] — 2026-12-23
 
 ### Added & Improved

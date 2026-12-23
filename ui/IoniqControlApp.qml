@@ -113,6 +113,8 @@ Rectangle {
     property bool rcWatcher: false
     property bool statusBarEnabled: true
     property bool statusBarBound: false
+    property bool evPanelEnabled: true
+    property bool evPanelBound: false
     property bool canLogRunning: false
     property string canLogFile: ""
     property int canLogLines: 0
@@ -391,6 +393,10 @@ Rectangle {
             if (d.statusbar) {
                 statusBarEnabled = (d.statusbar.enabled !== false);
                 statusBarBound = !!d.statusbar.bound;
+            }
+            if (d.evpanel) {
+                evPanelEnabled = (d.evpanel.enabled !== false);
+                evPanelBound = !!d.evpanel.bound;
             }
             if (d.canlog) {
                 canLogRunning = !!d.canlog.running;
@@ -2667,6 +2673,78 @@ Rectangle {
                         }
                     }
 
+                    // Row 5b: Split-Screen Live EV Power & Efficiency Dashboard
+                    Rectangle {
+                        width: parent.width; height: 112
+                        color: rowEpMa.pressed ? cRowPressed : "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: epSwitch.left; anchors.rightMargin: 24
+                            spacing: 4
+
+                            Text {
+                                text: tr("Split-Screen EV Dashboard")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 30
+                            }
+                            Text {
+                                text: evPanelEnabled
+                                      ? (evPanelBound
+                                         ? tr("Active — live power, 30 km efficiency & 15 EV tiles in Split Screen")
+                                         : tr("Enabled — active on next Split Screen reload or reboot"))
+                                      : tr("Disabled — stock Electricity Use panel")
+                                color: evPanelEnabled ? cAccent : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 20
+                                elide: Text.ElideRight
+                                width: parent.width
+                            }
+                        }
+
+                        Rectangle {
+                            id: epSwitch
+                            anchors.right: parent.right; anchors.rightMargin: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 104; height: 50; radius: 25
+                            color: evPanelEnabled ? cAccent : cSwitchOff
+
+                            Rectangle {
+                                width: 40; height: 40; radius: 20
+                                y: 5
+                                x: evPanelEnabled ? 59 : 5
+                                color: "#FFFFFF"
+                                Behavior on x { NumberAnimation { duration: 150 } }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+
+                        MouseArea {
+                            id: rowEpMa; anchors.fill: parent
+                            onClicked: {
+                                playBeep();
+                                if (evPanelEnabled) {
+                                    runAction(
+                                        tr("Restoring stock Split-Screen panel..."),
+                                        "/api/evpanel/disable", ""
+                                    );
+                                } else {
+                                    runAction(
+                                        tr("Enabling Split-Screen EV Dashboard..."),
+                                        "/api/evpanel/enable", ""
+                                    );
+                                }
+                            }
+                        }
+                    }
+
                     // Row 6: EU UNECE Speed Limit Info on Ignition (SLI)
                     Rectangle {
                         width: parent.width; height: 112
@@ -2790,7 +2868,7 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: parent.width; height: 266; radius: 14
+                        width: parent.width; height: 298; radius: 14
                         color: cCardBg
                         border.color: cDividerStrong
                         border.width: 1
@@ -2808,6 +2886,7 @@ Rectangle {
                                     { k: tr("Star (★) button"), v: starModeLabel(starKeyMode) + " / " + starModeLabel(wheelKeyMode), hi: (starKeyMode !== "off" || wheelKeyMode !== "off") },
                                     { k: tr("Speed Limit Info"), v: sliModeLabel(sliMode), hi: sliMode !== "off" },
                                     { k: tr("Status bar icons"), v: statusBarBound ? tr("Bound (tmpfs)") : (statusBarEnabled ? tr("Armed") : "Off"), hi: statusBarBound },
+                                    { k: tr("Split-screen EV"), v: evPanelBound ? tr("Bound (tmpfs)") : (evPanelEnabled ? tr("Armed") : "Off"), hi: evPanelBound },
                                     { k: tr("OTA guard"), v: otaEnabled ? (tr("ON (%1)", otaClientState)) : "Off", hi: otaEnabled }
                                 ]
                                 delegate: Row {

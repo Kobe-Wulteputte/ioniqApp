@@ -293,6 +293,14 @@ statusbar_is_bound() {
     grep -qE ' /app/share/Statusbar/qml_(eco3\.0|new2\.0|genesis)/main\.qml ' /proc/mounts 2>/dev/null
 }
 
+evpanel_enabled() {
+    [ ! -f "$BASE/no_evpanel" ]
+}
+
+evpanel_is_bound() {
+    grep -qF ' /app/plugins/ElectricityUseWidget/qml/QHMI_PHEVWidget_ScreenMain_AW.qml ' /proc/mounts 2>/dev/null
+}
+
 emit_tier12_status_json() {
     _h_pc=$(helper_path ioniq-precond.sh)
     _h_ota=$(helper_path ioniq-ota.sh)
@@ -342,6 +350,9 @@ emit_tier12_status_json() {
     sb_en=false; statusbar_enabled && sb_en=true
     sb_bd=false; statusbar_is_bound && sb_bd=true
 
+    ep_en=false; evpanel_enabled && ep_en=true
+    ep_bd=false; evpanel_is_bound && ep_bd=true
+
     can_run=false; can_file=""; can_lines=0; can_size=0
     if [ -x "$_h_can" ]; then
         [ "$(/bin/sh "$_h_can" state 2>/dev/null)" = "on" ] && can_run=true
@@ -367,7 +378,7 @@ emit_tier12_status_json() {
         [ "$(/bin/sh "$_h_fb" active 2>/dev/null)" = "true" ] && fb_act=true
     fi
 
-    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
+    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
         "$pc_run" "$pc_el" \
         "$fb_en" "$fb_act" \
         "$ota_en" "$ota_w" "$(jesc "$ota_cl")" "$(jesc "$ota_last")" \
@@ -375,6 +386,7 @@ emit_tier12_status_json() {
         "$(jesc "$sli_mode")" "$sli_w" "$(jesc "$sli_last")" \
         "$(jesc "$rc_seats")" "$rc_log" "$rc_w" \
         "$sb_en" "$sb_bd" \
+        "$ep_en" "$ep_bd" \
         "$can_run" "$(jesc "$can_file")" "$can_lines" "$can_size" \
         "$(jesc "$bl_preset")" "$bl_mnt" "$bl_cache" "$(jesc "$bl_usb")"
 }
@@ -1140,6 +1152,28 @@ cmd_statusbar_disable() {
     printf '{"ok":true,"enabled":false,"message":"%s"}\n' "$(msg statusbar_off)"
 }
 
+cmd_evpanel_enable() {
+    rm -f "$BASE/no_evpanel" 2>/dev/null || true
+    _h_ep=$(helper_path ioniq-evpanel.sh)
+    [ -x "$BIN_DIR/ioniqapp-boot.sh" ] && /bin/sh "$BIN_DIR/ioniqapp-boot.sh" bind-evpanel >/dev/null 2>&1 || true
+    [ -x "$_h_ep" ] && /bin/sh "$_h_ep" start >/dev/null 2>&1 || true
+    sync 2>/dev/null || true
+    log "evpanel_enable: Split-Screen EV Dashboard enabled (bound=$(evpanel_is_bound && echo 1 || echo 0))"
+    printf '{"ok":true,"enabled":true,"message":"%s"}\n' "$(msg evpanel_on)"
+}
+
+cmd_evpanel_disable() {
+    printf '1\n' > "$BASE/no_evpanel"
+    chmod 644 "$BASE/no_evpanel" 2>/dev/null || true
+    chsmack -a '_' "$BASE/no_evpanel" 2>/dev/null || true
+    _h_ep=$(helper_path ioniq-evpanel.sh)
+    [ -x "$BIN_DIR/ioniqapp-boot.sh" ] && /bin/sh "$BIN_DIR/ioniqapp-boot.sh" unbind-evpanel >/dev/null 2>&1 || true
+    [ -x "$_h_ep" ] && /bin/sh "$_h_ep" stop >/dev/null 2>&1 || true
+    sync 2>/dev/null || true
+    log "evpanel_disable: Split-Screen EV Dashboard disabled"
+    printf '{"ok":true,"enabled":false,"message":"%s"}\n' "$(msg evpanel_off)"
+}
+
 cmd_popup_test() {
     _pop=$(helper_path ioniq-popup.sh)
     run_bg /bin/sh "$_pop" "IONIQ Control" "$(msg popup_test_body)" 5000
@@ -1735,6 +1769,8 @@ run_mock() {
         rclimate_log)      cmd_rclimate_log ;;
         statusbar_enable)  cmd_statusbar_enable ;;
         statusbar_disable) cmd_statusbar_disable ;;
+        evpanel_enable)    cmd_evpanel_enable ;;
+        evpanel_disable)   cmd_evpanel_disable ;;
         popup_test)        cmd_popup_test ;;
         canlog_start)      cmd_canlog_start ;;
         canlog_stop)       cmd_canlog_stop ;;
@@ -3008,6 +3044,8 @@ case "$ACTION" in
     rclimate_log)          cmd_rclimate_log ;;
     statusbar_enable)      cmd_statusbar_enable ;;
     statusbar_disable)     cmd_statusbar_disable ;;
+    evpanel_enable)        cmd_evpanel_enable ;;
+    evpanel_disable)       cmd_evpanel_disable ;;
     popup_test)            cmd_popup_test ;;
     canlog_start)          cmd_canlog_start ;;
     canlog_stop)           cmd_canlog_stop ;;

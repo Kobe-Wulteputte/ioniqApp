@@ -100,3 +100,5 @@ cp_dock_invalid=Ungueltige CarPlay-Dock-Position.
 cp_corners_rounded=CarPlay-Ecken auf Abgerundet gesetzt (CarPlay neu verbinden zum Anwenden).
 cp_corners_square=CarPlay-Ecken auf Eckig gesetzt — ohne schwarze Eckdreiecke (CarPlay neu verbinden zum Anwenden).
 cp_corners_invalid=Ungueltiger CarPlay-Eckenmodus.
+evpanel_on=Split-Screen-EV-Dashboard aktiviert (Split-Screen neu oeffnen oder neu starten zum Aktualisieren).
+evpanel_off=Split-Screen-EV-Dashboard deaktiviert (originale Ansicht beim Neuladen/Neustart wiederhergestellt).

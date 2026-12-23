@@ -736,7 +736,106 @@ def patch_statusbar(src, ui_base="file:///rw_data/ioniqapp/ui"):
     return src[:idx] + bar_qml + src[idx:]
 
 
+def patch_ringlist(src, label="QHMI_RingList.qml"):
+    src = replace_exact(
+        src,
+        "            Loader {\n                id: load\n",
+        (
+            "            // MOD ioniqapp: Split-Screen EV Dashboard visibility hook\n"
+            "            Binding {\n"
+            "                target: pluginName === \"ElectricityUsePlugin\" ? load.item : null; property: \"omShown\"\n"
+            "                value: AWModel.parentVisible && delegateItem.y > -300 && delegateItem.y < 300\n"
+            "            }\n"
+            "            Loader {\n"
+            "                id: load\n"
+        ),
+        1,
+        label,
+    )
+    return replace_exact(
+        src,
+        "AWQML_Controller.qmlSendEvent(CARD_HMIEVENTS_AW.KEY_EVT_WIDGET_RELEASED)\n",
+        (
+            "AWQML_Controller.qmlSendEvent(CARD_HMIEVENTS_AW.KEY_EVT_WIDGET_RELEASED)\n"
+            "                                if(pluginName === \"ElectricityUsePlugin\" && load.item && load.item.omTap) load.item.omTap(mouseX, mouseY)\n"
+        ),
+        1,
+        label,
+    )
+
+
+def patch_electricity_main_aw(src):
+    src = replace_exact(
+        src,
+        "        anchors.centerIn: parent\n",
+        "        anchors.fill: parent\n",
+        1,
+        "ElectricityUseWidget/main_AW.centerIn",
+    )
+    return replace_exact(
+        src,
+        "    Loader {\n        id: idLoader\n",
+        (
+            "    // MOD ioniqapp: forward visibility & taps from QHMI_RingList to IoniqSplitPanel\n"
+            "    property bool omShown: false\n"
+            "    function omTap(x, y) { if (idLoader.item && idLoader.item.omTap) idLoader.item.omTap(x, y) }\n"
+            "    Binding { target: idLoader.item; property: \"shown\"; value: root.omShown }\n\n"
+            "    Loader {\n"
+            "        id: idLoader\n"
+        ),
+        1,
+        "ElectricityUseWidget/main_AW.idLoader",
+    )
+
+
+def run_split(aw_dir, eu_dir, out_dir):
+    f_rl = os.path.join(aw_dir, "QHMI_RingList.qml")
+    f_rl4 = os.path.join(aw_dir, "QHMI_RingList4G.qml")
+    f_maw = os.path.join(eu_dir, "main_AW.qml")
+    f_saw = os.path.join(eu_dir, "QHMI_PHEVWidget_ScreenMain_AW.qml")
+    for p in (f_rl, f_rl4, f_maw, f_saw):
+        if not os.path.isfile(p):
+            raise FileNotFoundError(f"Missing firmware Split-Screen QML file: {p}")
+    rl_sha = sha256_file(f_rl)
+    rl4_sha = sha256_file(f_rl4)
+    maw_sha = sha256_file(f_maw)
+    saw_sha = sha256_file(f_saw)
+    with open(f_rl, "r", encoding="utf-8") as f:
+        rl_p = patch_ringlist(f.read(), "QHMI_RingList.qml")
+    with open(f_rl4, "r", encoding="utf-8") as f:
+        rl4_p = patch_ringlist(f.read(), "QHMI_RingList4G.qml")
+    with open(f_maw, "r", encoding="utf-8") as f:
+        maw_p = patch_electricity_main_aw(f.read())
+    os.makedirs(out_dir, exist_ok=True)
+    with open(os.path.join(out_dir, "QHMI_RingList.qml"), "w", encoding="utf-8") as f:
+        f.write(rl_p)
+    with open(os.path.join(out_dir, "QHMI_RingList4G.qml"), "w", encoding="utf-8") as f:
+        f.write(rl4_p)
+    with open(os.path.join(out_dir, "main_AW.qml"), "w", encoding="utf-8") as f:
+        f.write(maw_p)
+    meta = [
+        "SPLITPATCH_VER=1",
+        f"STOCK_RINGLIST_SHA={rl_sha}",
+        f"STOCK_RINGLIST4G_SHA={rl4_sha}",
+        f"STOCK_MAIN_AW_SHA={maw_sha}",
+        f"STOCK_SCREENMAIN_AW_SHA={saw_sha}",
+    ]
+    with open(os.path.join(out_dir, "qml_stock.sha256"), "w", encoding="utf-8") as f:
+        f.write("\n".join(meta) + "\n")
+    print("Patched Split-Screen QML written to", out_dir)
+
+
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--split":
+        if len(sys.argv) != 5:
+            print(
+                f"Usage: {sys.argv[0]} --split <AssistantWindow_components_dir> <ElectricityUseWidget_qml_dir> <out_dir>",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        run_split(sys.argv[2], sys.argv[3], sys.argv[4])
+        return
+
     if len(sys.argv) < 3:
         print(
             f"Usage: {sys.argv[0]} <AppHomeScreen_qml_eco3.0_dir> <out_dir> [AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url]",

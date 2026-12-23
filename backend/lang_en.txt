@@ -100,3 +100,5 @@ cp_dock_invalid=Invalid CarPlay Dock mode.
 cp_corners_rounded=CarPlay display corners set to Rounded (reconnect CarPlay to apply).
 cp_corners_square=CarPlay display corners set to Square — no black corner triangles (reconnect CarPlay to apply).
 cp_corners_invalid=Invalid CarPlay display corners mode.
+evpanel_on=Split-Screen EV Dashboard enabled (reopen Split Screen or reboot to refresh open apps).
+evpanel_off=Split-Screen EV Dashboard disabled (stock Electricity Use panel restored on reload/reboot).

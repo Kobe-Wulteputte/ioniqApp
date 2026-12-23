@@ -100,3 +100,5 @@ cp_dock_invalid=Position du dock CarPlay invalide.
 cp_corners_rounded=Coins CarPlay réglés sur Arrondis (reconnectez CarPlay pour appliquer).
 cp_corners_square=Coins CarPlay réglés sur Carrés — sans triangles noirs (reconnectez CarPlay pour appliquer).
 cp_corners_invalid=Mode de coins CarPlay invalide.
+evpanel_on=Tableau de bord EV écran partagé activé (rouvrez l'écran partagé ou redémarrez pour actualiser).
+evpanel_off=Tableau de bord EV écran partagé désactivé (panneau d'origine rétabli au rechargement/redémarrage).

@@ -611,6 +611,10 @@ static void handle_client(int cfd) {
         action = "statusbar_enable";
     } else if (strcmp(path, "/api/statusbar/disable") == 0) {
         action = "statusbar_disable";
+    } else if (strcmp(path, "/api/evpanel/enable") == 0) {
+        action = "evpanel_enable";
+    } else if (strcmp(path, "/api/evpanel/disable") == 0) {
+        action = "evpanel_disable";
     } else if (strcmp(path, "/api/popup/test") == 0) {
         action = "popup_test";
     } else if (strcmp(path, "/api/canlog/start") == 0) {
