@@ -78,6 +78,8 @@ Rectangle {
     property bool cpRebootPending: false
     property string cpEvSoc: ""
     property string cpWirelessMode: "both"
+    property string cpEvPack: "auto"
+    property string cpEvPlug: "auto"
     property bool sshRunning: false
     property int sshPort: 2222
     property bool sshBinPresent: true
@@ -96,6 +98,7 @@ Rectangle {
     property string otaClientState: "unknown"
     property string otaLastCheck: "none"
     property string starKeyMode: "off"
+    property string wheelKeyMode: "off"
     property bool starKeyWatcher: false
     property string sliMode: "off"
     property bool sliWatcher: false
@@ -363,6 +366,7 @@ Rectangle {
             }
             if (d.starkey) {
                 starKeyMode = d.starkey.mode || "off";
+                wheelKeyMode = d.starkey.wheel_mode || "off";
                 starKeyWatcher = !!d.starkey.watcher;
             }
             if (d.sli) {
@@ -406,6 +410,8 @@ Rectangle {
                 cpRebootPending = !!d.carplay.reboot_pending;
                 cpEvSoc = d.carplay.ev_soc || "";
                 cpWirelessMode = d.carplay.wireless_mode || "both";
+                cpEvPack = d.carplay.ev_pack || "auto";
+                cpEvPlug = d.carplay.ev_plug || "auto";
             }
             if (d.ssh) {
                 sshRunning = !!d.ssh.running;
@@ -725,9 +731,21 @@ Rectangle {
     }
 
     function starModeLabel(m) {
-        if (m === "control") return "IONIQ Control";
+        if (m === "control") return "App";
+        if (m === "carplay") return "CarPlay/AA";
         if (m === "precond") return tr("Pre-cond.|label");
+        if (m === "sli") return "SLI/ISLA";
+        if (m === "script") return tr("Script");
         return "Off";
+    }
+
+    function starActionDesc(m) {
+        if (m === "control") return tr("Opens IONIQ Control (set ★ to Home in car Settings)");
+        if (m === "carplay") return tr("Jumps to Apple CarPlay or Android Auto");
+        if (m === "precond") return tr("Toggles battery pre-conditioning with native pop-up");
+        if (m === "sli") return tr("Sends Speed Limit Info (ISLA mute) pulse + pop-up");
+        if (m === "script") return tr("Runs star.sh from /rw_data/ioniqapp or USB stick");
+        return tr("Off — stock Hyundai setting only");
     }
 
     function sliModeLabel(m) {
@@ -1247,6 +1265,165 @@ Rectangle {
                                         runAction(
                                             tr("Saving wireless mode..."),
                                             "/api/carplay/mode", "extra=" + modelData.val
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
+                    }
+                }
+
+                // Row 2c: EV Routing Battery (kWh) — Apple Maps & Google Maps
+                Rectangle {
+                    visible: cpInstalled
+                    width: parent.width; height: 126
+                    color: "transparent"
+
+                    Row {
+                        anchors.top: parent.top; anchors.topMargin: 14
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        spacing: 14
+
+                        Text {
+                            text: tr("EV Routing Battery (kWh)")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 29
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: cpEvPack === "off"
+                                  ? tr("Disabled — no EV telemetry sent to Apple Maps or Google Maps")
+                                  : (cpEvPack === "auto"
+                                     ? tr("Auto (77.4 kWh E-GMP · 49 kWh Inster)")
+                                     : tr("%1 kWh active — Apple Maps & Google Maps", cpEvPack))
+                            color: cpEvPack === "off" ? cWarn : (cpEvPack === "auto" ? cTextSub : cAccent)
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 19
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Row {
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { val: "auto", label: tr("Auto|ev"), w: 88 },
+                                { val: "42.0", label: "42",          w: 74 },
+                                { val: "49.0", label: "49",          w: 74 },
+                                { val: "53.0", label: "53",          w: 74 },
+                                { val: "58.0", label: "58",          w: 74 },
+                                { val: "64.0", label: "64",          w: 74 },
+                                { val: "72.6", label: "72.6",        w: 88 },
+                                { val: "77.4", label: "77.4",        w: 88 },
+                                { val: "84.0", label: "84",          w: 74 },
+                                { val: "off",  label: tr("Off|ev"),  w: 82 }
+                            ]
+                            delegate: Rectangle {
+                                width: modelData.w; height: 48; radius: 10
+                                property bool sel: appRoot.cpEvPack === modelData.val
+                                color: sel ? (modelData.val === "off" ? cWarn : cAccent) : (evPackMa.pressed ? cBtnPressed : cBtnBg)
+                                border.color: sel ? (modelData.val === "off" ? cWarn : cAccent) : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.sel ? "#FFFFFF" : cText
+                                    font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 20
+                                }
+                                MouseArea {
+                                    id: evPackMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Saving EV routing profile..."),
+                                            "/api/carplay/ev", "extra=pack:" + modelData.val
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDivider
+                    }
+                }
+
+                // Row 2d: EV Charging Plugs (CCS2 / CCS1 / NACS / CHAdeMO)
+                Rectangle {
+                    visible: cpInstalled
+                    width: parent.width; height: 90
+                    color: "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: cpPlugSegRow.left; anchors.rightMargin: 16
+                        spacing: 4
+
+                        Text {
+                            text: tr("EV Charging Plugs")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            text: tr("Connector profile for Maps charging stops")
+                            color: cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 20
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Row {
+                        id: cpPlugSegRow
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { val: "auto",    label: tr("Auto (CCS2)"), w: 146 },
+                                { val: "ccs1",    label: "CCS1",            w: 92 },
+                                { val: "nacs",    label: "NACS",            w: 92 },
+                                { val: "chademo", label: "CHAdeMO",         w: 122 }
+                            ]
+                            delegate: Rectangle {
+                                width: modelData.w; height: 52; radius: 12
+                                property bool sel: (appRoot.cpEvPlug === modelData.val) || (modelData.val === "auto" && appRoot.cpEvPlug === "ccs2")
+                                color: sel ? cAccent : (evPlugMa.pressed ? cBtnPressed : cBtnBg)
+                                border.color: sel ? cAccent : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.sel ? "#FFFFFF" : cText
+                                    font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 20
+                                }
+                                MouseArea {
+                                    id: evPlugMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Saving EV routing profile..."),
+                                            "/api/carplay/ev", "extra=plug:" + modelData.val
                                         );
                                     }
                                 }
@@ -1948,51 +2125,49 @@ Rectangle {
                         }
                     }
 
-                    // Row 4: Physical Star Button Remap
+                    // Row 4a: Physical Console Star (★) Button Remap
                     Rectangle {
-                        width: parent.width; height: 112
+                        width: parent.width; height: 126
                         color: "transparent"
 
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
+                        Row {
+                            anchors.top: parent.top; anchors.topMargin: 14
                             anchors.left: parent.left; anchors.leftMargin: 36
-                            anchors.right: starSegRow.left; anchors.rightMargin: 16
-                            spacing: 4
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            spacing: 14
 
                             Text {
                                 text: tr("Physical Star (★) Button")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 30
+                                font.pixelSize: 29
                             }
                             Text {
-                                text: starKeyMode === "control"
-                                      ? tr("Opens IONIQ Control (set ★ to Home in car Settings)")
-                                      : (starKeyMode === "precond"
-                                         ? tr("Toggles battery pre-conditioning with native pop-up")
-                                         : tr("Off — stock Hyundai setting only"))
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: starActionDesc(starKeyMode)
                                 color: starKeyMode !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 20
+                                font.pixelSize: 19
                                 elide: Text.ElideRight
-                                width: parent.width
                             }
                         }
 
                         Row {
-                            id: starSegRow
-                            anchors.right: parent.right; anchors.rightMargin: 32
-                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                            anchors.left: parent.left; anchors.leftMargin: 36
                             spacing: 8
 
                             Repeater {
                                 model: [
-                                    { val: "off",     label: "Off",      w: 84 },
-                                    { val: "control", label: "App",      w: 108 },
-                                    { val: "precond", label: tr("Pre-cond."), w: 132 }
+                                    { val: "off",     label: "Off",           w: 96 },
+                                    { val: "control", label: "App",           w: 112 },
+                                    { val: "carplay", label: "CarPlay / AA",  w: 184 },
+                                    { val: "precond", label: tr("Pre-cond."), w: 156 },
+                                    { val: "sli",     label: "SLI / ISLA",    w: 152 },
+                                    { val: "script",  label: tr("Script"),    w: 126 }
                                 ]
                                 delegate: Rectangle {
-                                    width: modelData.w; height: 56; radius: 12
+                                    width: modelData.w; height: 48; radius: 10
                                     property bool sel: appRoot.starKeyMode === modelData.val
                                     color: sel ? cAccent : (starMa.pressed ? cBtnPressed : cBtnBg)
                                     border.color: sel ? cAccent : cBtnBorder
@@ -2002,7 +2177,7 @@ Rectangle {
                                         text: modelData.label
                                         color: parent.sel ? "#FFFFFF" : cText
                                         font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                        font.pixelSize: 22
+                                        font.pixelSize: 20
                                     }
                                     MouseArea {
                                         id: starMa; anchors.fill: parent
@@ -2011,6 +2186,81 @@ Rectangle {
                                             runAction(
                                                 tr("Configuring Star button..."),
                                                 "/api/starkey/mode", "extra=" + modelData.val
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+                    }
+
+                    // Row 4b: Steering-Wheel Star (★) Button Remap
+                    Rectangle {
+                        width: parent.width; height: 126
+                        color: "transparent"
+
+                        Row {
+                            anchors.top: parent.top; anchors.topMargin: 14
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            spacing: 14
+
+                            Text {
+                                text: tr("Steering-Wheel Star (★) Button")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 29
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: starActionDesc(wheelKeyMode)
+                                color: wheelKeyMode !== "off" ? cAccent : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 19
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        Row {
+                            anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { val: "off",     label: "Off",           w: 96 },
+                                    { val: "control", label: "App",           w: 112 },
+                                    { val: "carplay", label: "CarPlay / AA",  w: 184 },
+                                    { val: "precond", label: tr("Pre-cond."), w: 156 },
+                                    { val: "sli",     label: "SLI / ISLA",    w: 152 },
+                                    { val: "script",  label: tr("Script"),    w: 126 }
+                                ]
+                                delegate: Rectangle {
+                                    width: modelData.w; height: 48; radius: 10
+                                    property bool sel: appRoot.wheelKeyMode === modelData.val
+                                    color: sel ? cAccent : (wheelStarMa.pressed ? cBtnPressed : cBtnBg)
+                                    border.color: sel ? cAccent : cBtnBorder
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: parent.sel ? "#FFFFFF" : cText
+                                        font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                        font.pixelSize: 20
+                                    }
+                                    MouseArea {
+                                        id: wheelStarMa; anchors.fill: parent
+                                        onClicked: {
+                                            playBeep();
+                                            runAction(
+                                                tr("Configuring Star button..."),
+                                                "/api/starkey/wheel", "extra=" + modelData.val
                                             );
                                         }
                                     }
@@ -2232,7 +2482,7 @@ Rectangle {
                                 model: [
                                     { k: tr("Pre-conditioning"), v: precondRunning ? (tr("ACTIVE (%1m)", Math.floor(precondElapsed / 60))) : tr("Off"), hi: precondRunning },
                                     { k: tr("Remote seat heat"), v: seatLevelLabel(rcSeats), hi: rcSeats !== "off" },
-                                    { k: tr("Star (★) button"), v: starModeLabel(starKeyMode), hi: starKeyMode !== "off" },
+                                    { k: tr("Star (★) button"), v: starModeLabel(starKeyMode) + " / " + starModeLabel(wheelKeyMode), hi: (starKeyMode !== "off" || wheelKeyMode !== "off") },
                                     { k: tr("Speed Limit Info"), v: sliModeLabel(sliMode), hi: sliMode !== "off" },
                                     { k: tr("Status bar icons"), v: statusBarBound ? tr("Bound (tmpfs)") : (statusBarEnabled ? tr("Armed") : "Off"), hi: statusBarBound },
                                     { k: tr("OTA guard"), v: otaEnabled ? (tr("ON (%1)", otaClientState)) : "Off", hi: otaEnabled }

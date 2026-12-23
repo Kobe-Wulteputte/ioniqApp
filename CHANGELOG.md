@@ -2,6 +2,17 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
+## [v2.5.0] — 2026-12-23
+
+### Added
+- **1-Tap EV Routing Battery & Charging Plug Selector (`backend/ioniqapp-ctl.sh`, `backend/ioniqappd.c`, `ui/IoniqControlApp.qml`):**
+  - Added **EV Routing Battery (kWh)** (`Auto` | `42` | `49` | `53` | `58` | `64` | `72.6` | `77.4` | `84` | `Off`) and **EV Charging Plugs** (`Auto (CCS2)` | `CCS1` | `NACS` | `CHAdeMO`) controls in **IONIQ Control → CarPlay & SSH** (`POST /api/carplay/ev`).
+  - Automatically writes `/rw_data/om/iap2/extra.conf` (preserving any custom user options), refreshes `/rw_data/om/b/iap2bt.conf`, toggles Android Auto EV routing (`/rw_data/om/iap2/no_aa_ev` / `/run/iap2bt/aa.no_ev`) when set to `Off`, and hot-reloads `iap2bt` live without rebooting whenever no active CarPlay `:7000` session is mid-stream.
+- **Expanded Console `★` & Independent Steering-Wheel `★` Button Mapper (`backend/ioniq-starkey.sh`, `backend/ioniqapp-ctl.sh`, `backend/ioniqappd.c`, `ui/IoniqControlApp.qml`):**
+  - Added independent **Steering-Wheel Star (`★`) Button** mapping (`com.lge.car.micom.can` `NotifyKeySWRCEvent` `0x02 0x01`, `POST /api/starkey/wheel`) alongside the **Console Star (`★`) Button** (`NotifyKeyFrontPannelEvent` `0x17 0x01`, `POST /api/starkey/mode`) inside a single zero-polling `dbus-monitor` watcher.
+  - Expanded available physical `★` actions on both buttons to: **`Off`**, **`App`** (open IONIQ Control), **`CarPlay / AA`** (screen-only OEM foreground transition without interrupting audio), **`Pre-cond.`** (toggle manual battery pre-conditioning + native pop-up), **`SLI / ISLA`** (send Speed Limit Info pulse + native confirmation pop-up), and **`Script`** (execute `/rw_data/ioniqapp/star.sh` or `star.sh` from a mounted USB stick with native `RESULT:` pop-up).
+  - Full English, Français, and Italiano UI & pop-up translations (`300` UI strings, `85` backend messages verified by `make check-i18n`).
+
 ## [v2.4.4] — 2026-12-22
 
 ### Fixed

@@ -524,6 +524,8 @@ static void handle_client(int cfd) {
         action = "carplay_switch";
     } else if (strcmp(path, "/api/carplay/mode") == 0) {
         action = "carplay_mode";
+    } else if (strcmp(path, "/api/carplay/ev") == 0) {
+        action = "carplay_ev";
     } else if (strcmp(path, "/api/ssh/enable") == 0) {
         action = "ssh_enable";
     } else if (strcmp(path, "/api/ssh/disable") == 0) {
@@ -556,6 +558,8 @@ static void handle_client(int cfd) {
         action = "ota_disable";
     } else if (strcmp(path, "/api/starkey/mode") == 0) {
         action = "starkey_mode";
+    } else if (strcmp(path, "/api/starkey/wheel") == 0) {
+        action = "wheelkey_mode";
     } else if (strcmp(path, "/api/sli/mode") == 0) {
         action = "sli_mode";
     } else if (strcmp(path, "/api/sli/trigger") == 0) {

@@ -279,5 +279,20 @@ var strings = {
     "Wiredboot mode active — tap to resume Wireless CarPlay": "Mode wiredboot actif — touchez pour réactiver CarPlay sans fil",
     "Wireless Mode": "Mode sans fil",
     "Wireless, OTA & boot": "Sans fil, OTA et boot",
-    "WPA3-only is unsupported on Gen5W. On iPhone enable 'Maximize Compatibility' in Personal Hotspot.": "Le WPA3 seul n'est pas pris en charge sur Gen5W. Sur iPhone, activez « Maximiser la compatibilité » dans Partage de connexion."
+    "WPA3-only is unsupported on Gen5W. On iPhone enable 'Maximize Compatibility' in Personal Hotspot.": "Le WPA3 seul n'est pas pris en charge sur Gen5W. Sur iPhone, activez « Maximiser la compatibilité » dans Partage de connexion.",
+    "EV Routing Battery (kWh)": "Batterie itinéraire VE (kWh)",
+    "Auto|ev": "Auto",
+    "Off|ev": "Désact.",
+    "Auto (77.4 kWh E-GMP · 49 kWh Inster)": "Auto (77,4 kWh E-GMP · 49 kWh Inster)",
+    "Disabled — no EV telemetry sent to Apple Maps or Google Maps": "Désactivé — aucune télémétrie VE envoyée à Plans/Maps",
+    "%1 kWh active — Apple Maps & Google Maps": "%1 kWh active — Apple Plans et Google Maps",
+    "Saving EV routing profile...": "Enregistrement du profil VE...",
+    "EV Charging Plugs": "Prises de recharge VE",
+    "Connector profile for Maps charging stops": "Connecteurs pour les arrêts de recharge Maps",
+    "Auto (CCS2)": "Auto (CCS2)",
+    "Script": "Script",
+    "Jumps to Apple CarPlay or Android Auto": "Bascule vers Apple CarPlay ou Android Auto",
+    "Sends Speed Limit Info (ISLA mute) pulse + pop-up": "Envoie la commande Limite de vitesse (SLI/ISLA) + notif.",
+    "Runs star.sh from /rw_data/ioniqapp or USB stick": "Exécute star.sh depuis /rw_data/ioniqapp ou clé USB",
+    "Steering-Wheel Star (★) Button": "Bouton Étoile (★) au Volant"
 };

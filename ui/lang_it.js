@@ -279,5 +279,20 @@ var strings = {
     "Wiredboot mode active — tap to resume Wireless CarPlay": "Modalita wiredboot attiva — tocca per riattivare CarPlay Wireless",
     "Wireless Mode": "Modalita Wireless",
     "Wireless, OTA & boot": "Connessioni, OTA e boot",
-    "WPA3-only is unsupported on Gen5W. On iPhone enable 'Maximize Compatibility' in Personal Hotspot.": "WPA3-only non supportato da Gen5W. Su iPhone attiva 'Massima compatibilita' in Hotspot."
+    "WPA3-only is unsupported on Gen5W. On iPhone enable 'Maximize Compatibility' in Personal Hotspot.": "WPA3-only non supportato da Gen5W. Su iPhone attiva 'Massima compatibilita' in Hotspot.",
+    "EV Routing Battery (kWh)": "Batteria EV Routing (kWh)",
+    "Auto|ev": "Auto",
+    "Off|ev": "Off",
+    "Auto (77.4 kWh E-GMP · 49 kWh Inster)": "Auto (77.4 kWh E-GMP · 49 kWh Inster)",
+    "Disabled — no EV telemetry sent to Apple Maps or Google Maps": "Disattivato — nessuna telemetria EV inviata a Mappe",
+    "%1 kWh active — Apple Maps & Google Maps": "%1 kWh attiva — Apple Maps & Google Maps",
+    "Saving EV routing profile...": "Salvataggio profilo EV Routing...",
+    "EV Charging Plugs": "Connettori ricarica EV",
+    "Connector profile for Maps charging stops": "Connettori per soste di ricarica su Mappe",
+    "Auto (CCS2)": "Auto (CCS2)",
+    "Script": "Script",
+    "Jumps to Apple CarPlay or Android Auto": "Apre subito Apple CarPlay o Android Auto",
+    "Sends Speed Limit Info (ISLA mute) pulse + pop-up": "Invia impulso Limite Velocita (SLI/ISLA) + notifica",
+    "Runs star.sh from /rw_data/ioniqapp or USB stick": "Esegue star.sh da /rw_data/ioniqapp o chiavetta USB",
+    "Steering-Wheel Star (★) Button": "Tasto Stella (★) al Volante"
 };
