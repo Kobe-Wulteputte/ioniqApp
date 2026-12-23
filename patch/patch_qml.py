@@ -157,6 +157,7 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
             "    property bool ioniqControlOpen: false\n"
             "    property bool ioniqTerminalOpen: false\n"
             "    property int ioniqStarLastCount: -1\n"
+            "    property double ioniqBgTransitionTs: 0\n"
             "    function ioniqCountEmptySlots(p) {\n"
             "        var m = getPageDisplayListModel(p);\n"
             "        if (!m) return 0;\n"
@@ -224,8 +225,16 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
 
     src = replace_exact(
         src,
+        "        onMenuListUpdated: {\n",
+        "        onMenuListUpdated: {\n            ioniqBgTransitionTs = Date.now()\n",
+        1,
+        "QHMI_HomeScreenMain_Advanced.onMenuListUpdated",
+    )
+
+    src = replace_exact(
+        src,
         "        onRequestUpdatePageIndexChanged: {\n",
-        "        onRequestUpdatePageIndexChanged: {\n            ioniqControlOpen = false\n            ioniqTerminalOpen = false\n",
+        "        onRequestUpdatePageIndexChanged: {\n            if (Date.now() - ioniqBgTransitionTs > 2500 && !(typeof AppHomeModel !== \"undefined\" && AppHomeModel.isAtOtherApp)) {\n                ioniqControlOpen = false\n                ioniqTerminalOpen = false\n            }\n",
         1,
         "QHMI_HomeScreenMain_Advanced.onRequestUpdatePageIndexChanged",
     )
@@ -257,6 +266,12 @@ def patch_home_main(src, ui_base="file:///rw_data/ioniqapp/ui"):
         active: ioniqTerminalOpen
         visible: ioniqTerminalOpen
         source: ioniqTerminalOpen ? "{ui_base}/IoniqTerminalApp.qml" : ""
+    }}
+
+    Connections {{
+        target: typeof AppHomeModel !== "undefined" ? AppHomeModel : null
+        ignoreUnknownSignals: true
+        onIsAtOtherAppChanged: ioniqBgTransitionTs = Date.now()
     }}
 
     Connections {{
@@ -757,7 +772,7 @@ def main():
         f.write(home_patched)
 
     meta_lines = [
-        "QMLPATCH_VER=2",
+        "QMLPATCH_VER=3",
         f"STOCK_MENU_SHA={menu_sha}",
         f"STOCK_HOME_SHA={home_sha}",
     ]

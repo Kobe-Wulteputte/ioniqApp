@@ -2,12 +2,22 @@
 
 All notable changes to **IONIQ Tools (`ioniqApp`)** are documented in this file.
 
-## [Unreleased]
+## [v2.6.4] — 2026-12-23
 
-### Fixed
-- **Fast Boot no longer announces apps it does not control (`backend/ioniq-fastboot.sh`, PR #11 by @arvkmr):**
-  - When the Home screen painted before AppNavi started (the fallback path, logged as `Home ready (up=..s) -> signaled AppNavi launched`), Fast Boot sent `com.lge.avn.applauncher.inform.launched` for every running `$LATER` app (`AppSetup`, `TmsGuiApp`, `TmsFgApp`, `AppVH`, `TmsVcrmApp`, `BluetoothHMI`) as well as for AppNavi. Those apps then sent their own `launched`, and AppManager SIGTERMed and relaunched exactly that set, plus `AppProjection`, every ~10 s for about two minutes until it gave up on `AppProjection` (no CarPlay/Android Auto that boot). Seen on a Gen5W_L `260128` EV6 on the first boot after an install; boots that took the normal `AppNavi already running` path were unaffected, and AppNavi itself was never killed.
-  - Only AppNavi (the app Fast Boot hides) is announced now. The `$LATER` priority handling is unchanged.
+### Fixed & Improved
+- **EU Speed Limit Information / ISLA Sound Mute on `260820` & IONIQ 6 (`backend/ioniq-sli.sh`, `backend/ioniqapp-ctl.sh`, `ui/IoniqControlApp.qml`, Issue #9):**
+  - Primes `AppSetup`'s `m_usmSupportMap` (`0xd88`), `usmSpeedLimit` (`0x2e0`), and `usmDASpeedLimitWarningSound` (`0x202`) via read-only `SetUSMInitialRequest` before applying D-Bus or M-CAN actions so ISLA muting works reliably even when *Settings → Vehicle* has not been opened yet.
+  - **`OEM` mode:** Now emits both idempotent OEM signals (`vrSetISLA(int32:0)` for 4-mode `usmSpeedLimit → SLI` and `vrSetISLA(int32:3)` for `260820+` `usmDASpeedLimitWarningSound → OFF`) on `AppVH`'s canonical `/com/lge/avn/appmanager/info` path.
+  - **New `Mute 2s` mode (`mute2s`):** Emits a single-shot OEM `/Information com.lge.avn.appmanager.info.mute_2s_press` signal per ignition cycle (`AppSetup::onMuteLongPress()`, the `260820` 2-second steering-wheel Mute handler) without a `+14 s` repeat that could toggle sound back on.
+  - **Vehicle-aware `CAN` mode (`can4ae`):** Auto-detects the vehicle USM family across `/app/share/version/*`, `/etc/version.txt`, `VBTConfig.json`, and AP SSID — pulsing `0x00C2` (`3DHigh` USM, `[FF FF FF FF FF 04 FF FF] → [00..00]`) on **IONIQ 6 (`CE_E`)**, `0x0013` (`3DLow`/`2D` USM, `[00 00 00 00 00 20 00 00] → [00..00]`) on **IONIQ 5 / Inster / Kona (`NE_E` / `AX_E`)**, and `0x04AE` on **Kia / ISLA2** units.
+- **IONIQ Control Stays Open During Background CarPlay/AA Transitions & Safe Classic Climate Default (`backend/ioniq-qmlpatch.c`, `patch/patch_qml.py`, `systemd/ioniqapp-boot.sh`, `backend/ioniqapp-ctl.sh`, Issue #10):**
+  - Fixed `onRequestUpdatePageIndexChanged` in `QHMI_HomeScreenMain_Advanced.qml` (`QMLPATCH_VER=3`, auto-regenerated on boot) so background `Phone Projection ↔ Apple CarPlay / Android Auto` tile updates and `AppProjection` foreground/teardown bounces no longer close **IONIQ Control** or **IONIQ Terminal**, while genuine physical `HOME` button presses still close the overlay cleanly.
+  - Changed **CarPlay Climate & Car Page** (`View` | `Temp` | `Full`) to default to rock-solid Classic `vehicleStateProtocol` (zero *Forget This Car* required, zero `altScreen`/`uiSync` teardown loops on existing pairings unless `/rw_data/om/iap2/vs_ultra` explicitly opts into the experimental Ultra cluster theme).
+  - Updated **CarPlay Display Corners → `Square`** (`cmd_carplay_corners`) to write `masks=1` without forcing `viewarea=1`, preserving side-dock and bottom-dock sizing cleanly.
+- **Fast Boot Fallback Only Announces `AppNavi` (`backend/ioniq-fastboot.sh`, PR #11 by @arvkmr):**
+  - When the Home screen paints before `AppNavi` starts, Fast Boot now sends `com.lge.avn.applauncher.inform.launched` only for `AppNavi` (`30`) instead of spoofing `launched` for running `$LATER` apps, preventing `ApplicationManager` on `260128` EV6 first boots from restarting `$LATER` apps and `AppProjection`.
+- **Hardened Diagnostic Log Redaction (`backend/collect_logs.sh`):**
+  - Extended `redact_stream` to mask 12-hex contiguous MACs/Device IDs (`bt_mac=...`, `0x...`), ASCII-hex MACs inside `bplist-hex:` dumps (preserving valid `bplist00` byte lengths), space-separated hex-byte MACs in `wpa_supplicant` P2P dumps, WPS `uuid=`, and USB `SerialNumber=`.
 
 ## [v2.6.3] — 2026-12-23
 

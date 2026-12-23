@@ -761,7 +761,8 @@ Rectangle {
     }
 
     function sliModeLabel(m) {
-        if (m === "can4ae") return "CAN 4AE";
+        if (m === "can4ae") return "CAN";
+        if (m === "mute2s") return tr("Mute 2s");
         if (m === "oem") return "OEM";
         return "Off";
     }
@@ -2685,10 +2686,12 @@ Rectangle {
                             }
                             Text {
                                 text: sliMode === "can4ae"
-                                      ? (tr("CAN 0x04AE + OEM (1-shot per ignition · last: %1)", sliLastEvent))
-                                      : (sliMode === "oem"
-                                         ? (tr("OEM D-Bus vrSetISLA (1-shot per ignition · last: %1)", sliLastEvent))
-                                         : tr("Off — stock EU UNECE speed limit warning on startup"))
+                                      ? (tr("Auto CAN (00C2 / 0013 / 04AE) + OEM (last: %1)", sliLastEvent))
+                                      : (sliMode === "mute2s"
+                                         ? (tr("Steering-wheel 2s Mute shortcut (1-shot per ignition · last: %1)", sliLastEvent))
+                                         : (sliMode === "oem"
+                                            ? (tr("OEM D-Bus vrSetISLA (1-shot per ignition · last: %1)", sliLastEvent))
+                                            : tr("Off — stock EU UNECE speed limit warning on startup")))
                                 color: sliMode !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 19
@@ -2701,13 +2704,14 @@ Rectangle {
                             id: sliSegRow
                             anchors.right: parent.right; anchors.rightMargin: 32
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 8
+                            spacing: 6
 
                             Repeater {
                                 model: [
-                                    { val: "off",    label: "Off",     w: 76 },
-                                    { val: "oem",    label: "OEM",     w: 88 },
-                                    { val: "can4ae", label: "CAN 4AE", w: 122 }
+                                    { val: "off",    label: "Off",           w: 68 },
+                                    { val: "oem",    label: "OEM",           w: 76 },
+                                    { val: "mute2s", label: tr("Mute 2s"),   w: 102 },
+                                    { val: "can4ae", label: "CAN",           w: 76 }
                                 ]
                                 delegate: Rectangle {
                                     width: modelData.w; height: 56; radius: 12
@@ -2736,7 +2740,7 @@ Rectangle {
                             }
 
                             Rectangle {
-                                width: 84; height: 56; radius: 12
+                                width: 76; height: 56; radius: 12
                                 color: sliTestMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: sliTestMa.pressed ? cAccent : cBtnBorder
                                 border.width: 1

@@ -624,15 +624,22 @@ cmd_carplay_ultra() {
         chsmack -a '*' /rw_data/om/iap2/vs_cmd 2>/dev/null || true
     fi
     if [ -d "$IAP2_RUN" ]; then
-        if [ -f /rw_data/om/iap2/vs_classic ]; then
-            rm -f "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
-        else
+        if [ -f /rw_data/om/iap2/vs_ultra ] && [ ! -f /rw_data/om/iap2/vs_classic ]; then
             : > "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
             chmod 644 "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
             chsmack -a '*' "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+        else
+            rm -f "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+            if [ -f "$IAP2_RUN/cpaac.ids" ]; then
+                sed -i -e 's/,altScreen//g' -e 's/,uiSync//g' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
+            fi
         fi
-        if [ ! -s "$IAP2_RUN/cpaac.vspi" ] && [ -s /rw_data/om/iap2/vspi.bplist ]; then
-            cp /rw_data/om/iap2/vspi.bplist "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+        if [ ! -s "$IAP2_RUN/cpaac.vspi" ]; then
+            if [ ! -f "$IAP2_RUN/cpaac.ultra" ] && [ -s /rw_data/om/iap2/vspi.classic.bplist ]; then
+                cp /rw_data/om/iap2/vspi.classic.bplist "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+            elif [ -s /rw_data/om/iap2/vspi.bplist ]; then
+                cp /rw_data/om/iap2/vspi.bplist "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+            fi
             chmod 644 "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
             chsmack -a '*' "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
         fi
@@ -779,10 +786,10 @@ cmd_carplay_corners() {
             _m=$(msg cp_corners_rounded)
             ;;
         square)
-            printf 'masks=1\nviewarea=1\n' > /rw_data/om/iap2/corners.conf
+            printf 'masks=1\n' > /rw_data/om/iap2/corners.conf
             chmod 644 /rw_data/om/iap2/corners.conf 2>/dev/null || true
             chsmack -a '*' /rw_data/om/iap2/corners.conf 2>/dev/null || true
-            printf 'masks=1\nviewarea=1\n' > "$IAP2_RUN/cpaac.corners" 2>/dev/null || true
+            printf 'masks=1\n' > "$IAP2_RUN/cpaac.corners" 2>/dev/null || true
             chmod 644 "$IAP2_RUN/cpaac.corners" 2>/dev/null || true
             chsmack -a '*' "$IAP2_RUN/cpaac.corners" 2>/dev/null || true
             _m=$(msg cp_corners_square)
@@ -1063,12 +1070,16 @@ cmd_sli_mode() {
     _h=$(helper_path ioniq-sli.sh)
     _m=${IQ_EXTRA:-off}
     case "$_m" in
-        off|oem|can4ae) ;;
+        can) _m="can4ae" ;;
+    esac
+    case "$_m" in
+        off|oem|mute2s|can4ae) ;;
         *) printf '{"ok":false,"error":"invalid_mode","message":"Invalid SLI mode."}\n'; return ;;
     esac
     /bin/sh "$_h" "$_m" >/dev/null 2>&1 || true
     case "$_m" in
         oem)    printf '{"ok":true,"mode":"oem","message":"%s"}\n' "$(msg sli_oem)" ;;
+        mute2s) printf '{"ok":true,"mode":"mute2s","message":"%s"}\n' "$(msg sli_mute2s)" ;;
         can4ae) printf '{"ok":true,"mode":"can4ae","message":"%s"}\n' "$(msg sli_can4ae)" ;;
         *)      printf '{"ok":true,"mode":"off","message":"%s"}\n' "$(msg sli_off)" ;;
     esac

@@ -393,6 +393,7 @@ static char *patch_home_main(char *src, const char *ui_base) {
         "    property bool ioniqControlOpen: false\n"
         "    property bool ioniqTerminalOpen: false\n"
         "    property int ioniqStarLastCount: -1\n"
+        "    property double ioniqBgTransitionTs: 0\n"
         "    function ioniqCountEmptySlots(p) {\n"
         "        var m = getPageDisplayListModel(p);\n"
         "        if (!m) return 0;\n"
@@ -449,10 +450,20 @@ static char *patch_home_main(char *src, const char *ui_base) {
     );
     src = replace_exact(
         src,
+        "        onMenuListUpdated: {\n",
+        "        onMenuListUpdated: {\n"
+        "            ioniqBgTransitionTs = Date.now()\n",
+        1,
+        "QHMI_HomeScreenMain_Advanced.onMenuListUpdated"
+    );
+    src = replace_exact(
+        src,
         "        onRequestUpdatePageIndexChanged: {\n",
         "        onRequestUpdatePageIndexChanged: {\n"
-        "            ioniqControlOpen = false\n"
-        "            ioniqTerminalOpen = false\n",
+        "            if (Date.now() - ioniqBgTransitionTs > 2500 && !(typeof AppHomeModel !== \"undefined\" && AppHomeModel.isAtOtherApp)) {\n"
+        "                ioniqControlOpen = false\n"
+        "                ioniqTerminalOpen = false\n"
+        "            }\n",
         1,
         "QHMI_HomeScreenMain_Advanced.onRequestUpdatePageIndexChanged"
     );
@@ -484,6 +495,12 @@ static char *patch_home_main(char *src, const char *ui_base) {
         "        active: ioniqTerminalOpen\n"
         "        visible: ioniqTerminalOpen\n"
         "        source: ioniqTerminalOpen ? \"%s/IoniqTerminalApp.qml\" : \"\"\n"
+        "    }\n"
+        "\n"
+        "    Connections {\n"
+        "        target: typeof AppHomeModel !== \"undefined\" ? AppHomeModel : null\n"
+        "        ignoreUnknownSignals: true\n"
+        "        onIsAtOtherAppChanged: ioniqBgTransitionTs = Date.now()\n"
         "    }\n"
         "\n"
         "    Connections {\n"
@@ -1079,7 +1096,7 @@ int main(int argc, char **argv) {
 
     char meta[1024];
     int mlen = snprintf(meta, sizeof(meta),
-                        "QMLPATCH_VER=2\n"
+                        "QMLPATCH_VER=3\n"
                         "STOCK_MENU_SHA=%s\n"
                         "STOCK_HOME_SHA=%s\n",
                         menu_sha, home_sha);
