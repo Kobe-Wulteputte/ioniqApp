@@ -1,5 +1,5 @@
 // IoniqSplitPanel.qml - Live EV Power & Efficiency Split-Screen Dashboard for Gen5W_L.
-// Bound non-destructively over /app/plugins/ElectricityUseWidget/qml/QHMI_PHEVWidget_ScreenMain_AW.qml.
+// Bound non-destructively over the chosen Split-Screen widget QML (Energy, Compass, Clock, or EV).
 // Top: live kW power + 5-min bar graph, or efficiency + 30-km per-km bar graph (tap graph to switch;
 // tap efficiency unit or period pill to cycle). Bottom: 6 customizable telemetry tiles (tap any tile
 // to cycle through 15 live EV metrics).
@@ -14,13 +14,15 @@ Item {
     property bool omShown: false
     property bool omDay: true
     property bool shown: omShown
+    property bool fullSize: (typeof AWModel !== "undefined" && parent && parent.height >= 600) ? (parent.height >= 700)
+                          : (typeof ElectricityUseWidgetModelAW !== "undefined") ? !!ElectricityUseWidgetModelAW.fullSize
+                          : (typeof CompassWidgetModelAW !== "undefined") ? !!CompassWidgetModelAW.fullSize
+                          : (typeof ClockWidgetModelAW !== "undefined") ? !!ClockWidgetModelAW.fullSize
+                          : (typeof PHEVWidgetModelAW !== "undefined") ? !!PHEVWidgetModelAW.fullSize
+                          : true
     width: 640
-    height: (typeof AWModel !== "undefined" && parent && parent.height >= 600) ? parent.height
-          : (typeof ElectricityUseWidgetModelAW !== "undefined") ? (ElectricityUseWidgetModelAW.fullSize ? 720 : 630)
-          : (typeof CompassWidgetModelAW !== "undefined") ? (CompassWidgetModelAW.fullSize ? 720 : 630)
-          : (typeof ClockWidgetModelAW !== "undefined") ? (ClockWidgetModelAW.fullSize ? 720 : 630)
-          : (typeof PHEVWidgetModelAW !== "undefined") ? (PHEVWidgetModelAW.fullSize ? 720 : 630)
-          : 720
+    height: (typeof AWModel !== "undefined" && parent && parent.height >= 600) ? parent.height : (fullSize ? 720 : 630)
+    property string fontR: (typeof AWModel !== "undefined") ? "AW_FONT_R_NORMAL" : "HKMC_FONT_R"
     property string appLang: "en"
     property bool day: (typeof AWModel !== "undefined" && AWModel.dayNightSuffix !== undefined)
                        ? (AWModel.dayNightSuffix === "#GUI_DAY")
@@ -170,6 +172,7 @@ Item {
             root.seen = o.n; root.b = o
             root.ph = c.ph ? root.list(c.ph) : []; root.kh = c.kh ? root.list(c.kh) : []
             root.khn = root.kh.filter(function(x) { return x !== null }).length
+            root.tick()
             if (Date.now() - root.held < 4000) return
             if (!isNaN(o.eu)) root.eu = o.eu % 4
             if (!isNaN(o.ep)) root.ep = o.ep % 3
@@ -184,15 +187,16 @@ Item {
     }
 
     function keep(k, v) { root.held = Date.now(); note.save("/tmp/ioniq_panel/" + k + "_" + v + ".png") }
-    function kw(v, w) { return !isNaN(v) && v >= 0 ? v / 1000 : w === undefined ? null : w / 1000 }
+    function kw(v, w) { return typeof v === "number" && !isNaN(v) && v >= 0 ? v / 1000 : (w === undefined || isNaN(w)) ? null : w / 1000 }
     function tick() {
-        var m = ElectricityUseWidgetModelAW, o = (root.b.eage === undefined || root.b.eage < 120) ? root.b : ({})
-        var d = m.drivingPwrInstant > -512 ? m.drivingPwrInstant : o.kw
-        var h = m.heatPwrInstant < 0 && m.batteryPwrInstant < 0
+        var m = (typeof ElectricityUseWidgetModelAW !== "undefined") ? ElectricityUseWidgetModelAW : null
+        var o = (root.b.eage === undefined || root.b.eage < 120) ? root.b : ({})
+        var d = (m && typeof m.drivingPwrInstant === "number" && m.drivingPwrInstant > -512) ? m.drivingPwrInstant : o.kw
+        var h = (!m || (m.heatPwrInstant < 0 && m.batteryPwrInstant < 0))
                 ? ((o.htw || 0) + (o.bcw || 0)) / 1000
-                : (Math.max(0, m.heatPwrInstant) + Math.max(0, m.batteryPwrInstant)) / 1000
-        root.clim = root.kw(m.consumptionPwr, o.clw)
-        root.elec = root.kw(m.electricPwrInstant, o.elw)
+                : (Math.max(0, m.heatPwrInstant || 0) + Math.max(0, m.batteryPwrInstant || 0)) / 1000
+        root.clim = root.kw(m ? m.consumptionPwr : -1, o.clw)
+        root.elec = root.kw(m ? m.electricPwrInstant : -1, o.elw)
         root.now = root.chg
                    ? (root.b.pkw === undefined ? null : -root.b.pkw)
                    : (d === undefined || isNaN(d) ? null : d + (root.clim || 0) + (root.elec || 0) + h)
@@ -220,14 +224,14 @@ Item {
 
     Item {
         id: area
-        width: 640; height: 630; y: ElectricityUseWidgetModelAW.fullSize ? 45 : 0
+        width: 640; height: 630; y: root.fullSize ? 45 : 0
 
-        QHMI_PHEVText {
-            x: 40; y: 30; fontSize: 26; color: root.soft
+        Text {
+            x: 40; y: 30; font.family: root.fontR; font.pixelSize: 26; color: root.soft
             text: root.hd === 1 ? tr("Consumption") : root.chg ? tr("Charging") : tr("Power now")
         }
-        QHMI_PHEVText {
-            id: big; x: 40; y: 58; fontSize: 82
+        Text {
+            id: big; x: 40; y: 58; font.family: root.fontR; font.pixelSize: 82
             color: root.hd === 0 && root.now < 0 ? root.into : root.ink
             text: root.hd === 1 ? root.eff(root.per(root.epn)) : root.num(root.now === null ? null : Math.abs(root.now), 1)
         }
@@ -236,11 +240,11 @@ Item {
             x: unit.x - 12; y: unit.y - 6; width: unit.width + 24; height: unit.height + 12
             radius: 10; color: root.plate
         }
-        QHMI_PHEVText {
+        Text {
             id: unit
             anchors.left: big.right; anchors.leftMargin: root.hd === 1 ? 24 : 12
             anchors.baseline: big.baseline
-            fontSize: 28; color: root.soft
+            font.family: root.fontR; font.pixelSize: 28; color: root.soft
             text: root.hd === 1 ? root.units[root.eu] : "kW"
         }
         Rectangle {
@@ -248,10 +252,10 @@ Item {
             x: side.x - 12; y: side.y - 6; width: side.width + 24; height: side.height + 12
             radius: 10; color: root.plate
         }
-        QHMI_PHEVText {
+        Text {
             id: side
             anchors.right: parent.right; anchors.rightMargin: root.hd === 1 ? 72 : 60
-            y: 34; fontSize: 24; color: root.soft
+            y: 34; font.family: root.fontR; font.pixelSize: 24; color: root.soft
             text: root.hd === 1 ? root.perName(root.epn)
                 : root.chg && root.b.left ? tr("%1 min left", root.num(root.b.left, 0))
                 : root.now === null ? ""
@@ -296,8 +300,8 @@ Item {
             }
         }
 
-        QHMI_PHEVText {
-            x: 40; y: 300; fontSize: 20; color: root.soft
+        Text {
+            x: 40; y: 300; font.family: root.fontR; font.pixelSize: 20; color: root.soft
             text: root.down ? tr("Telemetry service offline")
                 : root.noTrace ? tr("Waiting for CAN data")
                 : root.b.scan === 1 ? tr("Reading vehicle log...")
@@ -306,8 +310,8 @@ Item {
                                    : tr("Shown per km once driving"))
                 : tr("Last 5 minutes")
         }
-        QHMI_PHEVText {
-            anchors.right: graph.right; y: 300; fontSize: 20; color: root.soft
+        Text {
+            anchors.right: graph.right; y: 300; font.family: root.fontR; font.pixelSize: 20; color: root.soft
             text: {
                 if (root.hd === 1) return graph.mean > 0 ? tr("avg %1", root.eff(graph.mean)) : ""
                 var u = 0, d = 0
@@ -328,18 +332,18 @@ Item {
                 x: index % 2 ? 315 : 40; y: 338 + Math.floor(index / 2) * 94
                 width: 265; height: 86; radius: 12
                 color: root.hit === index ? root.line : root.plate
-                QHMI_PHEVText {
+                Text {
                     x: 16; y: 8; width: 240
                     wrapMode: Text.NoWrap; elide: Text.ElideRight
-                    fontSize: 22; color: root.soft; text: parent.t[0]
+                    font.family: root.fontR; font.pixelSize: 22; color: root.soft; text: parent.t[0]
                 }
-                QHMI_PHEVText {
+                Text {
                     id: val; x: 16; y: 34
-                    fontSize: 38; color: root.ink; text: parent.t[1]
+                    font.family: root.fontR; font.pixelSize: 38; color: root.ink; text: parent.t[1]
                 }
-                QHMI_PHEVText {
+                Text {
                     anchors.left: val.right; anchors.leftMargin: 8; anchors.baseline: val.baseline
-                    fontSize: 22; color: root.soft; text: parent.t[2]
+                    font.family: root.fontR; font.pixelSize: 22; color: root.soft; text: parent.t[2]
                 }
             }
         }

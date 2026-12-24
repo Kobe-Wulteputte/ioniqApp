@@ -4,6 +4,23 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.5] — 2026-12-24 — Fix Split-Screen EV Dashboard Not Loading Since `v2.8.3` (Black Panel / Loading Spinner)
+
+- **Fixes the Split-Screen EV Dashboard staying black on `Energy` or stuck on the Hyundai loading spinner on `Compass`, `Clock`, and `EV`** *(diagnosed & reported by `@MMMZZZZ` in `#18` on 2021 Hyundai IONIQ 5 `260820`)*:
+  - In `v2.8.3`, adding the card selector (`Energy` | `Compass` | `Clock` | `EV`) removed the `ElectricityUseWidget`-specific `components` import so the dashboard wouldn't depend on a single widget folder, but 9 text labels inside `IoniqSplitPanel.qml` still referenced Hyundai's `QHMI_PHEVText` helper from that folder (`QHMI_PHEVText is not a type`).
+  - Because QML stopped compiling the panel, the **Energy** slot rendered an empty black panel while **Compass**, **Clock**, and **EV** stayed on Hyundai's loading spinner without ever polling vehicle data.
+  - All 9 labels now use self-contained Qt Quick `Text` items with `AssistantWindow`'s universal brand font (`AW_FONT_R_NORMAL`, falling back to `HKMC_FONT_R` when previewed standalone), restoring the dashboard across every Split-Screen host app (`Home`, `Navigation`, `Radio`, `Media`, `EV`, `Phone Projection`) and every card slot.
+- **Fixes live power & vertical centering when the EV Dashboard is placed on `Compass`, `Clock`, or `EV`** *(caught by `@MMMZZZZ` in `#18`)*:
+  - Guards the two remaining `ElectricityUseWidgetModelAW` lookups (`tick()` live power calculation and `area.y` full-height vertical offset) when `ElectricityUseWidgetModelAW` is absent on non-**Energy** cards, falling back cleanly to the live CAN values (`kw`, `clw`, `elw`, `htw`, `bcw`) and each host card's `fullSize` / `AssistantWindow` height.
+
+<details>
+<summary>Technical details</summary>
+
+- `ui/IoniqSplitPanel.qml`: Replaced all 9 `QHMI_PHEVText` instances (`fontSize:`) with plain `Text` (`font.family: root.fontR; font.pixelSize:`), where `fontR` selects `"AW_FONT_R_NORMAL"` whenever hosted inside `AssistantWindow` (`libAssistantWindow.so.1` `AssistantWindowEngine::aw_initFont()` registers `AW_FONT_R_NORMAL` in every Split-Screen host process including `AppNavi`) and `"HKMC_FONT_R"` outside `AssistantWindow`. Added guarded `property bool fullSize` (checking `AWModel` + `parent.height`, `ElectricityUseWidgetModelAW`, `CompassWidgetModelAW`, `ClockWidgetModelAW`, and `PHEVWidgetModelAW`) for `area.y`, guarded `ElectricityUseWidgetModelAW` with `typeof` in `tick()` plus strict numeric check in `kw(v, w)` and immediate `root.tick()` on `read()`, and live-verified rendering, tile taps, and `n=1 -> n=8` polling on the Gen5W_L VM across `Compass` and `Clock`.
+</details>
+
+---
+
 ## [v2.8.4] — 2026-12-24 — Instant CarPlay Opening & Stable Bluetooth with Fast Boot Enabled
 
 - **Fixes a 5–10 second delay opening Wireless CarPlay right after boot and prevents background Bluetooth restarts when Fast Boot is ON** *(reported by `@Fikatje` in `addioCable#34` on 2021 Kia EV6 `260128`)*:
