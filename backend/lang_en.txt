@@ -107,3 +107,5 @@ cp_corners_square=CarPlay display corners set to Square — no black corner tria
 cp_corners_invalid=Invalid CarPlay display corners mode.
 evpanel_on=Split-Screen EV Dashboard enabled (reopen Split Screen or reboot to refresh open apps).
 evpanel_off=Split-Screen EV Dashboard disabled (stock Electricity Use panel restored on reload/reboot).
+ev_only=This only works on electric cars. If this car is electric, choose Electric under Settings -> Vehicle Type.
+vehicle_set=Vehicle type saved. The status bar and Split Screen follow after the next restart.

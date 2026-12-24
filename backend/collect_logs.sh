@@ -411,6 +411,10 @@ redact_file() {
     done
     [ -f "$APP_DIR/data/vbt/VBTConfig.json" ] && { echo "-- VBTConfig.json --"; cat "$APP_DIR/data/vbt/VBTConfig.json" 2>/dev/null; }
     [ -f /proc/cmdline ] && { echo "-- /proc/cmdline --"; cat /proc/cmdline 2>/dev/null; }
+    echo "-- car type codes (micom) --"
+    for vp in car_type eco_type lcd_type optNSport; do
+        [ -f "/sys/module/micom/parameters/$vp" ] && printf '%s=%s\n' "$vp" "$(cat "/sys/module/micom/parameters/$vp" 2>/dev/null)"
+    done
     echo ""
 
     echo "== Installed ioniqApp Hashes & Layout =="
@@ -464,7 +468,7 @@ redact_file() {
     echo ""
 
     echo "== IONIQ Tools Feature Configuration =="
-    for cf in settings.conf boot_attempts skip_confirm fast_boot ota_block no_statusbar no_evpanel panel.conf starkey_mode wheelkey_mode sli_mode rclimate_seats rclimate_log boot_logo mock disabled; do
+    for cf in settings.conf boot_attempts skip_confirm fast_boot ota_block no_statusbar no_evpanel vehicle_et panel.conf starkey_mode wheelkey_mode sli_mode rclimate_seats rclimate_log boot_logo mock disabled; do
         if [ -f "$RW_IQ/$cf" ]; then
             printf '%s=%s\n' "$cf" "$(tr '\n' ' ' < "$RW_IQ/$cf" 2>/dev/null)"
         fi

@@ -1,6 +1,7 @@
 import QtQuick 2.3
 import HMIEVENTS 1.0
 import "I18n.js" as I18n
+import "Vehicle.js" as Vehicle
 
 /*
  * IoniqControlApp.qml - Native OOTB Hyundai Gen5W eco3.0 styled app (1920x720, Qt 5.4).
@@ -175,6 +176,10 @@ Rectangle {
     property int sysUptime: 0
     property string sysHostname: "Gen5W"
     property string sysFwVersion: ""
+    // Electric-only rows show when true; the backend adds the owner's choice from Settings -> Vehicle Type
+    property bool evFeatures: Vehicle.isElectric(Qt.application.arguments)
+    property string vehicleSetting: "auto"
+    property string vehicleType: "unknown"
     property string sysCarType: ""
     property string sysLcdType: ""
 
@@ -364,6 +369,11 @@ Rectangle {
             if (d.fastboot) {
                 fastBootEnabled = !!d.fastboot.enabled;
                 fastBootActive = !!d.fastboot.active;
+            }
+            if (d.vehicle) {
+                evFeatures = (d.vehicle.ev !== false);
+                vehicleSetting = d.vehicle.setting || "auto";
+                vehicleType = d.vehicle.type || "unknown";
             }
             if (d.precond) {
                 precondRunning = !!d.precond.running;
@@ -750,6 +760,14 @@ Rectangle {
         return "Off";
     }
 
+    function vehicleTypeLabel(t) {
+        if (t === "ev") return tr("Detected: electric");
+        if (t === "combustion") return tr("Detected: petrol or diesel");
+        if (t === "hybrid") return tr("Detected: hybrid");
+        if (t === "other") return tr("Detected: not electric");
+        return tr("Not detected — showing everything");
+    }
+
     function starModeLabel(m) {
         if (m === "control") return "App";
         if (m === "carplay") return "CarPlay/AA";
@@ -937,7 +955,7 @@ Rectangle {
             Repeater {
                 model: [
                     { title: "CarPlay & SSH", sub: tr("Wireless, OTA & boot") },
-                    { title: tr("Vehicle & Controls"), sub: tr("Precond., seats, bar") },
+                    { title: tr("Vehicle & Controls"), sub: evFeatures ? tr("Precond., seats, bar") : tr("Seats, buttons, bar") },
                     { title: tr("Wi-Fi Details"), sub: tr("IP, signal & channel") },
                     { title: tr("Wi-Fi Networks"), sub: tr("Scan & connect") },
                     { title: tr("Tools & Logs"), sub: tr("Logs, CAN, USB & Logo") },
@@ -1302,7 +1320,7 @@ Rectangle {
 
                 // Row 2c: EV Routing Battery (kWh) — Apple Maps & Google Maps
                 Rectangle {
-                    visible: cpInstalled
+                    visible: cpInstalled && evFeatures
                     width: parent.width; height: 126
                     color: "transparent"
 
@@ -1386,7 +1404,7 @@ Rectangle {
 
                 // Row 2d: EV Charging Plugs (CCS2 / CCS1 / NACS / CHAdeMO)
                 Rectangle {
-                    visible: cpInstalled
+                    visible: cpInstalled && evFeatures
                     width: parent.width; height: 90
                     color: "transparent"
 
@@ -2319,6 +2337,7 @@ Rectangle {
 
                     // Row 1: Manual Battery Pre-conditioning
                     Rectangle {
+                        visible: evFeatures
                         width: parent.width; height: 112
                         color: rowPcMa.pressed ? cRowPressed : "transparent"
 
@@ -2568,7 +2587,7 @@ Rectangle {
                                     { val: "precond", label: tr("Pre-cond."), w: 156 },
                                     { val: "sli",     label: "SLI / ISLA",    w: 152 },
                                     { val: "script",  label: tr("Script"),    w: 126 }
-                                ]
+                                ].filter(function(o) { return evFeatures || o.val !== "precond"; })
                                 delegate: Rectangle {
                                     width: modelData.w; height: 48; radius: 10
                                     property bool sel: appRoot.starKeyMode === modelData.val
@@ -2643,7 +2662,7 @@ Rectangle {
                                     { val: "precond", label: tr("Pre-cond."), w: 156 },
                                     { val: "sli",     label: "SLI / ISLA",    w: 152 },
                                     { val: "script",  label: tr("Script"),    w: 126 }
-                                ]
+                                ].filter(function(o) { return evFeatures || o.val !== "precond"; })
                                 delegate: Rectangle {
                                     width: modelData.w; height: 48; radius: 10
                                     property bool sel: appRoot.wheelKeyMode === modelData.val
@@ -2752,6 +2771,7 @@ Rectangle {
 
                     // Row 5b: Split-Screen Live EV Power & Efficiency Dashboard
                     Rectangle {
+                        visible: evFeatures
                         width: parent.width; height: 112
                         color: rowEpMa.pressed ? cRowPressed : "transparent"
 
@@ -2945,7 +2965,7 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: parent.width; height: 298; radius: 14
+                        width: parent.width; height: evFeatures ? 298 : 222; radius: 14
                         color: cCardBg
                         border.color: cDividerStrong
                         border.width: 1
@@ -2958,14 +2978,14 @@ Rectangle {
 
                             Repeater {
                                 model: [
-                                    { k: tr("Pre-conditioning"), v: precondRunning ? (tr("ACTIVE (%1m)", Math.floor(precondElapsed / 60))) : tr("Off"), hi: precondRunning },
+                                    { ev: true, k: tr("Pre-conditioning"), v: precondRunning ? (tr("ACTIVE (%1m)", Math.floor(precondElapsed / 60))) : tr("Off"), hi: precondRunning },
                                     { k: tr("Remote seat heat"), v: seatLevelLabel(rcSeats), hi: rcSeats !== "off" },
                                     { k: tr("Star (★) button"), v: starModeLabel(starKeyMode) + " / " + starModeLabel(wheelKeyMode), hi: (starKeyMode !== "off" || wheelKeyMode !== "off") },
                                     { k: tr("Speed Limit Info"), v: sliModeLabel(sliMode), hi: sliMode !== "off" },
                                     { k: tr("Status bar icons"), v: statusBarBound ? tr("Bound (tmpfs)") : (statusBarEnabled ? tr("Armed") : "Off"), hi: statusBarBound },
-                                    { k: tr("Split-screen EV"), v: evPanelBound ? tr("Bound (tmpfs)") : (evPanelEnabled ? tr("Armed") : "Off"), hi: evPanelBound },
+                                    { ev: true, k: tr("Split-screen EV"), v: evPanelBound ? tr("Bound (tmpfs)") : (evPanelEnabled ? tr("Armed") : "Off"), hi: evPanelBound },
                                     { k: tr("OTA guard"), v: otaEnabled ? (tr("ON (%1)", otaClientState)) : "Off", hi: otaEnabled }
-                                ]
+                                ].filter(function(o) { return evFeatures || !o.ev; })
                                 delegate: Row {
                                     width: parent ? parent.width : 0
                                     Text {
@@ -2990,6 +3010,7 @@ Rectangle {
                     }
 
                     Text {
+                        visible: evFeatures
                         width: parent.width
                         text: tr("Manual pre-conditioning sends CAN 0x4ED/0x0C7 frames (auto-stops after 30 min). Requires Battery conditioning mode ON in EV settings and pack < ~21 C.")
                         color: cText
@@ -4569,16 +4590,18 @@ Rectangle {
                     }
                 }
 
-                // Language list (I18n.languages); fits 6 entries without scrolling, scrolls beyond 6
-                ListView {
-                    width: parent.width; height: 396
+                // Languages (I18n.languages) in two columns; fits 6 entries without scrolling, scrolls beyond 6
+                GridView {
+                    width: parent.width; height: 216
+                    cellWidth: width / 2; cellHeight: 72
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     interactive: contentHeight > height
                     model: I18n.languages
                     delegate: Rectangle {
                         id: langRow
-                        width: parent ? parent.width : 0; height: 66
+                        width: GridView.view.cellWidth; height: 72
+                        property bool leftColumn: index % 2 === 0
                         property bool selected: appLang === modelData.code
                         color: langMa.pressed ? cRowPressed : "transparent"
 
@@ -4620,14 +4643,87 @@ Rectangle {
 
                         Rectangle {
                             anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
-                            anchors.leftMargin: 32; anchors.rightMargin: 32
-                            height: 1; color: index === I18n.languages.length - 1 ? cDividerStrong : cDivider
+                            anchors.leftMargin: langRow.leftColumn ? 32 : 0; anchors.rightMargin: langRow.leftColumn ? 0 : 32
+                            height: 1; color: cDivider
                         }
 
                         MouseArea {
                             id: langMa; anchors.fill: parent
                             onClicked: { playBeep(); setLanguage(modelData.code); }
                         }
+                    }
+                }
+
+                // Vehicle Type: detected by itself; the buttons override it
+                Rectangle {
+                    width: parent.width; height: 104
+                    color: "transparent"
+
+                    Column {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left; anchors.leftMargin: 36
+                        anchors.right: vehicleSegRow.left; anchors.rightMargin: 20
+                        spacing: 4
+
+                        Text {
+                            text: tr("Vehicle Type")
+                            color: cTextStrong
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 30
+                        }
+                        Text {
+                            text: vehicleTypeLabel(vehicleType)
+                            color: cTextSub
+                            font.family: "HKMC_FONT_R"
+                            font.pixelSize: 21
+                            elide: Text.ElideRight
+                            width: parent.width
+                        }
+                    }
+
+                    Row {
+                        id: vehicleSegRow
+                        anchors.right: parent.right; anchors.rightMargin: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+
+                        Repeater {
+                            model: [
+                                { val: "auto",  label: tr("Auto|ev"),         w: 100 },
+                                { val: "ev",    label: tr("Electric"),        w: 146 },
+                                { val: "other", label: tr("Petrol / Hybrid"), w: 222 }
+                            ]
+                            delegate: Rectangle {
+                                width: modelData.w; height: 56; radius: 12
+                                property bool sel: appRoot.vehicleSetting === modelData.val
+                                color: sel ? cAccent : (vehicleMa.pressed ? cBtnPressed : cBtnBg)
+                                border.color: sel ? cAccent : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: modelData.label
+                                    color: parent.sel ? "#FFFFFF" : cText
+                                    font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                    font.pixelSize: 22
+                                }
+                                MouseArea {
+                                    id: vehicleMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Saving vehicle type..."),
+                                            "/api/settings/vehicle", "extra=" + modelData.val
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 32; anchors.rightMargin: 32
+                        height: 1; color: cDividerStrong
                     }
                 }
 

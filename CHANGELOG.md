@@ -4,6 +4,26 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [Unreleased] — Knows Whether Your Car Is Electric
+
+- **Petrol and hybrid cars no longer show electric-only features**: IONIQ Control now detects the car's powertrain by itself. On cars that are not electric it leaves out **Battery Pre-conditioning** (menu row, status bar icon and `★` button option), **EV Routing Battery / Charging Plugs** and the **Split-Screen EV Dashboard**. Nothing changes on electric cars.
+- **Pre-conditioning commands are blocked on cars that are not electric**: previously any car could send them.
+- **Settings → Vehicle Type** (`Auto` | `Electric` | `Petrol / Hybrid`) if the detection ever gets it wrong. A car that cannot be identified keeps every feature.
+- **`★` button pop-ups now follow your language** instead of always being in English.
+- **Settings fits on one screen**: the six languages are now shown in two columns, so **System Information** is no longer cut off at the bottom.
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniq-vehicle.sh` & `ui/Vehicle.js`: Read `-et:` from the `AppHomeScreen` / `ApplicationManager` launch arguments (`8` = electric, `0` = petrol / diesel, `16` / `24` = hybrid; same rule as `addioCable`). The last value seen is kept in `/rw_data/ioniqapp/vehicle_et`, because `ioniqapp.service` starts before those apps at boot.
+- `ioniqapp-ctl.sh`: `"vehicle":{"setting","type","ev"}` in `/api/status`, new `POST /api/settings/vehicle`, and `not_electric` replies from `precond/start`, `precond/toggle`, `starkey/*` (`precond`) and `evpanel/enable`. `ioniq-precond.sh` refuses by itself too. `settings.conf` now holds more than one key, so saving the language keeps the others.
+- `ioniq-qmlpatch` / `patch_qml.py` (`QMLPATCH_VER=4`): Also write `Statusbar_main_noev.qml` (CarPlay button only); `ioniqapp-boot.sh` binds the one that fits the car. The other patched files are unchanged.
+- `ioniq-starkey.sh`: `SETTINGS_FILE` was never set, so `msg` always fell back to English.
+- `collect_logs.sh`: Adds `car_type`, `eco_type`, `lcd_type` and `optNSport` to the bug report.
+</details>
+
+---
+
 ## [v2.7.7] — 2026-12-24 — Fix Top-Bar Android Auto Foreground Switch on Built-In Broadcom Wi-Fi
 
 - **Fixes the top-bar / `★` button falsely treating an active Wireless Android Auto session as disconnected on built-in Wi-Fi cars** *(reported by `@blfarkas` & `@AragornZH` in `addioCable#42`)*:

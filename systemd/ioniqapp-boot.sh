@@ -25,6 +25,12 @@ DST_MAW="$EU_QML_DIR/main_AW.qml"
 DST_SAW="$EU_QML_DIR/QHMI_PHEVWidget_ScreenMain_AW.qml"
 SPLIT_QML_DIR="$BASE/qml/split"
 SPLIT_META="$SPLIT_QML_DIR/qml_stock.sha256"
+SETTINGS_FILE="$BASE/settings.conf"
+if [ -f "$BASE/bin/ioniq-vehicle.sh" ]; then
+    . "$BASE/bin/ioniq-vehicle.sh"
+else
+    has_ev_features() { return 0; }
+fi
 
 log() {
     printf '[%s] %s\n' "$(date '+%H:%M:%S' 2>/dev/null || echo 00:00:00)" "$*" >> "$LOG" 2>/dev/null || true
@@ -84,6 +90,7 @@ set_theme_paths() {
     SRC_CPROF="$TH_QML_DIR/Screen_AppStandbyClock_Confirm_Profile.qml"
     SRC_CSIMP="$TH_QML_DIR/Screen_AppStandbyClock_Confirm.qml"
     SRC_SBAR="$TH_QML_DIR/Statusbar_main.qml"
+    SRC_SBAR_NOEV="$TH_QML_DIR/Statusbar_main_noev.qml"
     META="$TH_QML_DIR/qml_stock.sha256"
     return 0
 }
@@ -168,8 +175,10 @@ do_unbind_confirm() {
 }
 
 do_bind_statusbar() {
+    _ev=1; has_ev_features || _ev=0
     for _t in $THEMES; do
         set_theme_paths "$_t" || continue
+        [ "$_ev" = "1" ] || SRC_SBAR="$SRC_SBAR_NOEV"
         [ -f "$DST_SBAR" ] && [ -f "$SRC_SBAR" ] || continue
         STOCK_STATUSBAR_SHA=""
         [ -f "$META" ] && . "$META"
@@ -235,6 +244,7 @@ ensure_split_qml_patched() {
 
 do_bind_evpanel() {
     [ -f "$BASE/ui/IoniqSplitPanel.qml" ] || return 0
+    has_ev_features || return 0
     ensure_split_qml_patched || return 0
     [ -f "$SPLIT_META" ] || return 0
     STOCK_RINGLIST_SHA=""
@@ -256,6 +266,20 @@ do_unbind_evpanel() {
         while is_mounted "$_d"; do umount -l "$_d" 2>/dev/null || break; done
     done
     log "unbound Split-Screen EV panel QMLs (if mounted)"
+    return 0
+}
+
+# Settings -> Vehicle Type changed: swap the status bar, Split-Screen panel and Star button to match
+do_apply_vehicle() {
+    if [ ! -f "$BASE/no_statusbar" ]; then
+        do_unbind_statusbar
+        do_bind_statusbar || true
+    fi
+    [ -f "$BASE/no_evpanel" ] || do_bind_evpanel || true
+    has_ev_features || do_unbind_evpanel
+    [ -f "$BASE/mock" ] && export IONIQAPP_MOCK=1
+    [ -x "$BASE/bin/ioniq-starkey.sh" ] && /bin/sh "$BASE/bin/ioniq-starkey.sh" restart >/dev/null 2>&1 || true
+    [ -x "$BASE/bin/ioniq-evpanel.sh" ] && /bin/sh "$BASE/bin/ioniq-evpanel.sh" restart >/dev/null 2>&1 || true
     return 0
 }
 
@@ -284,6 +308,8 @@ do_start() {
     label_floor "$BASE" "$BASE/ui" "$BASE/qml" "$BASE/bin" "$BASE/home" "$BASE/logs" "$BASE/logs/can" /run/ioniqapp \
         "$BASE/ui"/* "$BASE/bin"/* || true
 
+    has_ev_features && log "vehicle: electric features on" || log "vehicle: electric features off"
+
     # Auto-generate or refresh on-car patched QML per theme if missing or after a compatible firmware OTA
     for _t in $THEMES; do
         set_theme_paths "$_t" || continue
@@ -298,7 +324,7 @@ do_start() {
         [ -f "$META" ] && . "$META"
 
         NEED_QML_PATCH=0
-        if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ] || [ "$QMLPATCH_VER" != "3" ]; then
+        if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ] || [ "$QMLPATCH_VER" != "4" ]; then
             NEED_QML_PATCH=1
         elif ! is_mounted "$DST_MENU" && ! is_mounted "$DST_HOME"; then
             [ "$(sha_of "$DST_MENU")" != "$STOCK_MENU_SHA" ] && NEED_QML_PATCH=1
@@ -494,5 +520,6 @@ case "${1:-start}" in
     unbind-statusbar) do_unbind_statusbar ;;
     bind-evpanel)     do_bind_evpanel ;;
     unbind-evpanel)   do_unbind_evpanel ;;
-    *)                echo "Usage: $0 {start|stop|restart|bind-confirm|unbind-confirm|bind-statusbar|unbind-statusbar|bind-evpanel|unbind-evpanel}" >&2; exit 2 ;;
+    apply-vehicle)    do_apply_vehicle ;;
+    *)                echo "Usage: $0 {start|stop|restart|bind-confirm|unbind-confirm|bind-statusbar|unbind-statusbar|bind-evpanel|unbind-evpanel|apply-vehicle}" >&2; exit 2 ;;
 esac

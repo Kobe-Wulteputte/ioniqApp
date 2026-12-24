@@ -630,9 +630,9 @@ def patch_confirm_simple(src):
     return src[:idx] + auto_block
 
 
-def patch_statusbar(src, ui_base="file:///rw_data/ioniqapp/ui"):
+def patch_statusbar(src, ui_base="file:///rw_data/ioniqapp/ui", with_precond=True):
     """Inject native Day/Night ColorOverlay quick-action buttons into Statusbar/qml_eco3.0/main.qml:
-      - Battery Pre-conditioning toggle (right of date)
+      - Battery Pre-conditioning toggle (right of date); left out on cars that are not electric
       - Apple CarPlay quick-switch (left of clock, or beside battery when voice button is shown)
     """
     for anchor in (
@@ -717,21 +717,17 @@ def patch_statusbar(src, ui_base="file:///rw_data/ioniqapp/ui"):
     }}
 """
 
-    bar_qml = (
-        bar_btn(
-            "Precond",
-            "Math.min(date.x + date.paintedWidth + 100 - width / 2, rightList.x - width - 8)",
-            "bar_precond.png",
-            "/api/precond/toggle",
-            "extra=bar",
-        )
-        + bar_btn(
-            "Carplay",
-            "voiceBTN.visible ? Math.min(iqBarPrecond.x + width, rightList.x - width - 8) : 660 - width / 2",
-            "bar_carplay.png",
-            "/api/carplay/front",
-            "",
-        )
+    first_x = "Math.min(date.x + date.paintedWidth + 100 - width / 2, rightList.x - width - 8)"
+    second_x = "Math.min(iqBarPrecond.x + width, rightList.x - width - 8)"
+    bar_qml = ""
+    if with_precond:
+        bar_qml += bar_btn("Precond", first_x, "bar_precond.png", "/api/precond/toggle", "extra=bar")
+    bar_qml += bar_btn(
+        "Carplay",
+        f"voiceBTN.visible ? {second_x if with_precond else first_x} : 660 - width / 2",
+        "bar_carplay.png",
+        "/api/carplay/front",
+        "",
     )
     return src[:idx] + bar_qml + src[idx:]
 
@@ -871,7 +867,7 @@ def main():
         f.write(home_patched)
 
     meta_lines = [
-        "QMLPATCH_VER=3",
+        "QMLPATCH_VER=4",
         f"STOCK_MENU_SHA={menu_sha}",
         f"STOCK_HOME_SHA={home_sha}",
     ]
@@ -903,9 +899,13 @@ def main():
             raise FileNotFoundError(f"Missing firmware Statusbar QML file: {f_sb}")
         sb_sha = sha256_file(f_sb)
         with open(f_sb, "r", encoding="utf-8") as f:
-            sb_patched = patch_statusbar(f.read(), ui_base=ui_base)
+            sb_stock = f.read()
+        sb_patched = patch_statusbar(sb_stock, ui_base=ui_base)
+        sb_noev = patch_statusbar(sb_stock, ui_base=ui_base, with_precond=False)
         with open(os.path.join(out_dir, "Statusbar_main.qml"), "w", encoding="utf-8") as f:
             f.write(sb_patched)
+        with open(os.path.join(out_dir, "Statusbar_main_noev.qml"), "w", encoding="utf-8") as f:
+            f.write(sb_noev)
         meta_lines.append(f"STOCK_STATUSBAR_SHA={sb_sha}")
         print("  Statusbar/main.qml stock sha:", sb_sha[:16])
 

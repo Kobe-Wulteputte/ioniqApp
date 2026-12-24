@@ -63,6 +63,7 @@ release: daemon termd qmlpatch check-abi check-i18n icons
 	cp backend/collect_logs.sh $(STAGE)/bin/collect_logs.sh
 	cp backend/ioniq-popup.sh $(STAGE)/bin/ioniq-popup.sh
 	cp backend/ioniq-lang.sh backend/lang_*.txt $(STAGE)/bin/
+	cp backend/ioniq-vehicle.sh $(STAGE)/bin/ioniq-vehicle.sh
 	cp backend/ioniq-precond.sh $(STAGE)/bin/ioniq-precond.sh
 	cp backend/ioniq-ota.sh $(STAGE)/bin/ioniq-ota.sh
 	cp backend/ioniq-starkey.sh $(STAGE)/bin/ioniq-starkey.sh
@@ -79,7 +80,7 @@ release: daemon termd qmlpatch check-abi check-i18n icons
 	cp ui/IoniqTerminalApp.qml $(STAGE)/ui/
 	cp ui/IoniqSplitPanel.qml $(STAGE)/ui/
 	cp ui/TouchKeyboard.qml $(STAGE)/ui/
-	cp ui/I18n.js ui/lang_*.js $(STAGE)/ui/
+	cp ui/I18n.js ui/lang_*.js ui/Vehicle.js $(STAGE)/ui/
 	cp $(BUILD)/icon_ioniq_control.png $(STAGE)/ui/
 	cp $(BUILD)/icon_ioniq_terminal.png $(STAGE)/ui/
 	cp $(BUILD)/bar_precond.png $(STAGE)/ui/

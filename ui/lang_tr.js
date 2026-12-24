@@ -375,5 +375,15 @@ var strings = {
     "Ultra — dedicated Climate & Vehicle apps (first time: Forget This Car on iPhone & re-pair)": "Ultra — bağımsız Klima ve Araç uygulamaları (ilk seferde: iPhone'da Bu Arabayı Unut yapıp yeniden eşleştirin)",
     "Classic": "Klasik",
     "Ultra": "Ultra",
-    "Updating CarPlay Climate style...": "CarPlay Klima stili güncelleniyor..."
+    "Updating CarPlay Climate style...": "CarPlay Klima stili güncelleniyor...",
+    "Vehicle Type": "Araç Tipi",
+    "Electric": "Elektrikli",
+    "Petrol / Hybrid": "Benzin / Hibrit",
+    "Saving vehicle type...": "Araç tipi kaydediliyor...",
+    "Seats, buttons, bar": "Koltuk, düğme, çubuk",
+    "Detected: electric": "Algılanan: elektrikli",
+    "Detected: petrol or diesel": "Algılanan: benzin veya dizel",
+    "Detected: hybrid": "Algılanan: hibrit",
+    "Detected: not electric": "Algılanan: elektrikli değil",
+    "Not detected — showing everything": "Algılanamadı — her şey gösteriliyor"
 };

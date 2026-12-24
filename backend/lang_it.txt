@@ -107,3 +107,5 @@ cp_corners_square=Angoli schermo CarPlay impostati su Squadrati — nessun trian
 cp_corners_invalid=Modalita angoli CarPlay non valida.
 evpanel_on=Dashboard EV Split-Screen attivata (riapri lo Split Screen o riavvia per aggiornare le app aperte).
 evpanel_off=Dashboard EV Split-Screen disattivata (pannello originale ripristinato al ricaricamento/riavvio).
+ev_only=Funziona solo sulle auto elettriche. Se questa auto è elettrica, scegli Elettrica in Impostazioni -> Tipo di veicolo.
+vehicle_set=Tipo di veicolo salvato. Barra di stato e schermo diviso si aggiornano al prossimo riavvio.

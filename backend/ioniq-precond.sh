@@ -21,6 +21,7 @@ PIDF="$RUNDIR/precond.pid"
 TSF="$RUNDIR/precond.ts"
 SETTINGS_FILE="$BASE/settings.conf"
 . "${0%/*}/ioniq-lang.sh"
+. "${0%/*}/ioniq-vehicle.sh"
 MAX_S=1800
 
 # Micommanager UART wire frames: AA 04 00 0B <id_hi> <id_lo> 08 <d0..d7> <xor> (pure POSIX octal)
@@ -134,9 +135,15 @@ do_stop() {
     echo "stopped"
 }
 
+# These CAN frames are for electric cars only
+refuse_non_ev() {
+    log_pc "ignored: not an electric car"
+    echo "unavailable"
+}
+
 case "${1:-state}" in
     start)
-        do_start
+        if has_ev_features; then do_start; else refuse_non_ev; fi
         ;;
     stop)
         do_stop
@@ -150,6 +157,8 @@ case "${1:-state}" in
             popup "$(msg precond_stopped_title)" "$(msg precond_stopped_body)" 5000
             carplay_notice "bolt.car|$(msg precond_stopped_title)|$(msg precond_stopped)"
             echo "stopped"
+        elif ! has_ev_features; then
+            refuse_non_ev
         else
             do_start >/dev/null
             log_pc "toggled ON from $src"

@@ -375,5 +375,15 @@ var strings = {
     "Ultra — dedicated Climate & Vehicle apps (first time: Forget This Car on iPhone & re-pair)": "Ultra — apps Climatisation et Véhicule dédiées (1re fois : Oublier cette voiture sur iPhone)",
     "Classic": "Classique",
     "Ultra": "Ultra",
-    "Updating CarPlay Climate style...": "Mise à jour du style Clim CarPlay..."
+    "Updating CarPlay Climate style...": "Mise à jour du style Clim CarPlay...",
+    "Vehicle Type": "Type de véhicule",
+    "Electric": "Électrique",
+    "Petrol / Hybrid": "Essence / Hybride",
+    "Saving vehicle type...": "Enregistrement du type de véhicule...",
+    "Seats, buttons, bar": "Sièges, boutons, barre",
+    "Detected: electric": "Détecté : électrique",
+    "Detected: petrol or diesel": "Détecté : essence ou diesel",
+    "Detected: hybrid": "Détecté : hybride",
+    "Detected: not electric": "Détecté : non électrique",
+    "Not detected — showing everything": "Non détecté — tout est affiché"
 };

@@ -872,7 +872,8 @@ static char *patch_confirm_simple(char *src) {
 }
 
 /* ---- 5. Statusbar/qml_{eco3.0,new2.0,genesis}/main.qml --------------------- */
-static char *patch_statusbar(char *src, const char *ui_base) {
+/* with_precond = 0 leaves out the battery pre-conditioning button (cars that are not electric) */
+static char *patch_statusbar(char *src, const char *ui_base, int with_precond) {
     if (!src) return NULL;
     const char *anchors[4] = {
         "id: rightList",
@@ -975,7 +976,9 @@ static char *patch_statusbar(char *src, const char *ui_base) {
     int n2 = snprintf(
         b2, sizeof(b2), btn_fmt,
         "Carplay", "Carplay",
-        "voiceBTN.visible ? Math.min(iqBarPrecond.x + width, rightList.x - width - 8) : 660 - width / 2",
+        with_precond
+            ? "voiceBTN.visible ? Math.min(iqBarPrecond.x + width, rightList.x - width - 8) : 660 - width / 2"
+            : "voiceBTN.visible ? Math.min(date.x + date.paintedWidth + 100 - width / 2, rightList.x - width - 8) : 660 - width / 2",
         "Carplay", ui_base, "bar_carplay.png",
         "Carplay", "Carplay", "Carplay", c2,
         "Carplay", "Carplay", "Carplay", "Carplay",
@@ -986,7 +989,7 @@ static char *patch_statusbar(char *src, const char *ui_base) {
         free(src);
         return NULL;
     }
-    snprintf(both, sizeof(both), "%s%s", b1, b2);
+    snprintf(both, sizeof(both), "%s%s", with_precond ? b1 : "", b2);
     return replace_last_brace(src, both, 1, "Statusbar/main.qml");
 }
 
@@ -1174,7 +1177,7 @@ int main(int argc, char **argv) {
     if (!home_patched) { free(menu_patched); return 1; }
 
     char cp_sha[65] = "", cs_sha[65] = "", sb_sha[65] = "";
-    char *cp_patched = NULL, *cs_patched = NULL, *sb_patched = NULL;
+    char *cp_patched = NULL, *cs_patched = NULL, *sb_patched = NULL, *sb_noev = NULL;
 
     if (standby_dir[0]) {
         char f_cp[1024], f_cs[1024];
@@ -1215,8 +1218,10 @@ int main(int argc, char **argv) {
         char *raw = read_entire_file(f_sb, &len);
         if (!raw) goto fail;
         sha256_bytes((const uint8_t *)raw, len, sb_sha);
-        sb_patched = patch_statusbar(raw, ui_base);
-        if (!sb_patched) goto fail;
+        char *raw_noev = strdup(raw);
+        sb_patched = patch_statusbar(raw, ui_base, 1);
+        sb_noev = patch_statusbar(raw_noev, ui_base, 0);
+        if (!sb_patched || !sb_noev) goto fail;
     }
 
     if (mkdir_p(out_dir) != 0) {
@@ -1244,12 +1249,14 @@ int main(int argc, char **argv) {
     if (sb_patched) {
         snprintf(out_path, sizeof(out_path), "%s/Statusbar_main.qml", out_dir);
         if (write_entire_file(out_path, sb_patched, strlen(sb_patched)) != 0) goto fail;
+        snprintf(out_path, sizeof(out_path), "%s/Statusbar_main_noev.qml", out_dir);
+        if (write_entire_file(out_path, sb_noev, strlen(sb_noev)) != 0) goto fail;
         printf("  Statusbar/main.qml stock sha: %.16s\n", sb_sha);
     }
 
     char meta[1024];
     int mlen = snprintf(meta, sizeof(meta),
-                        "QMLPATCH_VER=3\n"
+                        "QMLPATCH_VER=4\n"
                         "STOCK_MENU_SHA=%s\n"
                         "STOCK_HOME_SHA=%s\n",
                         menu_sha, home_sha);
@@ -1269,6 +1276,7 @@ int main(int argc, char **argv) {
     free(cp_patched);
     free(cs_patched);
     free(sb_patched);
+    free(sb_noev);
     return 0;
 
 fail:
@@ -1277,5 +1285,6 @@ fail:
     free(cp_patched);
     free(cs_patched);
     free(sb_patched);
+    free(sb_noev);
     return 1;
 }

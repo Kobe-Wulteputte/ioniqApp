@@ -375,5 +375,15 @@ var strings = {
     "Ultra — dedicated Climate & Vehicle apps (first time: Forget This Car on iPhone & re-pair)": "Ultra — egna Klimat- och Fordonsappar (första gången: Glöm denna bil på iPhone och parkoppla igen)",
     "Classic": "Klassisk",
     "Ultra": "Ultra",
-    "Updating CarPlay Climate style...": "Uppdaterar CarPlay-klimatstil..."
+    "Updating CarPlay Climate style...": "Uppdaterar CarPlay-klimatstil...",
+    "Vehicle Type": "Fordonstyp",
+    "Electric": "El",
+    "Petrol / Hybrid": "Bensin / Hybrid",
+    "Saving vehicle type...": "Sparar fordonstyp...",
+    "Seats, buttons, bar": "Säten, knappar, fält",
+    "Detected: electric": "Identifierad: el",
+    "Detected: petrol or diesel": "Identifierad: bensin eller diesel",
+    "Detected: hybrid": "Identifierad: hybrid",
+    "Detected: not electric": "Identifierad: inte el",
+    "Not detected — showing everything": "Ej identifierad — allt visas"
 };
