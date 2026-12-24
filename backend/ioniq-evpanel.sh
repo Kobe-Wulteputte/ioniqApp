@@ -58,6 +58,7 @@ fallback_soc() {
 
 # 12V battery voltage from the addioCable bridge: the IONIQ 6 sends it on can1, which is not in the DLT trace
 aux_volt() {
+    [ -s /run/iap2bt/ev-12v ] || return 0
     _av=$(tr -d '\r\n ' 2>/dev/null < /run/iap2bt/ev-12v || echo "")
     case "$_av" in
         ''|*[!0-9.]*) ;;

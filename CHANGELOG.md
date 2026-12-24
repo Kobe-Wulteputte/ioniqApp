@@ -4,6 +4,26 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.2] — 2026-12-24 — Populate Split-Screen EV Dashboard Tiles & Live 12V Voltage on Hyundai IONIQ 6
+
+- **Fills in the Split-Screen EV Dashboard tiles on the Hyundai IONIQ 6** *(contributed & car-verified by `@Kobe-Wulteputte` in PR #15)*:
+  - Previously, most tiles on the IONIQ 6 Split-Screen EV Dashboard stayed at `--` because the IONIQ 6 broadcasts its EV telemetry under 29-bit CAN-FD sub-frame IDs rather than the 11-bit IDs used by the IONIQ 5.
+  - The dashboard now decodes the IONIQ 6's 29-bit frames for **Battery temperature**, **Motor power & live power graph**, **Energy left (`kWh`)**, **Climate power**, **Electronics power**, **Trip distance (`km`) & Trip energy (`kWh`)**, **Regen braking**, **Range at target charge `%`**, **Estimated DC fast-charge time**, and **Climate-off range gain (`+km`)**.
+- **Live 12V system voltage (`V`) on the `12V battery` tile** *(`#15`, paired with `addioCable v1.2.25+`)*:
+  - When paired with `addioCable v1.2.25+`, the **12V battery** tile displays live 12V DC/DC system voltage in Volts (e.g. `14.2 V`) on cars that report it on `can1` (`IONIQ 6`), while keeping the existing `%` reading on cars without `/run/iap2bt/ev-12v` (`IONIQ 5`).
+- **Smarter parked charging detection & trip-start capture** *(`#15`)*:
+  - Prevents BMS pack-energy rebound while parked after spirited driving on the IONIQ 6 from falsely showing a charging state.
+  - Starts the trip counter cleanly even when the first odometer frame arrives several seconds after the initial trip energy counters (benefiting both `IONIQ 6` and `IONIQ 5`).
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniq-evpanel.sh`: Maps verified 29-bit CAN-FD sub-frames (`0x08822502 -> 0x227`, `0x09425003 -> 0x253`, `0x0E439502 -> 0x397`, `0x02409001 -> 0x091`, `0x09425503 -> 0x258`, `0x02409002 -> 0x092`, `0x09425502 -> 0x257`, `0x0AC2B503 -> 0x2B8`, `0x0CC33003 -> 0x333`, `0x0CC33004 -> 0x334`) into `SAME`, decodes `0x0BC2FA02` byte 2 battery temperature (ignoring zeroed `can0` gateway copies unless temperature was already within `-2..+2 °C`), decodes `0x09425A02` remaining energy & fast-charge minutes while setting `V["est"] = 1` to suppress false stationary energy-rise charging detection, decodes `more` on `0x0AC2B502`, defers `begin()` via `V["wait"] = 1` until `0x227` odometer arrives, avoids AWK array auto-vivification in `rest()` via `got(k)`, and reads `/run/iap2bt/ev-12v` in `aux_volt()`.
+- `ui/IoniqSplitPanel.qml`: Shows `[tr("12V battery"), root.num(o.v12, 1), "V"]` when `o.v12 > 0`, falling back to `o.b12` (`%`).
+</details>
+
+---
+
 ## [v2.8.1] — 2026-12-24 — Add "Apps" ("Ultra Light") CarPlay Climate Style (`Classic` | `Apps` | `Ultra`)
 
 - **New middle CarPlay Climate Style option: `Apps` ("Ultra Light")** *(requested by `@Th0masDB` in `addioCable#40`, requires `addioCable v1.2.23+`)*:
