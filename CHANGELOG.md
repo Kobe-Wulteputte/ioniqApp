@@ -4,16 +4,16 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
-## [Unreleased] — Knows Your Car and Your Screen
+## [v2.8.0] — 2026-12-24 — Petrol & Hybrid Car Support, 10.25" Screen Scaling & Home-Screen Add-ons
 
-- **Petrol and hybrid cars no longer show electric-only features**: IONIQ Control now detects the car's powertrain by itself. On cars that are not electric it leaves out **Battery Pre-conditioning** (menu row, status bar icon and `★` button option), **EV Routing Battery / Charging Plugs** and the **Split-Screen EV Dashboard**. Nothing changes on electric cars.
-- **Pre-conditioning commands are blocked on cars that are not electric**: previously any car could send them.
+- **Petrol and hybrid cars no longer show electric-only features** *(contributed by `@baiileyp` in PR #14)*: IONIQ Control now detects the car's powertrain by itself. On cars that are not electric it leaves out **Battery Pre-conditioning** (menu row, status bar icon and `★` button option), **EV Routing Battery / Charging Plugs** and the **Split-Screen EV Dashboard**. Nothing changes on electric cars.
+- **Pre-conditioning commands are blocked on cars that are not electric** *(`#14`)*: previously any car could send them.
 - **Settings → Vehicle Type** (`Auto` | `Electric` | `Petrol / Hybrid`) if the detection ever gets it wrong. A car that cannot be identified keeps every feature.
 - **`★` button pop-ups now follow your language** instead of always being in English.
 - **Settings fits on one screen**: the six languages are now shown in two columns, so **System Information** is no longer cut off at the bottom.
-- **Larger text on 10.25" screens**: IONIQ Control, the touch keyboard and the terminal keys detect the screen size and use larger small print on 10.25" screens. Text sizes on 12.3" screens stay the same.
+- **Larger text on 10.25" screens** *(`#14`)*: IONIQ Control, the touch keyboard and the terminal keys detect the screen size and use larger small print on 10.25" screens. Text sizes on 12.3" screens stay the same.
 - **No more cut-off or overlapping texts**: fixed on both screen sizes and in all six languages, for example the note behind **Open CarPlay** / **Test Pop-up** in **Vehicle & Controls**. Some long descriptions are shorter now.
-- **Add-ons**: a separate app can now have its own tile on the Home screen, next to **IONIQ Control** and **Terminal**. See `docs/ADDONS.md`. Without add-ons, nothing changes.
+- **Add-ons** *(`#14`)*: a separate app can now have its own tile on the Home screen, next to **IONIQ Control** and **Terminal**. See `docs/ADDONS.md`. Without add-ons, nothing changes.
 
 <details>
 <summary>Technical details</summary>

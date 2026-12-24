@@ -5011,7 +5011,7 @@ Rectangle {
                             height: 32; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
-                            text: "IONIQ Control v2.7  ·  " + (sysFwVersion ? sysFwVersion : "Gen5W_L") + "  ·  Host: " + sysHostname
+                            text: "IONIQ Control v2.8  ·  " + (sysFwVersion ? sysFwVersion : "Gen5W_L") + "  ·  Host: " + sysHostname
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: fs(23)
