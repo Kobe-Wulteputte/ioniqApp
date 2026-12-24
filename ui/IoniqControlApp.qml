@@ -178,6 +178,8 @@ Rectangle {
     property string sysFwVersion: ""
     // Electric-only rows show when true; the backend adds the owner's choice from Settings -> Vehicle Type
     property bool evFeatures: Vehicle.isElectric(Qt.application.arguments)
+    property bool smallScreen: Vehicle.isSmallScreen(Qt.application.arguments)
+    function fs(px) { return Vehicle.fontSize(px, smallScreen); }
     property string vehicleSetting: "auto"
     property string vehicleType: "unknown"
     property string sysCarType: ""
@@ -374,6 +376,7 @@ Rectangle {
                 evFeatures = (d.vehicle.ev !== false);
                 vehicleSetting = d.vehicle.setting || "auto";
                 vehicleType = d.vehicle.type || "unknown";
+                if (d.vehicle.pitch) smallScreen = Vehicle.isSmallScreen(["-pitch:" + d.vehicle.pitch]);
             }
             if (d.precond) {
                 precondRunning = !!d.precond.running;
@@ -883,6 +886,10 @@ Rectangle {
                     color: cpRebootPending ? cWarn : (rbTopMa.pressed ? cAccent : cText)
                     font.family: cpRebootPending ? "HKMC_FONT_B" : "HKMC_FONT_R"
                     font.pixelSize: 30
+                    width: parent.width - 16; height: parent.height
+                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 24
                 }
                 MouseArea {
                     id: rbTopMa; anchors.fill: parent
@@ -922,7 +929,9 @@ Rectangle {
                       : (wifiConnected ? (wifiSsid + (wifiIpv4 ? (" · " + wifiIpv4) : "")) : tr("Wi-Fi disconnected"))
                 color: cTextSub
                 font.family: "HKMC_FONT_R"
-                font.pixelSize: 26
+                font.pixelSize: fs(26)
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 17
             }
         }
 
@@ -978,6 +987,7 @@ Rectangle {
                             color: parent.parent.active ? cAccent : cText
                             font.family: parent.parent.active ? "HKMC_FONT_B" : "HKMC_FONT_R"
                             font.pixelSize: 28
+                            height: 34; verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -986,9 +996,12 @@ Rectangle {
                             color: parent.parent.active ? cAccent : cTextSub
                             opacity: parent.parent.active ? 0.85 : 1.0
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 19
+                            font.pixelSize: fs(19)
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
+                            height: 28; verticalAlignment: Text.AlignVCenter
                         }
                     }
 
@@ -1027,7 +1040,7 @@ Rectangle {
             text: (mockMode ? "VM Mock · " : "Gen5W_L · ") + "Uptime " + formatUptime(sysUptime)
             color: cTextSub
             font.family: "HKMC_FONT_R"
-            font.pixelSize: 20
+            font.pixelSize: fs(20)
         }
 
         Rectangle {
@@ -1058,7 +1071,9 @@ Rectangle {
                 text: toastText
                 color: "#FFFFFF"
                 font.family: "HKMC_FONT_R"
-                font.pixelSize: 25
+                font.pixelSize: fs(25)
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 17
                 elide: Text.ElideRight
             }
 
@@ -1068,7 +1083,7 @@ Rectangle {
                 text: "OK"
                 color: "#7DD3FC"
                 font.family: "HKMC_FONT_B"
-                font.pixelSize: 24
+                font.pixelSize: fs(24)
             }
             MouseArea {
                 anchors.fill: parent
@@ -1103,13 +1118,14 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: cpSwitch.left; anchors.rightMargin: 24
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: "CarPlay Wireless"
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: cpApActive
@@ -1121,7 +1137,10 @@ Rectangle {
                                         : tr("Paused — tap to resume AP & iap2bt without reboot")))
                             color: cpWiredboot ? cWarn : cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 22
+                            font.pixelSize: fs(22)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1181,13 +1200,14 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: bootSwitch.left; anchors.rightMargin: 24
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("CarPlay auto-start on boot")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: cpShimLoaded
@@ -1195,7 +1215,10 @@ Rectangle {
                                   : tr("Booted without AAC shim: enable and reboot once for wireless audio")
                             color: cpShimLoaded ? cTextSub : cWarn
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 21
+                            font.pixelSize: fs(21)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1254,19 +1277,25 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: cpModeSegRow.left; anchors.rightMargin: 20
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("Wireless Mode")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
+                            height: 40; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                            elide: Text.ElideRight; width: parent.width
                         }
                         Text {
-                            text: tr("Choose CarPlay, Android Auto, or both (addioCable)")
+                            text: tr("CarPlay, Android Auto or both")
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 21
+                            font.pixelSize: fs(21)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1295,7 +1324,13 @@ Rectangle {
                                     text: modelData.label
                                     color: parent.sel ? "#FFFFFF" : cText
                                     font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 22
+                                    font.pixelSize: fs(22)
+                                    width: parent.width - 16
+                                    height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 19
                                 }
                                 MouseArea {
                                     id: cpModeMa; anchors.fill: parent
@@ -1331,6 +1366,7 @@ Rectangle {
                         spacing: 14
 
                         Text {
+                            id: evPackTitle
                             text: tr("EV Routing Battery (kWh)")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
@@ -1344,8 +1380,11 @@ Rectangle {
                                      ? tr("Auto (77.4 kWh E-GMP · 49 kWh Inster)")
                                      : tr("%1 kWh active — Apple Maps & Google Maps", cpEvPack))
                             color: cpEvPack === "off" ? cWarn : (cpEvPack === "auto" ? cTextSub : cAccent)
+                            width: parent.width - evPackTitle.width - 14
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 19
+                            font.pixelSize: fs(19)
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                         }
                     }
@@ -1379,7 +1418,11 @@ Rectangle {
                                     text: modelData.label
                                     color: parent.sel ? "#FFFFFF" : cText
                                     font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 20
+                                    font.pixelSize: fs(20)
+                                    width: parent.width - 16; height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 17
                                 }
                                 MouseArea {
                                     id: evPackMa; anchors.fill: parent
@@ -1419,14 +1462,18 @@ Rectangle {
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: tr("Connector profile for Maps charging stops")
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 20
+                            font.pixelSize: fs(20)
                             elide: Text.ElideRight
                             width: parent.width
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                         }
                     }
 
@@ -1454,7 +1501,11 @@ Rectangle {
                                     text: modelData.label
                                     color: parent.sel ? "#FFFFFF" : cText
                                     font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 20
+                                    font.pixelSize: fs(20)
+                                    width: parent.width - 16; height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 17
                                 }
                                 MouseArea {
                                     id: evPlugMa; anchors.fill: parent
@@ -1487,25 +1538,31 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: cpUltraSegRow.left; anchors.rightMargin: 16
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("CarPlay Climate & Car Page")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
+                            height: 40; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                            elide: Text.ElideRight; width: parent.width
                         }
                         Text {
                             text: cpUltraMode === "all"
-                                  ? tr("Full control — HVAC, seats, heated wheel, Car Page & volume")
+                                  ? tr("Full — climate, seats, wheel, Car Page, volume")
                                   : (cpUltraMode === "temp"
-                                     ? tr("Temperature control + live Car Page & volume")
+                                     ? tr("Temperature + live Car Page & volume")
                                      : (cpUltraMode === "read"
-                                        ? tr("Read-only — shows live climate, Car Page & volume")
+                                        ? tr("Read-only — climate, Car Page & volume")
                                         : tr("Disabled — standard CarPlay interface")))
                             color: cpUltraMode !== "off" ? cAccent : cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 20
+                            font.pixelSize: fs(20)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1535,7 +1592,13 @@ Rectangle {
                                     text: modelData.label
                                     color: parent.sel ? "#FFFFFF" : cText
                                     font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 20
+                                    font.pixelSize: fs(20)
+                                    width: parent.width - 16
+                                    height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 17
                                 }
                                 MouseArea {
                                     id: cpUltraMa; anchors.fill: parent
@@ -1568,21 +1631,27 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: cpStyleSegRow.left; anchors.rightMargin: 16
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("CarPlay Climate Style")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
+                            height: 40; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                            elide: Text.ElideRight; width: parent.width
                         }
                         Text {
                             text: cpUltraStyle === "ultra"
-                                  ? tr("Ultra — dedicated Climate & Vehicle apps (first time: Forget This Car on iPhone & re-pair)")
-                                  : tr("Classic — bottom climate bar & Car Page (works immediately without re-pairing)")
+                                  ? tr("Ultra — own apps (first: Forget This Car on iPhone, re-pair)")
+                                  : tr("Classic — bottom climate bar, no re-pairing")
                             color: cpUltraStyle === "ultra" ? cAccent : cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 20
+                            font.pixelSize: fs(20)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1610,7 +1679,13 @@ Rectangle {
                                     text: modelData.label
                                     color: parent.sel ? "#FFFFFF" : cText
                                     font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 20
+                                    font.pixelSize: fs(20)
+                                    width: parent.width - 16
+                                    height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 17
                                 }
                                 MouseArea {
                                     id: cpStyleMa; anchors.fill: parent
@@ -1643,25 +1718,31 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: cpDockSegRow.left; anchors.rightMargin: 16
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("CarPlay Dock Position")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
+                            height: 40; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                            elide: Text.ElideRight; width: parent.width
                         }
                         Text {
                             text: cpDockMode === "bottom"
-                                  ? tr("Bottom dock — status & app bar across bottom edge (reconnect CarPlay)")
+                                  ? tr("Bottom dock (reconnect CarPlay to apply)")
                                   : (cpDockMode === "side"
-                                     ? tr("Side dock — classic vertical bar on left/right edge (reconnect CarPlay)")
+                                     ? tr("Side dock (reconnect CarPlay to apply)")
                                      : (cpUltraMode !== "off"
-                                        ? tr("Auto — bottom dock active (shows climate temperatures)")
-                                        : tr("Auto — side dock (switches to bottom when CarPlay Climate is enabled)")))
+                                        ? tr("Auto — bottom dock (shows climate temps)")
+                                        : tr("Auto — side, or bottom with CarPlay Climate")))
                             color: cpDockMode !== "auto" ? cAccent : cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 20
+                            font.pixelSize: fs(20)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1690,7 +1771,13 @@ Rectangle {
                                     text: modelData.label
                                     color: parent.sel ? "#FFFFFF" : cText
                                     font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 20
+                                    font.pixelSize: fs(20)
+                                    width: parent.width - 16
+                                    height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 17
                                 }
                                 MouseArea {
                                     id: cpDockMa; anchors.fill: parent
@@ -1723,13 +1810,16 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: cpCornersSegRow.left; anchors.rightMargin: 16
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("CarPlay Display Corners")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
+                            height: 40; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                            elide: Text.ElideRight; width: parent.width
                         }
                         Text {
                             text: cpCornersMode === "square"
@@ -1737,7 +1827,10 @@ Rectangle {
                                   : tr("Rounded — stock iOS rounded corners")
                             color: cpCornersMode === "square" ? cAccent : cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 20
+                            font.pixelSize: fs(20)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1765,7 +1858,13 @@ Rectangle {
                                     text: modelData.label
                                     color: parent.sel ? "#FFFFFF" : cText
                                     font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 20
+                                    font.pixelSize: fs(20)
+                                    width: parent.width - 16
+                                    height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 17
                                 }
                                 MouseArea {
                                     id: cpCornersMa; anchors.fill: parent
@@ -1796,13 +1895,14 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: confSwitch.left; anchors.rightMargin: 24
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("Auto-confirm safety disclaimer")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: confirmSkipEnabled
@@ -1810,7 +1910,10 @@ Rectangle {
                                   : tr("Disabled — shows stock Confirm screen on boot")
                             color: confirmSkipEnabled ? cAccent : cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 21
+                            font.pixelSize: fs(21)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1868,13 +1971,14 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: fbSwitch.left; anchors.rightMargin: 24
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("Fast Boot (Navigation later)")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: fastBootEnabled
@@ -1882,7 +1986,10 @@ Rectangle {
                                   : tr("Disabled — stock boot order (waits for Navigation before Home)")
                             color: fastBootEnabled ? cAccent : cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 20
+                            font.pixelSize: fs(20)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -1940,13 +2047,14 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: otaSwitch.left; anchors.rightMargin: 24
-                        spacing: 3
+                        spacing: 0
 
                         Text {
                             text: tr("Block OTA Updates")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: otaEnabled
@@ -1954,7 +2062,10 @@ Rectangle {
                                   : tr("OTA allowed — Bluelink & SOS are never touched")
                             color: otaEnabled ? cTeal : cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 20
+                            font.pixelSize: fs(20)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -2012,13 +2123,14 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: sshSwitch.left; anchors.rightMargin: 24
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("SSH Access (Dropbear :%1)", sshPort)
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: sshRunning
@@ -2028,7 +2140,10 @@ Rectangle {
                                   : tr("SSH server stopped — also works alongside CarPlay AP")
                             color: sshRunning ? cAccent : cTextSub
                             font.family: sshRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                            font.pixelSize: 22
+                            font.pixelSize: fs(22)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -2086,13 +2201,14 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: wifiArrow.left; anchors.rightMargin: 24
-                        spacing: 4
+                        spacing: 0
 
                         Text {
                             text: tr("Wi-Fi Connections")
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 32
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: wifiConnected
@@ -2100,7 +2216,10 @@ Rectangle {
                                   : tr("Not connected — tap to scan Wi-Fi networks")
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 22
+                            font.pixelSize: fs(22)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                             elide: Text.ElideRight
                             width: parent.width
                         }
@@ -2172,13 +2291,14 @@ Rectangle {
                         Column {
                             width: parent.width - 112
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
+                            spacing: 0
 
                             Text {
                                 text: wifiConnected ? wifiSsid : tr("Wi-Fi disconnected")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_B"
                                 font.pixelSize: 30
+                                height: 38; verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight
                                 width: parent.width
                             }
@@ -2186,13 +2306,15 @@ Rectangle {
                                 text: wifiModeLabel()
                                 color: wifiConnected ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 24
+                                font.pixelSize: fs(24)
+                                height: 36; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: wifiIpv4 ? ("IP: " + wifiIpv4) : tr("No IP address")
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 22
+                                font.pixelSize: fs(22)
+                                height: 34; verticalAlignment: Text.AlignVCenter
                             }
                         }
                     }
@@ -2202,15 +2324,15 @@ Rectangle {
                         text: tr("SSH works alongside CarPlay AP. Pause CarPlay to join another Wi-Fi network without rebooting.")
                         color: cText
                         font.family: "HKMC_FONT_R"
-                        font.pixelSize: 21
-                        lineHeight: 1.2
+                        font.pixelSize: fs(21)
+                        lineHeightMode: Text.FixedHeight; lineHeight: 35
                         wrapMode: Text.WordWrap
                     }
 
                     // addioCable Cluster/HUD TBT Filter quick status & live toggle
                     Rectangle {
                         visible: cpInstalled
-                        width: parent.width; height: 76; radius: 14
+                        width: parent.width; height: 84; radius: 14
                         color: cCardBg
                         border.color: cpHudshimEnabled ? cAccent : cDividerStrong
                         border.width: 1
@@ -2219,18 +2341,21 @@ Rectangle {
                             anchors.left: parent.left; anchors.leftMargin: 18
                             anchors.right: hudBtn.left; anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
+                            spacing: 0
                             Text {
                                 text: tr("Cluster/HUD TBT Filter")
                                 color: cTextStrong
-                                font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                                font.family: "HKMC_FONT_B"; font.pixelSize: fs(22)
+                                height: 31; verticalAlignment: Text.AlignVCenter; width: parent.width
+                                fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
                             }
                             Text {
                                 text: cpHudshimEnabled
                                       ? (cpHudshimLoaded ? tr("Active (libhudshim loaded)") : tr("Enabled on next boot"))
                                       : tr("Pass-through (stock compass)")
                                 color: cTextSub
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 19
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(19); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                                height: 31; verticalAlignment: Text.AlignVCenter
                                 elide: Text.ElideRight; width: parent.width
                             }
                         }
@@ -2247,7 +2372,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: cpHudshimEnabled ? "ON" : "OFF"
                                 color: cpHudshimEnabled ? "#FFFFFF" : cText
-                                font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                                font.family: "HKMC_FONT_B"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                             }
                             MouseArea {
                                 id: hudMa; anchors.fill: parent
@@ -2288,7 +2413,13 @@ Rectangle {
                             text: tr("Wi-Fi Details")
                             color: detQMa.pressed ? cAccent : cText
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 26
+                            font.pixelSize: fs(26)
+                            width: parent.width - 16
+                            height: parent.height
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 23
                         }
                         MouseArea {
                             id: detQMa; anchors.fill: parent
@@ -2306,7 +2437,13 @@ Rectangle {
                             text: tr("Refresh|status")
                             color: refQMa.pressed ? cAccent : cText
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 26
+                            font.pixelSize: fs(26)
+                            width: parent.width - 16
+                            height: parent.height
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 23
                         }
                         MouseArea {
                             id: refQMa; anchors.fill: parent
@@ -2352,6 +2489,7 @@ Rectangle {
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 31
+                                height: 40; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: precondRunning
@@ -2359,9 +2497,12 @@ Rectangle {
                                       : tr("Off — trigger battery heating without setting a nav charger")
                                 color: precondRunning ? cWarn : cTextSub
                                 font.family: precondRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                font.pixelSize: 21
+                                font.pixelSize: fs(21)
                                 elide: Text.ElideRight
                                 width: parent.width
+                                height: 34; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                             }
                         }
 
@@ -2424,6 +2565,7 @@ Rectangle {
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 30
+                                height: 40; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: rcSeats !== "off"
@@ -2431,9 +2573,12 @@ Rectangle {
                                       : tr("Off — leave Bluelink remote climate stock")
                                 color: rcSeats !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 20
+                                font.pixelSize: fs(20)
                                 elide: Text.ElideRight
                                 width: parent.width
+                                height: 32; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                             }
                         }
 
@@ -2461,7 +2606,11 @@ Rectangle {
                                         text: modelData.label
                                         color: parent.sel ? "#FFFFFF" : cText
                                         font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                        font.pixelSize: 22
+                                        font.pixelSize: fs(22)
+                                        width: parent.width - 16; height: parent.height
+                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 19
                                     }
                                     MouseArea {
                                         id: rcLvlMa; anchors.fill: parent
@@ -2500,6 +2649,7 @@ Rectangle {
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 29
+                                height: 38; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: rcLogEnabled
@@ -2507,9 +2657,12 @@ Rectangle {
                                       : tr("Off — enable to inspect Bluelink remote climate events")
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 20
+                                font.pixelSize: fs(20)
                                 elide: Text.ElideRight
                                 width: parent.width
+                                height: 32; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                             }
                         }
 
@@ -2559,6 +2712,7 @@ Rectangle {
                             spacing: 14
 
                             Text {
+                                id: starTitle
                                 text: tr("Physical Star (★) Button")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
@@ -2566,10 +2720,13 @@ Rectangle {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - starTitle.width - 14
                                 text: starActionDesc(starKeyMode)
                                 color: starKeyMode !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 19
+                                font.pixelSize: fs(19)
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                                 elide: Text.ElideRight
                             }
                         }
@@ -2599,7 +2756,13 @@ Rectangle {
                                         text: modelData.label
                                         color: parent.sel ? "#FFFFFF" : cText
                                         font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                        font.pixelSize: 20
+                                        font.pixelSize: fs(20)
+                                        width: parent.width - 16
+                                        height: parent.height
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 17
                                     }
                                     MouseArea {
                                         id: starMa; anchors.fill: parent
@@ -2634,6 +2797,7 @@ Rectangle {
                             spacing: 14
 
                             Text {
+                                id: wheelTitle
                                 text: tr("Steering-Wheel Star (★) Button")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
@@ -2641,10 +2805,13 @@ Rectangle {
                             }
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - wheelTitle.width - 14
                                 text: starActionDesc(wheelKeyMode)
                                 color: wheelKeyMode !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 19
+                                font.pixelSize: fs(19)
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                                 elide: Text.ElideRight
                             }
                         }
@@ -2674,7 +2841,13 @@ Rectangle {
                                         text: modelData.label
                                         color: parent.sel ? "#FFFFFF" : cText
                                         font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                        font.pixelSize: 20
+                                        font.pixelSize: fs(20)
+                                        width: parent.width - 16
+                                        height: parent.height
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 17
                                     }
                                     MouseArea {
                                         id: wheelStarMa; anchors.fill: parent
@@ -2706,13 +2879,14 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left; anchors.leftMargin: 36
                             anchors.right: sbSwitch.left; anchors.rightMargin: 24
-                            spacing: 4
+                            spacing: 0
 
                             Text {
                                 text: tr("Status Bar Quick Buttons")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 30
+                                height: 40; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: statusBarEnabled
@@ -2722,7 +2896,10 @@ Rectangle {
                                       : tr("Disabled — stock Hyundai status bar")
                                 color: statusBarEnabled ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 20
+                                font.pixelSize: fs(20)
+                                height: 32; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                                 elide: Text.ElideRight
                                 width: parent.width
                             }
@@ -2786,6 +2963,7 @@ Rectangle {
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 30
+                                height: 40; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: evPanelEnabled
@@ -2795,9 +2973,12 @@ Rectangle {
                                       : tr("Disabled — stock Electricity Use panel")
                                 color: evPanelEnabled ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 20
+                                font.pixelSize: fs(20)
                                 elide: Text.ElideRight
                                 width: parent.width
+                                height: 32; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                             }
                         }
 
@@ -2858,6 +3039,7 @@ Rectangle {
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: 29
+                                height: 38; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: sliMode === "can4ae"
@@ -2869,9 +3051,12 @@ Rectangle {
                                             : tr("Off — stock EU UNECE speed limit warning on startup")))
                                 color: sliMode !== "off" ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 19
+                                font.pixelSize: fs(19)
                                 elide: Text.ElideRight
                                 width: parent.width
+                                height: 30; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                             }
                         }
 
@@ -2899,7 +3084,11 @@ Rectangle {
                                         text: modelData.label
                                         color: parent.sel ? "#FFFFFF" : cText
                                         font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                        font.pixelSize: 21
+                                        font.pixelSize: fs(21)
+                                        width: parent.width - 16; height: parent.height
+                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 18
                                     }
                                     MouseArea {
                                         id: sliMa; anchors.fill: parent
@@ -2924,7 +3113,11 @@ Rectangle {
                                     text: tr("Test")
                                     color: sliTestMa.pressed ? cAccent : cText
                                     font.family: "HKMC_FONT_R"
-                                    font.pixelSize: 21
+                                    font.pixelSize: fs(21)
+                                    width: parent.width - 16; height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 18
                                 }
                                 MouseArea {
                                     id: sliTestMa; anchors.fill: parent
@@ -2961,11 +3154,12 @@ Rectangle {
                         text: tr("Vehicle Services Status")
                         color: cTextStrong
                         font.family: "HKMC_FONT_B"
-                        font.pixelSize: 26
+                        font.pixelSize: fs(26)
+                        height: 38; verticalAlignment: Text.AlignVCenter
                     }
 
                     Rectangle {
-                        width: parent.width; height: evFeatures ? 298 : 222; radius: 14
+                        width: parent.width; height: evFeatures ? 274 : 200; radius: 14
                         color: cCardBg
                         border.color: cDividerStrong
                         border.width: 1
@@ -2974,7 +3168,7 @@ Rectangle {
                             anchors.fill: parent
                             anchors.leftMargin: 18; anchors.rightMargin: 18
                             anchors.topMargin: 13; anchors.bottomMargin: 13
-                            spacing: 6
+                            spacing: 4
 
                             Repeater {
                                 model: [
@@ -2992,7 +3186,7 @@ Rectangle {
                                         width: parent.width * 0.54
                                         text: modelData.k
                                         color: cTextSub
-                                        font.family: "HKMC_FONT_R"; font.pixelSize: 21
+                                        font.family: "HKMC_FONT_R"; font.pixelSize: fs(21); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17; height: 32; verticalAlignment: Text.AlignVCenter
                                         elide: Text.ElideRight
                                     }
                                     Text {
@@ -3001,7 +3195,10 @@ Rectangle {
                                         text: modelData.v
                                         color: modelData.hi ? cAccent : cTextStrong
                                         font.family: modelData.hi ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                        font.pixelSize: 21
+                                        font.pixelSize: fs(21)
+                                        height: 32; verticalAlignment: Text.AlignVCenter
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 17
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -3015,8 +3212,8 @@ Rectangle {
                         text: tr("Manual pre-conditioning sends CAN 0x4ED/0x0C7 frames (auto-stops after 30 min). Requires Battery conditioning mode ON in EV settings and pack < ~21 C.")
                         color: cText
                         font.family: "HKMC_FONT_R"
-                        font.pixelSize: 19
-                        lineHeight: 1.18
+                        font.pixelSize: 19  // no fs(): four lines just fit above the buttons
+                        lineHeightMode: Text.FixedHeight; lineHeight: 23
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -3037,7 +3234,13 @@ Rectangle {
                             text: tr("Open CarPlay")
                             color: cpFrontMa.pressed ? cAccent : cText
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 25
+                            font.pixelSize: fs(25)
+                            width: parent.width - 16
+                            height: parent.height
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 22
                         }
                         MouseArea {
                             id: cpFrontMa; anchors.fill: parent
@@ -3058,7 +3261,13 @@ Rectangle {
                             text: tr("Test Pop-up")
                             color: popTestMa.pressed ? cAccent : cText
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 25
+                            font.pixelSize: fs(25)
+                            width: parent.width - 16
+                            height: parent.height
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 22
                         }
                         MouseArea {
                             id: popTestMa; anchors.fill: parent
@@ -3111,7 +3320,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: tr("Refresh")
                                 color: dRefMa.pressed ? cAccent : cText
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 25
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(25); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 22
                             }
                             MouseArea {
                                 id: dRefMa; anchors.fill: parent
@@ -3129,7 +3338,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: wifiMode === "ap" ? tr("Stop CarPlay AP") : tr("Disconnect Wi-Fi")
                                 color: cDanger
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 25
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(25); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 22
                             }
                             MouseArea {
                                 id: dDiscMa; anchors.fill: parent
@@ -3177,19 +3386,23 @@ Rectangle {
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left; anchors.right: parent.right
-                                spacing: 2
+                                spacing: 0
 
                                 Text {
                                     text: modelData.k
                                     color: cTextSub
                                     font.family: "HKMC_FONT_R"
-                                    font.pixelSize: 22
+                                    font.pixelSize: fs(22)
+                                    height: 32; verticalAlignment: Text.AlignVCenter
                                 }
                                 Text {
                                     text: modelData.v
                                     color: modelData.accent && wifiConnected ? cAccent : cTextStrong
                                     font.family: modelData.accent ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 27
+                                    font.pixelSize: fs(27)
+                                    height: 38; verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 17
                                     elide: Text.ElideRight
                                     width: parent.width
                                 }
@@ -3245,7 +3458,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: showSavedOnly ? tr("Show Scan") : (tr("Saved (%1)", savedModel.count))
                                 color: showSavedOnly ? cAccent : cText
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 24
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                             }
                             MouseArea {
                                 id: svTogMa; anchors.fill: parent
@@ -3262,7 +3475,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: tr("+ Add Manually")
                                 color: manMa.pressed ? cAccent : cText
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 24
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                             }
                             MouseArea {
                                 id: manMa; anchors.fill: parent
@@ -3277,7 +3490,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: scanInProgress ? tr("Scanning...") : tr("Scan")
                                 color: "#FFFFFF"
-                                font.family: "HKMC_FONT_B"; font.pixelSize: 25
+                                font.family: "HKMC_FONT_B"; font.pixelSize: fs(25); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 22
                             }
                             MouseArea {
                                 id: scanMa; anchors.fill: parent
@@ -3305,16 +3518,18 @@ Rectangle {
                         anchors.left: parent.left; anchors.leftMargin: 24
                         anchors.right: stopApBtn.left; anchors.rightMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 4
+                        spacing: 0
                         Text {
                             text: tr("CarPlay AP active on wlan0 (%1)", cpApSsid)
                             color: cTextStrong
-                            font.family: "HKMC_FONT_B"; font.pixelSize: 26
+                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(26)
+                            height: 38; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: tr("Pause CarPlay AP to scan and join a Wi-Fi network (no reboot).")
                             color: cTextSub
-                            font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                            font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                            height: 34; verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight; width: parent.width
                         }
                     }
@@ -3329,7 +3544,7 @@ Rectangle {
                             anchors.centerIn: parent
                             text: tr("Pause AP & Scan Wi-Fi")
                             color: "#FFFFFF"
-                            font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                         }
                         MouseArea {
                             id: stopApScanMa; anchors.fill: parent
@@ -3390,7 +3605,7 @@ Rectangle {
                             anchors.left: sigBarsRow.right; anchors.leftMargin: 24
                             anchors.right: rowBtns.left; anchors.rightMargin: 18
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
+                            spacing: 0
                             Row {
                                 width: parent.width
                                 clip: true
@@ -3403,27 +3618,29 @@ Rectangle {
                                     color: netRow.isCurrent ? cAccent : cTextStrong
                                     font.family: netRow.isCurrent ? "HKMC_FONT_B" : "HKMC_FONT_R"
                                     font.pixelSize: 31
+                                    height: 40; verticalAlignment: Text.AlignVCenter
                                 }
                                 Rectangle {
                                     visible: netRow.isCurrent
                                     width: 132; height: 30; radius: 15
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: "transparent"; border.color: cTeal; border.width: 2
-                                    Text { anchors.centerIn: parent; text: tr("Connected"); color: cTeal; font.family: "HKMC_FONT_B"; font.pixelSize: 18 }
+                                    Text { anchors.centerIn: parent; text: tr("Connected"); color: cTeal; font.family: "HKMC_FONT_B"; font.pixelSize: fs(18); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 16 }
                                 }
                                 Rectangle {
                                     visible: !netRow.isCurrent && netRow.isSaved
                                     width: 108; height: 30; radius: 15
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: "transparent"; border.color: cAccent; border.width: 1
-                                    Text { anchors.centerIn: parent; text: tr("Saved"); color: cAccent; font.family: "HKMC_FONT_R"; font.pixelSize: 18 }
+                                    Text { anchors.centerIn: parent; text: tr("Saved"); color: cAccent; font.family: "HKMC_FONT_R"; font.pixelSize: fs(18); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 16 }
                                 }
                             }
                             Text {
                                 text: (model.bands ? model.bands : bandLabel(model.freq_mhz)) + " (ch " + model.channel + ")  ·  " + model.security + "  ·  " + model.signal_dbm + " dBm"
                                 color: model.security === "WPA3-SAE" ? cWarn : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 22
+                                font.pixelSize: fs(22)
+                                height: 34; verticalAlignment: Text.AlignVCenter
                             }
                         }
 
@@ -3439,7 +3656,7 @@ Rectangle {
                                 color: pwdMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: pwdMa.pressed ? cAccent : cBtnBorder
                                 border.width: 1
-                                Text { anchors.centerIn: parent; text: "Password"; color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 22 }
+                                Text { anchors.centerIn: parent; text: "Password"; color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19 }
                                 MouseArea {
                                     id: pwdMa; anchors.fill: parent
                                     onClicked: { playBeep(); openPasswordKeyboard(model.ssid); }
@@ -3457,7 +3674,7 @@ Rectangle {
                                     anchors.centerIn: parent
                                     text: netRow.isCurrent ? tr("Disconnect") : (model.security === "OPEN" || netRow.isSaved ? tr("Connect") : tr("Connect..."))
                                     color: netRow.isCurrent ? cDanger : (model.security === "WPA3-SAE" ? cWarn : cAccent)
-                                    font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                                    font.family: "HKMC_FONT_B"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                                 }
                                 MouseArea {
                                     id: connMa; anchors.fill: parent
@@ -3495,7 +3712,13 @@ Rectangle {
                         text: tr("No networks found. Tap 'Scan' to search nearby Wi-Fi.")
                         color: cTextSub
                         font.family: "HKMC_FONT_R"
-                        font.pixelSize: 26
+                        font.pixelSize: fs(26)
+                        width: parent.width - 16
+                        height: parent.height
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: 23
                     }
                 }
 
@@ -3519,7 +3742,7 @@ Rectangle {
                             anchors.left: parent.left; anchors.leftMargin: 12
                             anchors.right: svBtns.left; anchors.rightMargin: 18
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
+                            spacing: 0
                             Text {
                                 width: parent.width
                                 elide: Text.ElideRight
@@ -3527,10 +3750,12 @@ Rectangle {
                                 text: model.ssid
                                 color: savedRow.isCurrent ? cAccent : cTextStrong
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 31
+                                height: 40; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: tr("Security: %1", model.security) + (model.has_psk ? tr(" · Saved password") : tr(" · Open network"))
-                                color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                                color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: fs(22)
+                                height: 34; verticalAlignment: Text.AlignVCenter
                             }
                         }
 
@@ -3544,7 +3769,7 @@ Rectangle {
                                 width: 165; height: 58; radius: 12
                                 color: fgtMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: cBtnBorder; border.width: 1
-                                Text { anchors.centerIn: parent; text: tr("Forget"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: 23 }
+                                Text { anchors.centerIn: parent; text: tr("Forget"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: fs(23); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 20 }
                                 MouseArea {
                                     id: fgtMa; anchors.fill: parent
                                     onClicked: {
@@ -3568,7 +3793,7 @@ Rectangle {
                                     anchors.centerIn: parent
                                     text: savedRow.isCurrent ? tr("Connected") : tr("Connect")
                                     color: savedRow.isCurrent ? cTeal : cAccent
-                                    font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                                    font.family: "HKMC_FONT_B"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                                 }
                                 MouseArea {
                                     id: scMa; anchors.fill: parent
@@ -3588,7 +3813,7 @@ Rectangle {
                         anchors.centerIn: parent
                         visible: savedModel.count === 0
                         text: tr("No saved networks yet. Connect to a Wi-Fi network to save it.")
-                        color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 26
+                        color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: fs(26); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 23
                     }
                 }
             }
@@ -3629,7 +3854,13 @@ Rectangle {
                                 text: modelData.title
                                 color: parent.active ? "#FFFFFF" : cText
                                 font.family: parent.active ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                font.pixelSize: 23
+                                font.pixelSize: fs(23)
+                                width: parent.width - 16
+                                height: parent.height
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 16
                             }
                             MouseArea {
                                 id: tsMa; anchors.fill: parent
@@ -3651,7 +3882,7 @@ Rectangle {
                     visible: canLogRunning
                     anchors.right: parent.right; anchors.rightMargin: 32
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 220; height: 42; radius: 21
+                    width: 250; height: 42; radius: 21
                     color: cCardBg
                     border.color: cDanger; border.width: 1
 
@@ -3662,7 +3893,7 @@ Rectangle {
                         Text {
                             text: "CAN REC · " + canLogLines
                             color: cDanger
-                            font.family: "HKMC_FONT_B"; font.pixelSize: 21
+                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(21)
                         }
                     }
                 }
@@ -3699,7 +3930,7 @@ Rectangle {
                                 anchors.left: parent.left; anchors.leftMargin: 24
                                 anchors.right: logSizeTxt.left; anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                spacing: 2
+                                spacing: 0
 
                                 Text {
                                     width: parent.width
@@ -3708,13 +3939,17 @@ Rectangle {
                                     text: model.name
                                     color: parent.parent.sel ? cAccent : cTextStrong
                                     font.family: parent.parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 23
+                                    font.pixelSize: fs(23)
+                                    height: 34; verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 23
                                 }
                                 Text {
                                     text: model.group.toUpperCase()
                                     color: cTextSub
                                     font.family: "HKMC_FONT_R"
-                                    font.pixelSize: 17
+                                    font.pixelSize: fs(17)
+                                    height: 27; verticalAlignment: Text.AlignVCenter
                                 }
                             }
 
@@ -3725,7 +3960,7 @@ Rectangle {
                                 text: formatBytes(model.size)
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 19
+                                font.pixelSize: fs(19)
                             }
 
                             Rectangle {
@@ -3746,7 +3981,7 @@ Rectangle {
                             anchors.centerIn: parent
                             visible: logsModel.count === 0
                             text: tr("No logs found.")
-                            color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 24
+                            color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                         }
                     }
                 }
@@ -3770,7 +4005,7 @@ Rectangle {
                             textFormat: Text.PlainText
                             text: selectedLogName.length ? (selectedLogName + (selectedLogTruncated ? tr(" (last 24 KB)") : "")) : tr("Select a log file")
                             color: cTextStrong
-                            font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(24); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 24
                         }
 
                         Row {
@@ -3783,7 +4018,7 @@ Rectangle {
                                 width: 132; height: 48; radius: 10
                                 color: logRefMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: cBtnBorder; border.width: 1
-                                Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                                Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: fs(21); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18 }
                                 MouseArea {
                                     id: logRefMa; anchors.fill: parent
                                     onClicked: { playBeep(); fetchLogsList(true); }
@@ -3795,7 +4030,7 @@ Rectangle {
                                 width: 130; height: 48; radius: 10
                                 color: logDelMa.pressed ? cBtnPressed : cBtnBg
                                 border.color: cBtnBorder; border.width: 1
-                                Text { anchors.centerIn: parent; text: tr("Delete"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                                Text { anchors.centerIn: parent; text: tr("Delete"); color: cDanger; font.family: "HKMC_FONT_R"; font.pixelSize: fs(21); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18 }
                                 MouseArea {
                                     id: logDelMa; anchors.fill: parent
                                     onClicked: {
@@ -3812,7 +4047,7 @@ Rectangle {
                             Rectangle {
                                 width: 218; height: 48; radius: 10
                                 color: logExpMa.pressed ? "#0089C2" : cAccent
-                                Text { anchors.centerIn: parent; text: tr("Export All to USB"); color: "#FFFFFF"; font.family: "HKMC_FONT_B"; font.pixelSize: 21 }
+                                Text { anchors.centerIn: parent; text: tr("Export All to USB"); color: "#FFFFFF"; font.family: "HKMC_FONT_B"; font.pixelSize: fs(21); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 16 }
                                 MouseArea {
                                     id: logExpMa; anchors.fill: parent
                                     onClicked: {
@@ -3851,7 +4086,7 @@ Rectangle {
                                 text: logLoading ? tr("Loading...") : selectedLogContent
                                 color: cText
                                 font.family: monoFont.name.length ? monoFont.name : "monospace"
-                                font.pixelSize: 18
+                                font.pixelSize: fs(18)
                             }
                         }
                     }
@@ -3878,21 +4113,25 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left; anchors.leftMargin: 32
                             anchors.right: canSwitch.left; anchors.rightMargin: 20
-                            spacing: 4
+                            spacing: 0
 
                             Text {
                                 text: tr("CAN Bus Logging")
                                 color: cTextStrong
                                 font.family: "HKMC_FONT_R"; font.pixelSize: 30
+                                height: 40; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: canLogRunning
                                       ? (canLogFile + " · " + tr("%1 lines (%2)", canLogLines, formatBytes(canLogSize)))
-                                      : tr("Off — captures TX/RX/SIG from DLT trace (40 MB cap)")
+                                      : tr("Off — records the DLT trace (max 40 MB)")
                                 color: canLogRunning ? cDanger : cTextSub
                                 font.family: canLogRunning ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                font.pixelSize: 20
-                                elide: Text.ElideRight; width: parent.width
+                                font.pixelSize: fs(20)
+                                height: 32; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
+                                elide: Text.ElideMiddle; width: parent.width
                             }
                         }
 
@@ -3952,7 +4191,8 @@ Rectangle {
                             Text {
                                 text: tr("Drop Event Marker (MARK)")
                                 color: cTextStrong
-                                font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                                font.family: "HKMC_FONT_B"; font.pixelSize: fs(24)
+                                height: 36; verticalAlignment: Text.AlignVCenter
                             }
 
                             Grid {
@@ -3973,7 +4213,7 @@ Rectangle {
                                             anchors.centerIn: parent
                                             text: "MARK: " + modelData
                                             color: canLogRunning ? cAccent : cTextSub
-                                            font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                                         }
                                         MouseArea {
                                             id: mkMa; anchors.fill: parent
@@ -4001,7 +4241,7 @@ Rectangle {
                                     anchors.centerIn: parent
                                     text: tr("+ Custom Marker (Keyboard)")
                                     color: canLogRunning ? cTextStrong : cTextSub
-                                    font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                                    font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                                 }
                                 MouseArea {
                                     id: mkCustMa; anchors.fill: parent
@@ -4025,7 +4265,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: tr("Export CAN Captures & Logs to USB")
                                 color: "#FFFFFF"
-                                font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                                font.family: "HKMC_FONT_B"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                             }
                             MouseArea {
                                 id: canExpMa; anchors.fill: parent
@@ -4051,7 +4291,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             text: tr("Live Preview (can-log.log)")
                             color: cTextStrong
-                            font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(24)
                         }
                         Rectangle {
                             anchors.right: parent.right; anchors.rightMargin: 24
@@ -4059,7 +4299,7 @@ Rectangle {
                             width: 150; height: 46; radius: 10
                             color: canRefMa.pressed ? cBtnPressed : cBtnBg
                             border.color: cBtnBorder; border.width: 1
-                            Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 21 }
+                            Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: fs(21); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18 }
                             MouseArea {
                                 id: canRefMa; anchors.fill: parent
                                 onClicked: { playBeep(); fetchStatus(); refreshCanPreview(); }
@@ -4090,7 +4330,7 @@ Rectangle {
                                 text: canPreviewText
                                 color: cText
                                 font.family: monoFont.name.length ? monoFont.name : "monospace"
-                                font.pixelSize: 18
+                                font.pixelSize: fs(18)
                             }
                         }
                     }
@@ -4116,7 +4356,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             text: tr("Scripts on USB Stick")
                             color: cTextStrong
-                            font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(24)
                         }
                         Rectangle {
                             anchors.right: parent.right; anchors.rightMargin: 20
@@ -4124,7 +4364,7 @@ Rectangle {
                             width: 150; height: 46; radius: 10
                             color: usbScanMa.pressed ? cBtnPressed : cBtnBg
                             border.color: cBtnBorder; border.width: 1
-                            Text { anchors.centerIn: parent; text: tr("Rescan USB"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+                            Text { anchors.centerIn: parent; text: tr("Rescan USB"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: fs(20); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17 }
                             MouseArea {
                                 id: usbScanMa; anchors.fill: parent
                                 onClicked: { playBeep(); fetchUsbFiles(); showToast(tr("USB drives rescanned."), false); }
@@ -4148,7 +4388,7 @@ Rectangle {
                                 anchors.left: parent.left; anchors.leftMargin: 28
                                 anchors.right: usbSzTxt.left; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                spacing: 3
+                                spacing: 0
 
                                 Text {
                                     width: parent.width
@@ -4157,7 +4397,10 @@ Rectangle {
                                     text: model.name
                                     color: parent.parent.sel ? cAccent : cTextStrong
                                     font.family: parent.parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 25
+                                    font.pixelSize: fs(25)
+                                    height: 36; verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 25
                                 }
                                 Text {
                                     width: parent.width
@@ -4165,7 +4408,8 @@ Rectangle {
                                     textFormat: Text.PlainText
                                     text: model.mount
                                     color: cTextSub
-                                    font.family: "HKMC_FONT_R"; font.pixelSize: 18
+                                    font.family: "HKMC_FONT_R"; font.pixelSize: fs(18); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                                    height: 29; verticalAlignment: Text.AlignVCenter
                                 }
                             }
 
@@ -4175,7 +4419,7 @@ Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: formatBytes(model.size)
                                 color: cTextSub
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 19
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(19)
                             }
 
                             Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; height: 1; color: cDivider }
@@ -4199,7 +4443,7 @@ Rectangle {
                             wrapMode: Text.WordWrap
                             visible: usbFilesModel.count === 0
                             text: tr("No .sh scripts found on /media/usb.\nInsert a USB stick and tap 'Rescan USB'.")
-                            color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: 23
+                            color: cTextSub; font.family: "HKMC_FONT_R"; font.pixelSize: fs(23)
                         }
                     }
                 }
@@ -4222,7 +4466,7 @@ Rectangle {
                             anchors.left: parent.left; anchors.leftMargin: 20
                             anchors.right: usbExecBtn.left; anchors.rightMargin: 16
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 4
+                            spacing: 0
 
                             Text {
                                 width: parent.width
@@ -4230,15 +4474,17 @@ Rectangle {
                                 textFormat: Text.PlainText
                                 text: selectedUsbName.length ? selectedUsbName : tr("No script selected")
                                 color: cTextStrong
-                                font.family: "HKMC_FONT_B"; font.pixelSize: 25
+                                font.family: "HKMC_FONT_B"; font.pixelSize: fs(25); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                                height: 37; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 width: parent.width
                                 elide: Text.ElideMiddle
                                 textFormat: Text.PlainText
-                                text: selectedUsbPath.length ? (selectedUsbPath + "  (" + formatBytes(selectedUsbSize) + ")") : tr("Copied to /rw_data/ioniqapp/run (bypasses FAT noexec) and executed as root")
+                                text: selectedUsbPath.length ? (selectedUsbPath + "  (" + formatBytes(selectedUsbSize) + ")") : tr("Copied to the head unit, then run as root")
                                 color: cTextSub
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 19
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(19); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                                height: 31; verticalAlignment: Text.AlignVCenter
                             }
                         }
 
@@ -4252,7 +4498,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: tr("Run as root")
                                 color: "#FFFFFF"
-                                font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                                font.family: "HKMC_FONT_B"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                             }
                             MouseArea {
                                 id: usbExecMa; anchors.fill: parent
@@ -4283,7 +4529,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             text: tr("Last Execution Output (usb-run.log)")
                             color: cTextStrong
-                            font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(22)
                         }
                         Rectangle {
                             anchors.right: parent.right
@@ -4291,7 +4537,7 @@ Rectangle {
                             width: 150; height: 40; radius: 10
                             color: usbOutRefMa.pressed ? cBtnPressed : cBtnBg
                             border.color: cBtnBorder; border.width: 1
-                            Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: 20 }
+                            Text { anchors.centerIn: parent; text: tr("Refresh"); color: cText; font.family: "HKMC_FONT_R"; font.pixelSize: fs(20); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17 }
                             MouseArea {
                                 id: usbOutRefMa; anchors.fill: parent
                                 onClicked: { playBeep(); refreshUsbRunOutput(); }
@@ -4322,7 +4568,7 @@ Rectangle {
                                 text: usbRunOutput
                                 color: cText
                                 font.family: monoFont.name.length ? monoFont.name : "monospace"
-                                font.pixelSize: 18
+                                font.pixelSize: fs(18)
                             }
                         }
                     }
@@ -4372,7 +4618,7 @@ Rectangle {
                             anchors.left: blRadio.right; anchors.leftMargin: 22
                             anchors.right: parent.right; anchors.rightMargin: 24
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 2
+                            spacing: 0
 
                             Text {
                                 width: parent.width
@@ -4380,7 +4626,10 @@ Rectangle {
                                 text: tr(modelData.label)
                                 color: parent.parent.sel ? cAccent : cTextStrong
                                 font.family: parent.parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                font.pixelSize: 27
+                                font.pixelSize: fs(27)
+                                height: 38; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                             }
                             Text {
                                 width: parent.width
@@ -4395,7 +4644,10 @@ Rectangle {
                                       : modelData.sub
                                 color: (parent.parent.isUsbRow && parent.parent.usbAvail) ? cTeal : cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 19
+                                font.pixelSize: fs(19)
+                                height: 30; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
                             }
                         }
 
@@ -4435,7 +4687,8 @@ Rectangle {
                             text: tr("Boot Logo & Splash Animation")
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"
-                            font.pixelSize: 27
+                            font.pixelSize: fs(27)
+                            height: 38; verticalAlignment: Text.AlignVCenter
                         }
 
                         Rectangle {
@@ -4463,7 +4716,7 @@ Rectangle {
                                             width: parent.width * 0.48
                                             text: modelData.k
                                             color: cTextSub
-                                            font.family: "HKMC_FONT_R"; font.pixelSize: 21
+                                            font.family: "HKMC_FONT_R"; font.pixelSize: fs(21); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17; height: 34; verticalAlignment: Text.AlignVCenter
                                             elide: Text.ElideRight
                                         }
                                         Text {
@@ -4473,7 +4726,10 @@ Rectangle {
                                             text: modelData.v
                                             color: modelData.hi ? cAccent : cTextStrong
                                             font.family: modelData.hi ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                            font.pixelSize: 21
+                                            font.pixelSize: fs(21)
+                                            height: 34; verticalAlignment: Text.AlignVCenter
+                                            fontSizeMode: Text.HorizontalFit
+                                            minimumPixelSize: 17
                                             elide: Text.ElideMiddle
                                         }
                                     }
@@ -4486,8 +4742,8 @@ Rectangle {
                             text: tr("Overrides /app/bin/hyundaiENew.mp4 via read-only bind-mount before ApplicationLauncher (zero writes to '/'). Custom USB .mp4 files are header-validated (< 50 MB) and staged on tmpfs.")
                             color: cText
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 18
-                            lineHeight: 1.2
+                            font.pixelSize: fs(18)
+                            lineHeightMode: Text.FixedHeight; lineHeight: 28
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -4505,7 +4761,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: tr("Import USB .mp4")
                                 color: "#FFFFFF"
-                                font.family: "HKMC_FONT_B"; font.pixelSize: 22
+                                font.family: "HKMC_FONT_B"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                             }
                             MouseArea {
                                 id: blUsbMa; anchors.fill: parent
@@ -4527,7 +4783,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: tr("Scan USB")
                                 color: cText
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                             }
                             MouseArea {
                                 id: blRefMa; anchors.fill: parent
@@ -4543,7 +4799,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 text: tr("Restore Stock")
                                 color: bootLogoPreset !== "stock" ? cDanger : cText
-                                font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                                font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                             }
                             MouseArea {
                                 id: blResMa; anchors.fill: parent
@@ -4574,14 +4830,14 @@ Rectangle {
 
                 // Section Title
                 Item {
-                    width: parent.width; height: 76
+                    width: parent.width; height: 72
                     Text {
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.verticalCenter: parent.verticalCenter
                         text: tr("Language / Lingua")
                         color: cTextSub
                         font.family: "HKMC_FONT_B"
-                        font.pixelSize: 26
+                        font.pixelSize: fs(26)
                     }
                     Rectangle {
                         anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
@@ -4631,13 +4887,15 @@ Rectangle {
                                 text: modelData.name
                                 color: langRow.selected ? cAccent : cTextStrong
                                 font.family: langRow.selected ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                font.pixelSize: 27
+                                font.pixelSize: fs(27)
+                                height: 36; verticalAlignment: Text.AlignVCenter
                             }
                             Text {
                                 text: modelData.hint
                                 color: cTextSub
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 18
+                                font.pixelSize: fs(18)
+                                height: 28; verticalAlignment: Text.AlignVCenter
                             }
                         }
 
@@ -4670,14 +4928,18 @@ Rectangle {
                             color: cTextStrong
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: 30
+                            height: 40; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: vehicleTypeLabel(vehicleType)
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 21
+                            font.pixelSize: fs(21)
                             elide: Text.ElideRight
                             width: parent.width
+                            height: 34; verticalAlignment: Text.AlignVCenter
+                            fontSizeMode: Text.HorizontalFit
+                            minimumPixelSize: 17
                         }
                     }
 
@@ -4704,7 +4966,11 @@ Rectangle {
                                     text: modelData.label
                                     color: parent.sel ? "#FFFFFF" : cText
                                     font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                    font.pixelSize: 22
+                                    font.pixelSize: fs(22)
+                                    width: parent.width - 16; height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit
+                                    minimumPixelSize: 19
                                 }
                                 MouseArea {
                                     id: vehicleMa; anchors.fill: parent
@@ -4735,25 +5001,30 @@ Rectangle {
                         anchors.left: parent.left; anchors.leftMargin: 36
                         anchors.right: parent.right; anchors.rightMargin: 36
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 6
+                        spacing: 3
 
                         Text {
                             text: tr("System Information")
                             color: cTextStrong
                             font.family: "HKMC_FONT_B"
                             font.pixelSize: 28
+                            height: 32; verticalAlignment: Text.AlignVCenter
                         }
                         Text {
                             text: "IONIQ Control v2.7  ·  " + (sysFwVersion ? sysFwVersion : "Gen5W_L") + "  ·  Host: " + sysHostname
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 23
+                            font.pixelSize: fs(23)
+                            height: 32; verticalAlignment: Text.AlignVCenter
+                            width: parent.width; elide: Text.ElideRight
+                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
                         }
                         Text {
                             text: tr("Active theme: %1", isDay ? tr("Day (automatic)") : tr("Night (automatic)")) + "  ·  Backend: " + (backendOnline ? "127.0.0.1:8787 OK" : "Offline")
                             color: cTextSub
                             font.family: "HKMC_FONT_R"
-                            font.pixelSize: 22
+                            font.pixelSize: fs(22)
+                            height: 32; verticalAlignment: Text.AlignVCenter
                         }
                     }
                 }
@@ -4770,16 +5041,17 @@ Rectangle {
                 x: 951; y: 0; width: 589; height: parent.height
 
                 Column {
-                    anchors.top: parent.top; anchors.topMargin: 36
+                    anchors.top: parent.top; anchors.topMargin: 22
                     anchors.left: parent.left; anchors.leftMargin: 36
                     anchors.right: parent.right; anchors.rightMargin: 36
-                    spacing: 18
+                    spacing: 12
 
                     Text {
                         text: tr("App Preferences")
                         color: cTextStrong
                         font.family: "HKMC_FONT_B"
                         font.pixelSize: 30
+                        height: 40; verticalAlignment: Text.AlignVCenter
                     }
 
                     Text {
@@ -4787,8 +5059,8 @@ Rectangle {
                         text: tr("Select the display language for IONIQ Control.\n\nYour preference is saved in /rw_data/ioniqapp/settings.conf, applies immediately to all screens and the touch keyboard, and persists across reboots.")
                         color: cText
                         font.family: "HKMC_FONT_R"
-                        font.pixelSize: 23
-                        lineHeight: 1.28
+                        font.pixelSize: fs(23)
+                        lineHeightMode: Text.FixedHeight; lineHeight: 37
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -4814,6 +5086,7 @@ Rectangle {
             id: touchKb
             isDay: appRoot.isDay
             lang: appRoot.appLang
+            smallScreen: appRoot.smallScreen
             x: 36; y: 104
             width: 1848
             height: 598
@@ -4869,7 +5142,7 @@ Rectangle {
         MouseArea { anchors.fill: parent; onClicked: {} }
 
         Rectangle {
-            width: 820; height: 320; radius: 18
+            width: 820; height: rebootCol.height + 68; radius: 18
             anchors.centerIn: parent
             anchors.verticalCenterOffset: 35
             color: cBg
@@ -4877,20 +5150,23 @@ Rectangle {
             border.width: 2
 
             Column {
-                anchors.fill: parent
+                id: rebootCol
+                anchors.top: parent.top; anchors.left: parent.left; anchors.right: parent.right
                 anchors.margins: 34
-                spacing: 20
+                spacing: 18
 
                 Text {
                     text: tr("Reboot head unit?")
                     color: cTextStrong
                     font.family: "HKMC_FONT_B"; font.pixelSize: 34
+                    height: 46; verticalAlignment: Text.AlignVCenter
                 }
                 Text {
                     width: parent.width
                     text: tr("The head unit will perform a clean reboot. Normally not required to switch between Wireless CarPlay, Wi-Fi and SSH.")
                     color: cText
-                    font.family: "HKMC_FONT_R"; font.pixelSize: 25
+                    font.family: "HKMC_FONT_R"; font.pixelSize: fs(25)
+                    lineHeightMode: Text.FixedHeight; lineHeight: 38
                     wrapMode: Text.WordWrap
                 }
 
@@ -4959,7 +5235,7 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: tr("Running on head unit...")
                     color: cAccent
-                    font.family: "HKMC_FONT_R"; font.pixelSize: 23
+                    font.family: "HKMC_FONT_R"; font.pixelSize: fs(23)
                 }
             }
         }

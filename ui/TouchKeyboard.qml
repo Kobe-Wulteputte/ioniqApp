@@ -1,5 +1,6 @@
 import QtQuick 2.3
 import "I18n.js" as I18n
+import "Vehicle.js" as Vehicle
 
 /*
  * TouchKeyboard.qml - OOTB Hyundai Gen5W eco3.0 styled automotive touch keyboard (1920x720).
@@ -11,6 +12,8 @@ Rectangle {
     property bool isDay: true
     property string lang: "en"
     function t(text) { return I18n.translate(lang, text, []); }
+    property bool smallScreen: false
+    function fs(px) { return Vehicle.fontSize(px, smallScreen); }
 
     property string cBg:          isDay ? "#EAEEF1" : "#151B22"
     property string cBorder:      isDay ? "#C2CCD3" : "#2D3946"
@@ -144,12 +147,13 @@ Rectangle {
             Column {
                 width: 390
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
+                spacing: 0
                 Text {
                     text: kbRoot.title
                     color: cText
                     font.family: "HKMC_FONT_B"
                     font.pixelSize: 28
+                    height: 36; verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                     width: parent.width
                 }
@@ -157,7 +161,10 @@ Rectangle {
                     text: kbRoot.subtitle
                     color: cAccent
                     font.family: "HKMC_FONT_R"
-                    font.pixelSize: 22
+                    font.pixelSize: fs(22)
+                    height: 34; verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 22
                     elide: Text.ElideRight
                     width: parent.width
                     visible: kbRoot.subtitle.length > 0
@@ -197,7 +204,7 @@ Rectangle {
                           : (kbRoot.text.length + "/" + kbRoot.maxLength)
                     color: (kbRoot.text.length > 0 && !kbRoot.isValidInput()) ? "#D97706" : cTextSub
                     font.family: "HKMC_FONT_R"
-                    font.pixelSize: 20
+                    font.pixelSize: fs(20)
                 }
             }
 
@@ -216,7 +223,13 @@ Rectangle {
                     text: kbRoot.showPassword ? t("Hide") : t("Show")
                     color: kbRoot.showPassword ? cAccent : cText
                     font.family: "HKMC_FONT_R"
-                    font.pixelSize: 24
+                    font.pixelSize: fs(24)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 21
                 }
                 MouseArea {
                     id: showMouse
@@ -239,7 +252,13 @@ Rectangle {
                     text: t("Clear")
                     color: cText
                     font.family: "HKMC_FONT_R"
-                    font.pixelSize: 24
+                    font.pixelSize: fs(24)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 21
                 }
                 MouseArea {
                     id: clrMouse
@@ -306,7 +325,13 @@ Rectangle {
                     text: kbRoot.capsLock ? "CAPS ON" : (kbRoot.shifted ? t("Shift 1x") : t("Shift"))
                     color: (kbRoot.shifted || kbRoot.capsLock) && !kbRoot.symbolMode ? cAccent : cText
                     font.family: kbRoot.capsLock ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                    font.pixelSize: 25
+                    font.pixelSize: fs(25)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 22
                 }
                 MouseArea {
                     id: shiftMa
@@ -342,7 +367,13 @@ Rectangle {
                     text: kbRoot.symbolMode ? "ABC" : "!@# 123"
                     color: kbRoot.symbolMode ? cAccent : cText
                     font.family: "HKMC_FONT_R"
-                    font.pixelSize: 25
+                    font.pixelSize: fs(25)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 22
                 }
                 MouseArea {
                     id: symMa
@@ -364,7 +395,13 @@ Rectangle {
                     text: t("Space")
                     color: cTextSub
                     font.family: "HKMC_FONT_R"
-                    font.pixelSize: 25
+                    font.pixelSize: fs(25)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 22
                 }
                 MouseArea {
                     id: spcMa
@@ -386,7 +423,13 @@ Rectangle {
                     text: t("Delete|keyboard")
                     color: cText
                     font.family: "HKMC_FONT_R"
-                    font.pixelSize: 25
+                    font.pixelSize: fs(25)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 22
                 }
                 MouseArea {
                     id: bsMa
@@ -409,7 +452,13 @@ Rectangle {
                     text: t("Cancel")
                     color: cText
                     font.family: "HKMC_FONT_R"
-                    font.pixelSize: 25
+                    font.pixelSize: fs(25)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 22
                 }
                 MouseArea {
                     id: canMa
@@ -432,7 +481,13 @@ Rectangle {
                     text: kbRoot.confirmLabel
                     color: parent.canOk ? "#FFFFFF" : cTextSub
                     font.family: "HKMC_FONT_B"
-                    font.pixelSize: 27
+                    font.pixelSize: fs(27)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 24
                 }
                 MouseArea {
                     id: okMa

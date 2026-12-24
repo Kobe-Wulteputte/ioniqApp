@@ -3,13 +3,18 @@
 # Hyundai starts its own apps with the car's powertrain ("-et:8" = electric, 0 = petrol / diesel, 16 / 24 = hybrid),
 # the same signal addioCable uses. The caller sets BASE and SETTINGS_FILE.
 
+# launch_arg NAME: value of "-NAME:value" in the command line of Hyundai's apps, empty when they are not running
+launch_arg() {
+    for _p in $(pidof AppHomeScreen 2>/dev/null) $(pidof ApplicationManager 2>/dev/null); do
+        _la=$(tr '\0' '\n' 2>/dev/null < "/proc/$_p/cmdline" | sed -n "s/^-$1:\([0-9][0-9.x]*\)$/\1/p" | sed -n '1p')
+        [ -n "$_la" ] && { echo "$_la"; return; }
+    done
+}
+
 # Powertrain code. The last one seen is kept in $BASE/vehicle_et for boot, when Hyundai's apps are not running yet.
 vehicle_et() {
-    _et=""
-    for _p in $(pidof AppHomeScreen 2>/dev/null) $(pidof ApplicationManager 2>/dev/null); do
-        _et=$(tr '\0' '\n' 2>/dev/null < "/proc/$_p/cmdline" | sed -n 's/^-et:\([0-9][0-9]*\)$/\1/p' | sed -n '1p')
-        [ -n "$_et" ] && break
-    done
+    _et=$(launch_arg et)
+    case "$_et" in *[!0-9]*) _et="" ;; esac
     _seen=$(sed -n 's/^\([0-9][0-9]*\)$/\1/p' "$BASE/vehicle_et" 2>/dev/null | sed -n '1p')
     if [ -n "$_et" ] && [ "$_et" != "$_seen" ]; then
         printf '%s\n' "$_et" > "$BASE/vehicle_et" 2>/dev/null || true

@@ -1,5 +1,6 @@
 import QtQuick 2.3
 import HMIEVENTS 1.0
+import "Vehicle.js" as Vehicle
 
 /*
  * IoniqTerminalApp.qml - Straightforward PTY Terminal app for Hyundai Gen5W_L (1920x720, Qt 5.4).
@@ -14,6 +15,9 @@ Rectangle {
     height: 720
 
     property bool isDay: (typeof AppHomeModel !== "undefined" && AppHomeModel.dayLightSuffix === "#GUI_DAY")
+
+    property bool smallScreen: Vehicle.isSmallScreen(Qt.application.arguments)
+    function fs(px) { return Vehicle.fontSize(px, smallScreen); }
 
     // OOTB Hyundai Chrome Colors
     property string cBg:            isDay ? "#F1F3F5" : "#14191F"
@@ -481,7 +485,13 @@ Rectangle {
                     text: modelData.lbl
                     color: modelData.accent ? "#FFFFFF" : cText
                     font.family: modelData.accent ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                    font.pixelSize: 22
+                    font.pixelSize: fs(22)
+                    width: parent.width - 16
+                    height: parent.height
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 19
                 }
                 MouseArea {
                     id: qMa; anchors.fill: parent
@@ -538,7 +548,13 @@ Rectangle {
                                 text: kCh
                                 color: kMa.pressed ? cAccent : cText
                                 font.family: "HKMC_FONT_R"
-                                font.pixelSize: 24
+                                font.pixelSize: fs(24)
+                                width: parent.width - 16
+                                height: parent.height
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 21
                             }
                             MouseArea {
                                 id: kMa; anchors.fill: parent
@@ -564,7 +580,7 @@ Rectangle {
                         anchors.centerIn: parent
                         text: symMode ? "Sym LOCK" : (shifted ? "Shift ON" : "Shift / Sym")
                         color: (shifted || symMode) ? cAccent : cText
-                        font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                        font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                     }
                     MouseArea {
                         property bool held: false
@@ -587,7 +603,7 @@ Rectangle {
                         anchors.centerIn: parent
                         text: ctrlArmed ? "Ctrl ON" : "Ctrl"
                         color: ctrlArmed ? cAccent : cText
-                        font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                        font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -605,7 +621,7 @@ Rectangle {
                         anchors.centerIn: parent
                         text: "Space"
                         color: cTextSub
-                        font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                        font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                     }
                     MouseArea {
                         id: spMa; anchors.fill: parent
@@ -622,7 +638,7 @@ Rectangle {
                         anchors.centerIn: parent
                         text: "Backspace"
                         color: cText
-                        font.family: "HKMC_FONT_R"; font.pixelSize: 22
+                        font.family: "HKMC_FONT_R"; font.pixelSize: fs(22); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 19
                     }
                     MouseArea {
                         id: bsMa; anchors.fill: parent
@@ -637,7 +653,7 @@ Rectangle {
                         anchors.centerIn: parent
                         text: "Enter"
                         color: "#FFFFFF"
-                        font.family: "HKMC_FONT_B"; font.pixelSize: 24
+                        font.family: "HKMC_FONT_B"; font.pixelSize: fs(24); width: parent.width - 16; height: parent.height; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 21
                     }
                     MouseArea {
                         id: entMa; anchors.fill: parent
