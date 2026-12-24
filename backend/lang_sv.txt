@@ -96,6 +96,7 @@ cp_ultra_all=CarPlay Ultra aktiverat (full klimat, fordon och volym). Första g�
 cp_ultra_missing=Uppdatera addioCable till v1.2.2+ först (vspi.bplist / iap2vs hittades inte).
 cp_ultra_invalid=Ogiltigt CarPlay Ultra-läge.
 cp_style_classic=CarPlay-klimatstil inställd på Klassisk (nedre klimatfält och bilsida — återanslut CarPlay).
+cp_style_apps=CarPlay-klimatstil inställd på Appar (Klimat- och Fordonsappar + bakgrunder, inget sidofält). Återanslut CarPlay (första gången från Klassisk: välj Glöm denna bil på iPhone och parkoppla igen).
 cp_style_ultra=CarPlay-klimatstil inställd på Ultra (egna Klimat- och Fordonsappar). Första gången: välj Glöm denna bil på iPhone och parkoppla igen med mobildata på.
 cp_style_invalid=Ogiltig CarPlay-klimatstil.
 cp_dock_auto=CarPlay-docka inställd på Auto (tillämpas vid nästa CarPlay-anslutning).

@@ -96,6 +96,7 @@ cp_ultra_all=CarPlay Climate & Car Page enabled (Full HVAC, Vehicle & Volume). R
 cp_ultra_missing=Update addioCable to v1.2.2+ first (vspi.bplist / iap2vs not found).
 cp_ultra_invalid=Invalid CarPlay Ultra mode.
 cp_style_classic=CarPlay Climate style set to Classic (bottom climate bar & Car Page — reconnect CarPlay to apply).
+cp_style_apps=CarPlay Climate style set to Apps (Climate & Vehicle apps + wallpapers, no sidebar). Reconnect CarPlay to apply (first time from Classic: tap Forget This Car on iPhone and re-pair).
 cp_style_ultra=CarPlay Climate style set to Ultra (standalone Climate & Vehicle apps). First time: tap Forget This Car in iPhone CarPlay settings and re-pair with cellular data on.
 cp_style_invalid=Invalid CarPlay Climate style.
 cp_dock_auto=CarPlay Dock set to Auto (applies on next CarPlay connection).

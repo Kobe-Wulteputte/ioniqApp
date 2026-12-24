@@ -96,6 +96,7 @@ cp_ultra_all=Climatisation et Véhicule CarPlay activés (Contrôle complet Clim
 cp_ultra_missing=Mettez d'abord addioCable à jour vers v1.2.2+ (vspi.bplist / iap2vs introuvable).
 cp_ultra_invalid=Mode CarPlay Ultra invalide.
 cp_style_classic=Style Clim CarPlay réglé sur Classique (barre clim inférieure et Page Véhicule — reconnectez CarPlay).
+cp_style_apps=Style Clim CarPlay réglé sur Apps (apps Climatisation & Véhicule + fonds d'écran, sans barre latérale). Reconnectez CarPlay (première fois depuis Classique : Oublier cette voiture sur l'iPhone et réappairer).
 cp_style_ultra=Style Clim CarPlay réglé sur Ultra (apps Climatisation et Véhicule dédiées). Première fois : choisissez Oublier cette voiture sur l'iPhone et réappairez avec données mobiles actives.
 cp_style_invalid=Style Clim CarPlay invalide.
 cp_dock_auto=Dock CarPlay réglé sur Auto (actif à la prochaine connexion CarPlay).

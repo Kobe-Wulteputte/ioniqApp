@@ -691,7 +691,7 @@ cmd_carplay_ultra() {
     _vsb="/rw_data/om/iap2/iap2_bridge.sh"
     [ -f "$_vsb" ] || _vsb="/rw_data/om/b/iap2_bridge.sh"
     if [ "$_um" = "off" ]; then
-        rm -f /rw_data/om/iap2/vs_listen /rw_data/om/iap2/vs_cmd "$IAP2_RUN/cpaac.vspi" "$IAP2_RUN/cpaac.ultra" "$IAP2_RUN/vs-cmd" /tmp/CANService 2>/dev/null || true
+        rm -f /rw_data/om/iap2/vs_listen /rw_data/om/iap2/vs_cmd "$IAP2_RUN/cpaac.vspi" "$IAP2_RUN/cpaac.ultra" "$IAP2_RUN/cpaac.apps" "$IAP2_RUN/vs-cmd" /tmp/CANService 2>/dev/null || true
         [ ! -f /rw_data/om/iap2/dock.conf ] && rm -f "$IAP2_RUN/cpaac.dock" 2>/dev/null || true
         if [ -f "$IAP2_RUN/cpaac.ids" ]; then
             sed -i -e 's/,vehicleStateProtocol//g' -e 's/,altScreen//g' -e 's/,uiSync//g' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
@@ -717,12 +717,21 @@ cmd_carplay_ultra() {
         chsmack -a '*' /rw_data/om/iap2/vs_cmd 2>/dev/null || true
     fi
     if [ -d "$IAP2_RUN" ]; then
-        if [ -f /rw_data/om/iap2/vs_ultra ] && [ ! -f /rw_data/om/iap2/vs_classic ]; then
+        if [ -f /rw_data/om/iap2/vs_ultra ] && [ ! -f /rw_data/om/iap2/vs_classic ] && [ ! -f /rw_data/om/iap2/vs_apps ]; then
+            rm -f "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
             : > "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
             chmod 644 "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
             chsmack -a '*' "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
-        else
+        elif [ -f /rw_data/om/iap2/vs_apps ] && [ ! -f /rw_data/om/iap2/vs_classic ]; then
             rm -f "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+            : > "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
+            chmod 644 "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
+            chsmack -a '*' "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
+            if [ -f "$IAP2_RUN/cpaac.ids" ]; then
+                sed -i -e 's/,altScreen//g' -e 's/,uiSync//g' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
+            fi
+        else
+            rm -f "$IAP2_RUN/cpaac.ultra" "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
             if [ -f "$IAP2_RUN/cpaac.ids" ]; then
                 sed -i -e 's/,altScreen//g' -e 's/,uiSync//g' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
             fi
@@ -764,9 +773,13 @@ get_carplay_ultra_style() {
     if [ "${IONIQAPP_MOCK:-0}" = "1" ]; then
         if [ -f "$BASE/mock_cp_ultra_style" ]; then
             _ms=$(tr -d '\r\n ' < "$BASE/mock_cp_ultra_style" 2>/dev/null)
-            case "$_ms" in classic|ultra) printf '%s' "$_ms"; return ;; esac
+            case "$_ms" in classic|apps|ultra) printf '%s' "$_ms"; return ;; esac
         fi
         printf '%s' "classic"
+        return
+    fi
+    if [ -f /rw_data/om/iap2/vs_apps ] && [ ! -f /rw_data/om/iap2/vs_classic ]; then
+        printf '%s' "apps"
         return
     fi
     if [ -f /rw_data/om/iap2/vs_ultra ] && [ ! -f /rw_data/om/iap2/vs_classic ]; then
@@ -779,7 +792,7 @@ get_carplay_ultra_style() {
 cmd_carplay_ultra_style() {
     _us=$(printf '%s' "${IQ_EXTRA:-}" | tr 'A-Z' 'a-z' | tr -d '\r\n ')
     case "$_us" in
-        classic|ultra) ;;
+        classic|apps|ultra) ;;
         *)
             printf '{"ok":false,"error":"invalid_ultra_style","message":"%s"}\n' "$(msg cp_style_invalid)"
             return
@@ -790,6 +803,7 @@ cmd_carplay_ultra_style() {
         printf '%s\n' "$_us" > "$BASE/mock_cp_ultra_style" 2>/dev/null || true
         case "$_us" in
             classic) _m=$(msg cp_style_classic) ;;
+            apps)    _m=$(msg cp_style_apps) ;;
             ultra)   _m=$(msg cp_style_ultra) ;;
         esac
         printf '{"ok":true,"ultra_style":"%s","message":"%s"}\n' "$_us" "$_m"
@@ -799,7 +813,7 @@ cmd_carplay_ultra_style() {
     _vsb="/rw_data/om/iap2/iap2_bridge.sh"
     [ -f "$_vsb" ] || _vsb="/rw_data/om/b/iap2_bridge.sh"
     if [ "$_us" = "ultra" ]; then
-        rm -f /rw_data/om/iap2/vs_classic
+        rm -f /rw_data/om/iap2/vs_classic /rw_data/om/iap2/vs_apps "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
         : > /rw_data/om/iap2/vs_ultra
         chmod 644 /rw_data/om/iap2/vs_ultra 2>/dev/null || true
         chsmack -a '*' /rw_data/om/iap2/vs_ultra 2>/dev/null || true
@@ -816,8 +830,33 @@ cmd_carplay_ultra_style() {
             [ -f "$_vsb" ] && /bin/sh "$_vsb" vs-start >/dev/null 2>&1 || true
         fi
         _m=$(msg cp_style_ultra)
+    elif [ "$_us" = "apps" ]; then
+        rm -f /rw_data/om/iap2/vs_classic /rw_data/om/iap2/vs_ultra "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+        : > /rw_data/om/iap2/vs_apps
+        chmod 644 /rw_data/om/iap2/vs_apps 2>/dev/null || true
+        chsmack -a '*' /rw_data/om/iap2/vs_apps 2>/dev/null || true
+        if [ -f "$IAP2_RUN/cpaac.ids" ]; then
+            sed -i -e 's/,altScreen//g' -e 's/,uiSync//g' "$IAP2_RUN/cpaac.ids" 2>/dev/null || true
+        fi
+        if [ -f /rw_data/om/iap2/vs_listen ]; then
+            : > "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
+            chmod 644 "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
+            chsmack -a '*' "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
+            rm -f "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+            if [ -s /rw_data/om/iap2/vspi.classic.bplist ]; then
+                cp /rw_data/om/iap2/vspi.classic.bplist "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+            elif [ -s /rw_data/om/iap2/vspi.bplist ]; then
+                cp /rw_data/om/iap2/vspi.bplist "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+            fi
+            [ -f "$IAP2_RUN/cpaac.vspi" ] && {
+                chmod 644 "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+                chsmack -a '*' "$IAP2_RUN/cpaac.vspi" 2>/dev/null || true
+            }
+            [ -f "$_vsb" ] && /bin/sh "$_vsb" vs-start >/dev/null 2>&1 || true
+        fi
+        _m=$(msg cp_style_apps)
     else
-        rm -f /rw_data/om/iap2/vs_ultra "$IAP2_RUN/cpaac.ultra" 2>/dev/null || true
+        rm -f /rw_data/om/iap2/vs_ultra /rw_data/om/iap2/vs_apps "$IAP2_RUN/cpaac.ultra" "$IAP2_RUN/cpaac.apps" 2>/dev/null || true
         : > /rw_data/om/iap2/vs_classic
         chmod 644 /rw_data/om/iap2/vs_classic 2>/dev/null || true
         chsmack -a '*' /rw_data/om/iap2/vs_classic 2>/dev/null || true

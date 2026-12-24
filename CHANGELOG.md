@@ -4,6 +4,25 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.1] — 2026-12-24 — Add "Apps" ("Ultra Light") CarPlay Climate Style (`Classic` | `Apps` | `Ultra`)
+
+- **New middle CarPlay Climate Style option: `Apps` ("Ultra Light")** *(requested by `@Th0masDB` in `addioCable#40`, requires `addioCable v1.2.23+`)*:
+  - **IONIQ Control → CarPlay & SSH → CarPlay Climate Style** now offers all three CarPlay climate layouts:
+    1. **`Classic`** *(default)* — Standard CarPlay Home Screen with climate temperatures in the bottom dock and no re-pairing needed.
+    2. **`Apps`** *(new)* — Standard CarPlay Home Screen **with your custom CarPlay wallpapers & widgets**, **no persistent right-hand climate sidebar** (leaving the full widescreen width for Maps and media), and dedicated **`Climate`** (including airflow direction buttons) & **`Vehicle`** apps right on the Home Screen.
+    3. **`Ultra`** — Full CarPlay Ultra multi-panel shell with persistent right-hand climate sidebar and Ultra Light/Dark theme.
+  - Switching between **`Apps`** and **`Ultra`** works immediately on the next CarPlay reconnect without forgetting or re-pairing your iPhone (only switching away from **`Classic`** for the very first time requires a one-time *Forget This Car* re-pair so iOS downloads the app icons).
+  - Translated across all 6 supported languages (**English**, **Deutsch**, **Français**, **Italiano**, **Svenska**, **Türkçe**).
+
+<details>
+<summary>Technical details</summary>
+
+- `ui/IoniqControlApp.qml`, `backend/ioniqapp-ctl.sh` (`get_carplay_ultra_style`, `cmd_carplay_ultra_style`, `cmd_carplay_ultra`), `backend/collect_logs.sh`: Added 3-way `classic|apps|ultra` support. Selecting `apps` writes `/rw_data/om/iap2/vs_apps`, clears `vs_classic` / `vs_ultra` / `/run/iap2bt/cpaac.ultra`, strips `,altScreen` / `,uiSync` from `/run/iap2bt/cpaac.ids`, stages `/run/iap2bt/cpaac.apps` (`0644`, Smack `*`) so `addioCable` (`iap2bt`) advertises the iAP2 theme `44C9FA31EC:985:19.0` while `libcpaac.so` & `iap2vs` keep single-display `vehicleStateProtocol`, and refreshes `iap2vs` via `iap2_bridge.sh vs-start`.
+- `ui/lang_{de,fr,it,sv,tr}.js` & `backend/lang_{de,en,fr,it,sv,tr}.txt`: Added UI and backend strings (`393` UI texts, `111` backend texts, verified via `make check-i18n`).
+</details>
+
+---
+
 ## [v2.8.0] — 2026-12-24 — Petrol & Hybrid Car Support, 10.25" Screen Scaling & Home-Screen Add-ons
 
 - **Petrol and hybrid cars no longer show electric-only features** *(contributed by `@baiileyp` in PR #14)*: IONIQ Control now detects the car's powertrain by itself. On cars that are not electric it leaves out **Battery Pre-conditioning** (menu row, status bar icon and `★` button option), **EV Routing Battery / Charging Plugs** and the **Split-Screen EV Dashboard**. Nothing changes on electric cars.

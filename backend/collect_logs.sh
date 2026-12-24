@@ -485,8 +485,8 @@ redact_file() {
     fi
     if [ -d "$RW_OM/iap2" ] || [ -d "$RUN_OM" ]; then
         echo "-- Coexisting CarPlay Ultra / Dock / Corners State --"
-        ls -la "$RW_OM/iap2/vs_listen" "$RW_OM/iap2/vs_classic" "$RW_OM/iap2/vs_ultra" "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/dock.conf" "$RW_OM/iap2/corners.conf" \
-               "$RUN_OM/cpaac.ultra" "$RUN_OM/cpaac.vspi" "$RUN_OM/cpaac.dock" "$RUN_OM/cpaac.corners" "$RUN_OM/cpaac.rhd" "$RUN_OM/vs-cmd" /tmp/CANService 2>&1 || true
+        ls -la "$RW_OM/iap2/vs_listen" "$RW_OM/iap2/vs_classic" "$RW_OM/iap2/vs_apps" "$RW_OM/iap2/vs_ultra" "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/dock.conf" "$RW_OM/iap2/corners.conf" \
+               "$RUN_OM/cpaac.ultra" "$RUN_OM/cpaac.apps" "$RUN_OM/cpaac.vspi" "$RUN_OM/cpaac.dock" "$RUN_OM/cpaac.corners" "$RUN_OM/cpaac.rhd" "$RUN_OM/vs-cmd" /tmp/CANService 2>&1 || true
         for _vf in "$RW_OM/iap2/vs_cmd" "$RW_OM/iap2/vs_seats" "$RW_OM/iap2/vs_kept" "$RW_OM/iap2/dock.conf" "$RW_OM/iap2/corners.conf" "$RUN_OM/cpaac.corners" "$RUN_OM/cpaac.rhd" "$RUN_OM/cpaac.ids" "$RUN_OM/vs-climate"; do
             [ -f "$_vf" ] && printf '%s=%s\n' "$_vf" "$(tr '\n' ' ' < "$_vf" 2>/dev/null)"
         done

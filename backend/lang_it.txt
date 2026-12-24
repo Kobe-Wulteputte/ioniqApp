@@ -96,6 +96,7 @@ cp_ultra_all=Clima e Veicolo CarPlay attivati (Controllo completo Clima, Veicolo
 cp_ultra_missing=Aggiorna prima addioCable alla v1.2.2+ (vspi.bplist / iap2vs non trovato).
 cp_ultra_invalid=Modalita CarPlay Ultra non valida.
 cp_style_classic=Stile Clima CarPlay impostato su Classico (barra clima inferiore e Pagina Auto — riconnetti CarPlay).
+cp_style_apps=Stile Clima CarPlay impostato su App (app Clima e Veicolo + sfondi, senza barra laterale). Riconnetti CarPlay (prima volta da Classico: tocca Ignora questa auto su iPhone e riassocia).
 cp_style_ultra=Stile Clima CarPlay impostato su Ultra (app Clima e Veicolo dedicate). Prima volta: tocca Ignora questa auto su iPhone e riassocia con dati cellulare attivi.
 cp_style_invalid=Stile Clima CarPlay non valido.
 cp_dock_auto=Dock CarPlay impostato su Auto (attivo dalla prossima connessione CarPlay).

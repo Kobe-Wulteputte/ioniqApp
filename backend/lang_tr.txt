@@ -96,6 +96,7 @@ cp_ultra_all=CarPlay Klima ve Araç Sayfası etkin (Tam Klima, Araç ve Ses). Ca
 cp_ultra_missing=Önce addioCable'ı v1.2.2+ sürümüne güncelleyin (vspi.bplist / iap2vs bulunamadı).
 cp_ultra_invalid=Geçersiz CarPlay Ultra modu.
 cp_style_classic=CarPlay Klima stili Klasik olarak ayarlandı (alt klima çubuğu ve Araç Sayfası — uygulamak için CarPlay'i yeniden bağlayın).
+cp_style_apps=CarPlay Klima stili Uygulamalar olarak ayarlandı (Klima ve Araç uygulamaları + duvar kağıtları, kenar çubuğu yok). CarPlay'i yeniden bağlayın (Klasik'ten ilk geçişte: iPhone'da Bu Arabayı Unut'a dokunup yeniden eşleştirin).
 cp_style_ultra=CarPlay Klima stili Ultra olarak ayarlandı (bağımsız Klima ve Araç uygulamaları). İlk seferde: iPhone CarPlay ayarlarında Bu Arabayı Unut'a dokunun ve hücresel veri açıkken yeniden eşleştirin.
 cp_style_invalid=Geçersiz CarPlay Klima stili.
 cp_dock_auto=CarPlay Dock Otomatik olarak ayarlandı (sonraki CarPlay bağlantısında uygulanır).

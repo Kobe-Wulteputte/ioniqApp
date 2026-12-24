@@ -1621,7 +1621,7 @@ Rectangle {
                     }
                 }
 
-                // Row 2e2: CarPlay Climate Style (Classic / Ultra)
+                // Row 2e2: CarPlay Climate Style (Classic / Apps / Ultra)
                 Rectangle {
                     visible: cpInstalled && cpUltraMode !== "off"
                     width: parent.width; height: 90
@@ -1645,8 +1645,10 @@ Rectangle {
                         Text {
                             text: cpUltraStyle === "ultra"
                                   ? tr("Ultra — own apps (first: Forget This Car on iPhone, re-pair)")
-                                  : tr("Classic — bottom climate bar, no re-pairing")
-                            color: cpUltraStyle === "ultra" ? cAccent : cTextSub
+                                  : (cpUltraStyle === "apps"
+                                     ? tr("Apps — Climate & Vehicle apps + wallpapers, no sidebar")
+                                     : tr("Classic — bottom climate bar, no re-pairing"))
+                            color: cpUltraStyle !== "classic" ? cAccent : cTextSub
                             font.family: "HKMC_FONT_R"
                             font.pixelSize: fs(20)
                             height: 32; verticalAlignment: Text.AlignVCenter
@@ -1665,8 +1667,9 @@ Rectangle {
 
                         Repeater {
                             model: [
-                                { val: "classic", label: tr("Classic"), w: 118 },
-                                { val: "ultra",   label: tr("Ultra"),   w: 108 }
+                                { val: "classic", label: tr("Classic"), w: 112 },
+                                { val: "apps",    label: tr("Apps"),    w: 112 },
+                                { val: "ultra",   label: tr("Ultra"),   w: 100 }
                             ]
                             delegate: Rectangle {
                                 width: modelData.w; height: 52; radius: 12
