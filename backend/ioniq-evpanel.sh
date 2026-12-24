@@ -56,6 +56,15 @@ fallback_soc() {
     return 1
 }
 
+# 12V battery voltage from the addioCable bridge: the IONIQ 6 sends it on can1, which is not in the DLT trace
+aux_volt() {
+    _av=$(tr -d '\r\n ' 2>/dev/null < /run/iap2bt/ev-12v || echo "")
+    case "$_av" in
+        ''|*[!0-9.]*) ;;
+        *) printf ' v12=%s' "$_av" ;;
+    esac
+}
+
 keeper_running() {
     [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF" 2>/dev/null)" 2>/dev/null
 }
@@ -113,13 +122,16 @@ digest() {
             id = tolower(s); sub(/.*can id: 0x0*/, "", id); sub(/,.*/, "", id)
             if (id == "") id = "0"
             if (!(id in WANT)) return
+            if (id in SAME) id = SAME[id]
             sub(/.*Data: /, "", s); s = tolower(s)
             if (split(s, b, " ") < 8 || length(b[8]) != 2) return
             for (i = 1; i <= 8; i++) b[i] = hx(b[i])
             if (id == "2fc" || id == "bc2fa02") {
                 if (b[8] > 0 && b[8] <= 200) {
                     put("soc", b[8] / 2)
-                    if (id == "2fc") put("temp", b[3] > 127 ? b[3] - 256 : b[3])
+                    # bc2fa02 is only checked on an IONIQ 6: skip a 0 that does not follow a temp near 0
+                    v = b[3] > 127 ? b[3] - 256 : b[3]
+                    if (id == "2fc" || v != 0 || (("temp" in V) && V["temp"] * V["temp"] <= 4)) put("temp", v)
                 }
             }
             else if (id == "c832001") {
@@ -135,14 +147,16 @@ digest() {
             }
             else if (id == "5ae") { V["st"] = (int(b[2] / 32) % 2 == 1) }
             else if (id == "25c" || id == "9425a02") {
-                if (id == "25c") {
-                    V["dc"] = (b[1] == 16); V["left"] = b[3] + b[4] * 256
-                    v = b[5] + b[6] * 256; if (v > 0 && v < 65535) energy(v * 2)
-                } else if (V["st"] + 0) {
-                    V["dc"] = (int(b[1] / 16) % 4 == 1)
+                if (id == "25c") V["dc"] = (b[1] == 16)
+                else {
+                    # The energy goes up by itself after hard driving, so it must not count as charging
+                    V["est"] = 1
+                    if (V["st"] + 0) V["dc"] = (int(b[1] / 16) % 4 == 1)
                 }
+                V["left"] = b[3] + b[4] * 256
+                v = b[5] + b[6] * 256; if (v > 0 && v < 65535) energy(v * 2)
             }
-            else if (id == "227") { v = (b[2] + b[3] * 256 + b[4] * 65536) / 10; if (v > 0) { put("odo", v); if (!("odo0" in V) && ("e" in V)) window(); perkm(int(v)) } }
+            else if (id == "227") { v = (b[2] + b[3] * 256 + b[4] * 65536) / 10; if (v > 0) { put("odo", v); if (V["wait"] + 0) begin(); if (!("odo0" in V) && ("e" in V)) window(); perkm(int(v)) } }
             else if (id == "253") { v = b[6] + (b[7] % 4) * 256; put("kw", v > 511 ? v - 1024 : v); power() }
             else if (id == "397") { v = b[3] + b[4] * 256; i = b[5] + b[6] * 256; if (i < V["reg"] + 0) delete V["drv"]; used("drv", v > 32767 ? v - 65536 : v); put("reg", i); start() }
             else if (id == "91")  { used("cl", b[4] + b[5] * 256); used("bc", b[6] + b[7] * 256) }
@@ -156,7 +170,7 @@ digest() {
                 v = b[1] + (b[2] % 8) * 256
                 if (v > 0 && v <= 2046) {
                     put("range", v)
-                    if (id == "2b7") put("more", int(b[4] / 4) + (b[5] % 4) * 64)
+                    put("more", int(b[4] / 4) + (b[5] % 4) * 64)
                 }
             }
             else if (id == "226" || id == "8822501") {
@@ -186,12 +200,14 @@ digest() {
             if (V["st"] + 0 || V["dc"] + 0) return
             i = int(tm / 5); PS[i] += V["kw"] + (V["clw"] + V["elw"] + V["bcw"] + V["htw"]) / 1000; PN[i]++
         }
-        function rest(){ return V["cl"] + V["el"] + V["bc"] + V["ht"] }
+        function got(k){ return (k in V) ? V[k] : 0 }
+        function rest(){ return got("cl") + got("el") + got("bc") + got("ht") }
         function start(){
             if (("os" in V) && V["reg"] < V["oreg"]) delete V["os"]
             V["oreg"] = V["reg"]
-            if (V["reg"] < 5 && V["drv"] * V["drv"] < 900 && ("odo" in V)) { V["os"] = V["odo"]; V["ws"] = rest() }
+            if (V["reg"] < 5 && V["drv"] * V["drv"] < 900) { if ("odo" in V) begin(); else V["wait"] = 1 }
         }
+        function begin(){ V["os"] = V["odo"]; V["ws"] = rest(); V["wait"] = 0 }
         function perkm(k){
             if (("Kk" in V) && k == V["Kk"]) return
             if (("KU" in V) && k == V["Kk"] + 1) KM[V["Kk"]] = V["U"] - V["KU"]
@@ -213,6 +229,9 @@ digest() {
         BEGIN {
             m = split("2fc bc2fa02 c832001 ec3b501 ec3b502 55d 56a 5ae 25c 9425a02 227 2b7 ac2b502 253 397 91 258 25d 92 257 382 326 c832501 410 226 8822501 2ff 2b8 333 334 1f8", K, " ")
             for (i = 1; i <= m; i++) WANT[K[i]] = 1
+            # The same frames under their 29-bit id, checked on an IONIQ 6
+            m = split("8822502 227 9425003 253 e439502 397 2409001 91 9425503 258 2409002 92 9425502 257 ac2b503 2b8 cc33003 333 cc33004 334", K, " ")
+            for (i = 1; i < m; i += 2) { SAME[K[i]] = K[i+1]; WANT[K[i]] = 1 }
         }
         !go && $1 == "GO" { go = 1; next }
         !go && $1 == "H" { hn++; HT[hn] = $2; HE[hn] = $3; HO[hn] = $4; next }
@@ -240,7 +259,7 @@ digest() {
                 still = (HO[hn] == HO[j] && HO[hn] > 0)
                 if (dt >= 45 && now - HT[hn] < 240) kw = de * 3.6 / dt
             }
-            chg = (V["st"] + 0 || V["dc"] + 0 || (kw > 0.5 && still)) ? 1 : 0
+            chg = (V["st"] + 0 || V["dc"] + 0 || (kw > 0.5 && still && !("est" in V))) ? 1 : 0
             if (("kw" in A) && now - A["kw"] < 60 && V["kw"] * V["kw"] > 1) chg = 0
             if (chg && !(V["chg"] + 0)) V["ec"] = (hn > 1 && still) ? HE[j] : V["e"]
             V["chg"] = chg
@@ -364,7 +383,7 @@ cmd_get() {
         _fsoc=$(fallback_soc || echo "")
         [ -n "$_fsoc" ] && l="$l soc=$_fsoc"
     fi
-    echo "lang=$_lang $l $_conf"
+    echo "lang=$_lang $l$(aux_volt) $_conf"
 }
 
 cmd_set() {

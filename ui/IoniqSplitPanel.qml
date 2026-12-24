@@ -95,7 +95,8 @@ Item {
         case 11: return [tr("Electronics"), root.num(root.elec, 1), "kW"]
         case 12: return [root.chg ? tr("Time left") : tr("Fast charge → %1%", ts), root.num(root.chg ? o.left : o.fc, 0), "min"]
         case 13: return [tr("Range at %1%", ts), (o.tgt === undefined || isNaN(o.tgt)) ? "--" : "" + o.tgt, "km"]
-        default: return [tr("12V battery"), (o.b12 === undefined || isNaN(o.b12)) ? "--" : "" + o.b12, "%"]
+        default: return o.v12 > 0 ? [tr("12V battery"), root.num(o.v12, 1), "V"]
+                                  : [tr("12V battery"), (o.b12 === undefined || isNaN(o.b12)) ? "--" : "" + o.b12, "%"]
         }
     }
 
