@@ -473,6 +473,9 @@ redact_file() {
             printf '%s=%s\n' "$cf" "$(tr '\n' ' ' < "$RW_IQ/$cf" 2>/dev/null)"
         fi
     done
+    for ad in "$RW_IQ"/addons/*/addon.conf; do
+        [ -f "$ad" ] && echo "add-on: ${ad%/addon.conf}"
+    done
     if [ -f "$RW_IQ/custom_boot.mp4" ]; then
         echo "custom_boot.mp4=$(wc -c < "$RW_IQ/custom_boot.mp4" 2>/dev/null | tr -d ' ') bytes"
     fi

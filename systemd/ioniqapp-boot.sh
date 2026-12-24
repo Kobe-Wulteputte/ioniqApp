@@ -56,6 +56,29 @@ label_floor() {
     return 0
 }
 
+# Add-ons (docs/ADDONS.md): one folder each in $BASE/addons with an addon.conf and an optional run.sh.
+# Prints nothing when there are none, else a checksum: the Home tiles are patched again when it changes.
+addons_sum() {
+    for _a in "$BASE"/addons/*/addon.conf; do
+        [ -f "$_a" ] && { echo "$_a"; ls "${_a%/*}"; cat "$_a"; }
+    done > /tmp/ioniqapp-addons.$$ 2>/dev/null
+    [ -s /tmp/ioniqapp-addons.$$ ] && sha_of /tmp/ioniqapp-addons.$$
+    rm -f /tmp/ioniqapp-addons.$$
+}
+
+# In the background on start, so an add-on can never hold up the boot
+run_addons() {
+    for _a in "$BASE"/addons/*/run.sh; do
+        [ -f "$_a" ] || continue
+        if [ "$1" = "start" ]; then
+            log "add-on start: $_a"
+            /bin/sh "$_a" start </dev/null >> "$LOG" 2>&1 &
+        else
+            /bin/sh "$_a" stop </dev/null >> "$LOG" 2>&1 || true
+        fi
+    done
+}
+
 set_theme_paths() {
     _th=$1
     case "$_th" in
@@ -310,6 +333,13 @@ do_start() {
 
     has_ev_features && log "vehicle: electric features on" || log "vehicle: electric features off"
 
+    for _a in "$BASE"/addons/*; do
+        [ -d "$_a" ] || continue
+        chmod 755 "$BASE/addons" "$_a" 2>/dev/null || true
+        label_floor "$BASE/addons" "$_a" "$_a"/* || true
+    done
+    ADDONS_NOW=$(addons_sum)
+
     # Auto-generate or refresh on-car patched QML per theme if missing or after a compatible firmware OTA
     for _t in $THEMES; do
         set_theme_paths "$_t" || continue
@@ -321,10 +351,11 @@ do_start() {
         STOCK_CONFIRM_PROFILE_SHA=""
         STOCK_CONFIRM_SHA=""
         STOCK_STATUSBAR_SHA=""
+        ADDONS_SHA=""
         [ -f "$META" ] && . "$META"
 
         NEED_QML_PATCH=0
-        if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ] || [ "$QMLPATCH_VER" != "4" ]; then
+        if [ ! -f "$META" ] || [ ! -f "$SRC_MENU" ] || [ ! -f "$SRC_HOME" ] || [ "$QMLPATCH_VER" != "4" ] || [ "$ADDONS_SHA" != "$ADDONS_NOW" ]; then
             NEED_QML_PATCH=1
         elif ! is_mounted "$DST_MENU" && ! is_mounted "$DST_HOME"; then
             [ "$(sha_of "$DST_MENU")" != "$STOCK_MENU_SHA" ] && NEED_QML_PATCH=1
@@ -343,6 +374,7 @@ do_start() {
                 mkdir -p "$TH_QML_DIR" 2>/dev/null || true
                 chmod 755 "$TH_QML_DIR" 2>/dev/null || true
                 cp -f "$_ptmp"/* "$TH_QML_DIR/" 2>> "$LOG" || true
+                [ -z "$ADDONS_NOW" ] || echo "ADDONS_SHA=$ADDONS_NOW" >> "$META"
                 chmod 644 "$TH_QML_DIR"/* 2>/dev/null || true
                 label_floor "$BASE/qml" "$TH_QML_DIR" "$TH_QML_DIR"/* || true
                 log "[$_t] on-car QML patch generated/refreshed cleanly"
@@ -458,6 +490,8 @@ do_start() {
         fi
     fi
 
+    run_addons start
+
     # 3. Start persistent Tier 1 background watchers if armed
     [ -f "$BASE/mock" ] && export IONIQAPP_MOCK=1
     [ -x "$BASE/bin/ioniq-ota.sh" ] && /bin/sh "$BASE/bin/ioniq-ota.sh" restart >/dev/null 2>&1 || true
@@ -469,6 +503,7 @@ do_start() {
 }
 
 do_stop() {
+    run_addons stop
     for pf in "$PIDFILE" "$TERMPID"; do
         if [ -f "$pf" ]; then
             kill "$(cat "$pf" 2>/dev/null)" 2>/dev/null || true

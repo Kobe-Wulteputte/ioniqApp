@@ -13,10 +13,12 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 - **Settings fits on one screen**: the six languages are now shown in two columns, so **System Information** is no longer cut off at the bottom.
 - **Larger text on 10.25" screens**: IONIQ Control, the touch keyboard and the terminal keys detect the screen size and use larger small print on 10.25" screens. Text sizes on 12.3" screens stay the same.
 - **No more cut-off or overlapping texts**: fixed on both screen sizes and in all six languages, for example the note behind **Open CarPlay** / **Test Pop-up** in **Vehicle & Controls**. Some long descriptions are shorter now.
+- **Add-ons**: a separate app can now have its own tile on the Home screen, next to **IONIQ Control** and **Terminal**. See `docs/ADDONS.md`. Without add-ons, nothing changes.
 
 <details>
 <summary>Technical details</summary>
 
+- `ioniq-qmlpatch` / `patch_qml.py`: Read `/rw_data/ioniqapp/addons/*/addon.conf` and add the tiles as a last step. Without add-ons the patched files are byte-identical to before. `ioniqapp-boot.sh` patches again when the add-ons change and calls their `run.sh`; `payload.sh` installs `ioniqapp/addons/*` from the stick after checking `SHA256SUMS`.
 - `ui/Vehicle.js`: `isSmallScreen()` reads the pixel size in `-pitch:` (`0.1269` mm = 10.25", `0.1521` mm = 12.3"; both screens are 1920x720). Texts below 28 px use `font.pixelSize: fs(N)`, which adds 3–4 px on the small screen. `/api/status` also reports `vehicle.pitch`.
 - Qt 5.4.1 on the head unit gives the Hyundai fonts taller lines than desktop Qt, so single-line texts now have an explicit `height` and long ones shrink to fit (`Text.HorizontalFit`).
 - `backend/ioniq-vehicle.sh` & `ui/Vehicle.js`: Read `-et:` from the `AppHomeScreen` / `ApplicationManager` launch arguments (`8` = electric, `0` = petrol / diesel, `16` / `24` = hybrid; same rule as `addioCable`). The last value seen is kept in `/rw_data/ioniqapp/vehicle_et`, because `ioniqapp.service` starts before those apps at boot.

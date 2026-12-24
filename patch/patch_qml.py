@@ -12,6 +12,7 @@ Fails closed if any anchor does not match the exact expected occurrence count.
 """
 import hashlib
 import os
+import re
 import sys
 
 
@@ -33,6 +34,143 @@ def replace_exact(src, old, new, expected_count, label):
             f"Anchor mismatch for {label}: expected {expected_count} occurrence(s), found {cnt}"
         )
     return src.replace(old, new)
+
+
+MAX_ADDONS = 4
+
+
+def load_addons(addons_dir):
+    """Extra Home tiles from <addons_dir>/<id>/addon.conf (docs/ADDONS.md); returns the QML list and its length.
+    A folder that is not right is skipped with a warning."""
+    entries = []
+    for name in sorted(os.listdir(addons_dir)) if os.path.isdir(addons_dir) else []:
+        folder = os.path.join(addons_dir, name)
+        path = os.path.join(folder, "addon.conf")
+        plain = re.compile(r"(?!\.)[A-Za-z0-9._-]+")
+        if not plain.fullmatch(name) or len(name) > 63 or not os.path.isfile(path):
+            continue
+        conf = {}
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            for line in re.split(r"\r?\n", f.read()):
+                key, eq, value = line.partition("=")
+                if eq:
+                    conf.setdefault(key, value)
+        label, page, icon = (conf.get(k, "") for k in ("NAME", "PAGE", "ICON"))
+        ok = (
+            all(0 < len(v.encode("utf-8")) < 49 for v in (label, page, icon))
+            and not re.search(r'[\x00-\x1f\x7f"\\<>&]', label)
+            and all(plain.fullmatch(v) and os.path.isfile(os.path.join(folder, v)) for v in (page, icon))
+        )
+        if not ok or len(entries) == MAX_ADDONS:
+            print(f"WARN: add-on {name} skipped", file=sys.stderr)
+            continue
+        entries.append(f'{{ name: "{label}", icon: "file://{folder}/{icon}", page: "file://{folder}/{page}" }}')
+        print("  add-on:", name)
+    return "[" + ", ".join(entries) + "]", len(entries)
+
+
+def add_addons_menu(src, addons):
+    """Works on the output of patch_menu_page()."""
+    src = replace_exact(
+        src,
+        "    property int ioniqTermSlot: -1\n",
+        """    property int ioniqTermSlot: -1
+    property var ioniqAddons: %s
+    property var ioniqFree: []
+    function ioniqSetFree(i, free) {
+        var l = ioniqFree.filter(function(n) { return n !== i; });
+        if (free) l.push(i);
+        ioniqFree = l.sort(function(a, b) { return a - b; });
+    }
+    function ioniqAddonAt(i) {
+        var k = ioniqFree.filter(function(n) { return n !== ioniqControlSlot && n !== ioniqTermSlot; }).indexOf(i);
+        return k < ioniqAddons.length ? k : -1;
+    }
+""" % addons,
+        1, "add-ons: menu properties",
+    )
+    src = replace_exact(
+        src,
+        "        Component.onCompleted: {\n            if (root.enableIoniqControlTile && ",
+        """        property bool isFree: root.enableIoniqControlTile && !(model.visible === true)
+        property int addonIndex: isFree ? root.ioniqAddonAt(index) : -1
+        property var addon: addonIndex >= 0 ? root.ioniqAddons[addonIndex] : null
+        onIsFreeChanged: root.ioniqSetFree(index, isFree)
+        Component.onCompleted: {
+            root.ioniqSetFree(index, isFree)
+            if (root.enableIoniqControlTile && """,
+        1, "add-ons: menu delegate",
+    )
+    src = replace_exact(
+        src, "itemContent.isCustomTile || itemContent.isTermTile\n",
+        "itemContent.isCustomTile || itemContent.isTermTile || itemContent.addon !== null\n", 2, "add-ons: tile visible",
+    )
+    src = replace_exact(
+        src, "source: itemContent.isTermTile ? ",
+        "source: itemContent.addon ? itemContent.addon.icon : itemContent.isTermTile ? ", 1, "add-ons: tile icon",
+    )
+    src = replace_exact(
+        src, "text: itemContent.isTermTile ? ",
+        "text: itemContent.addon ? itemContent.addon.name : itemContent.isTermTile ? ", 1, "add-ons: tile text",
+    )
+    return replace_exact(
+        src, "root.itemClicked(itemContent.isTermTile ? ",
+        "root.itemClicked(itemContent.addon ? 99010 + itemContent.addonIndex : itemContent.isTermTile ? ", 1, "add-ons: tile click",
+    )
+
+
+def add_addons_home(src, addons, count):
+    """Works on the output of patch_home_main()."""
+    src = replace_exact(
+        src,
+        "    property bool ioniqTerminalOpen: false\n",
+        "    property bool ioniqTerminalOpen: false\n"
+        "    property int ioniqAddonOpen: -1\n"
+        "    property var ioniqAddons: %s\n" % addons,
+        1, "add-ons: home properties",
+    )
+    src = replace_exact(src, "  ioniqTerminalOpen = false\n", "  ioniqTerminalOpen = false; ioniqAddonOpen = -1\n", 6, "add-ons: close")
+    src = replace_exact(src, "  ioniqTerminalOpen = true\n", "  ioniqTerminalOpen = true; ioniqAddonOpen = -1\n", 3, "add-ons: terminal")
+    src = replace_exact(
+        src,
+        "                        } else if (_itemID === 99002) {\n",
+        """                        } else if (_itemID >= 99010 && _itemID < 99010 + ioniqAddons.length) {
+                            ioniqControlOpen = false
+                            ioniqTerminalOpen = false
+                            ioniqAddonOpen = _itemID - 99010
+                        } else if (_itemID === 99002) {
+""",
+        3, "add-ons: open",
+    )
+    src = replace_exact(
+        src, "ioniqCountEmptySlots(index - 1) < 2 && ioniqCountEmptySlots(index) >= 2",
+        "ioniqCountEmptySlots(index - 1) < %d && ioniqCountEmptySlots(index) >= %d" % (2 + count, 2 + count),
+        1, "add-ons: room for the tiles",
+    )
+    src = replace_exact(src, "!ioniqTerminalOpen && ", "!ioniqTerminalOpen && ioniqAddonOpen < 0 && ", 1, "add-ons: star key timer")
+    return replace_exact(
+        src,
+        "    Loader {\n        id: ioniqTerminalLoader\n",
+        """    Loader {
+        id: ioniqAddonLoader
+        anchors.fill: parent
+        z: 9999
+        active: ioniqAddonOpen >= 0
+        visible: ioniqAddonOpen >= 0
+        source: ioniqAddonOpen >= 0 ? ioniqAddons[ioniqAddonOpen].page : ""
+    }
+
+    Connections {
+        target: ioniqAddonLoader.item
+        ignoreUnknownSignals: true
+        onCloseRequested: ioniqAddonOpen = -1
+    }
+
+    Loader {
+        id: ioniqTerminalLoader
+""",
+        1, "add-ons: loader",
+    )
 
 
 def patch_menu_page(src, ui_base="file:///rw_data/ioniqapp/ui"):
@@ -834,7 +972,7 @@ def main():
 
     if len(sys.argv) < 3:
         print(
-            f"Usage: {sys.argv[0]} <AppHomeScreen_qml_eco3.0_dir> <out_dir> [AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url]",
+            f"Usage: {sys.argv[0]} <AppHomeScreen_qml_eco3.0_dir> <out_dir> [AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url] [addons_dir]",
             file=sys.stderr,
         )
         sys.exit(2)
@@ -844,6 +982,7 @@ def main():
     standby_dir = sys.argv[3] if len(sys.argv) >= 4 and sys.argv[3] else ""
     statusbar_dir = sys.argv[4] if len(sys.argv) >= 5 and sys.argv[4] else ""
     ui_base = sys.argv[5] if len(sys.argv) >= 6 else "file:///rw_data/ioniqapp/ui"
+    addons, addon_count = load_addons(sys.argv[6] if len(sys.argv) >= 7 and sys.argv[6] else "/rw_data/ioniqapp/addons")
 
     f_menu = os.path.join(qml_dir, "component", "QMenuPageNoDrag.qml")
     f_home = os.path.join(qml_dir, "HomeScreen", "QHMI_HomeScreenMain_Advanced.qml")
@@ -859,6 +998,9 @@ def main():
         menu_patched = patch_menu_page(f.read(), ui_base=ui_base)
     with open(f_home, "r", encoding="utf-8") as f:
         home_patched = patch_home_main(f.read(), ui_base=ui_base)
+    if addon_count:
+        menu_patched = add_addons_menu(menu_patched, addons)
+        home_patched = add_addons_home(home_patched, addons, addon_count)
 
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "QMenuPageNoDrag.qml"), "w", encoding="utf-8") as f:
