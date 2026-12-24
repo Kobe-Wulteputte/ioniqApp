@@ -582,11 +582,11 @@ redact_file "$RUN_OM/cpaac.log" "$STAGE/logs/cpaac-run.log" 131072
 redact_file "$RUN_OM/iap2vs.log" "$STAGE/logs/iap2vs.log" 131072
 redact_file "$RUN_OM/hud-shim.log" "$STAGE/logs/hud-shim.log" 131072
 
-# ---- 3. Decoded DLT extracts (newest 2 .dlt files) -----------------------------------------
+# ---- 3. Decoded DLT extracts (newest 3 .dlt files) -----------------------------------------
 _dlt_files=""
 for _dd in "$LOG_DATA/dltlog" "$LOG_DATA/standarddlt"; do
     [ -d "$_dd" ] || continue
-    _found=$(ls -t "$_dd"/*.dlt 2>/dev/null | head -n 2 || true)
+    _found=$(ls -t "$_dd"/*.dlt 2>/dev/null | head -n 3 || true)
     if [ -n "$_found" ]; then
         _dlt_files="$_found"
         break
@@ -594,21 +594,31 @@ for _dd in "$LOG_DATA/dltlog" "$LOG_DATA/standarddlt"; do
 done
 if [ -n "$_dlt_files" ]; then
     if command -v dlt-convert >/dev/null 2>&1; then
+        _dlt_raw="$STAGE/dlt-decoded.tmp"
         {
             for _df in $_dlt_files; do
                 echo "--- DLT: $_df ---"
                 dlt-convert -a "$_df" 2>/dev/null || true
             done
-        } | grep -aE 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|AppHomeScreen|AppStandbyClock|Statusbar|NotificationManager|AppDMClient|TmsRemoteApp| PRJA | AMGR | AUDI | AUDM | UISH |Qml|qml|dropbear|wlan0|wpa_supplicant|SigNum|segfault|backtrace' \
-          | tail -n 400 | redact_stream > "$STAGE/logs/dlt-ioniqapp-hmi.txt"
+        } > "$_dlt_raw"
+        grep -aE 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|AppHomeScreen|AppStandbyClock|Statusbar|NotificationManager|AppDMClient|TmsRemoteApp| PRJA | AMGR | AUDI | AUDM | UISH |Qml|qml|dropbear|wlan0|wpa_supplicant|SigNum|segfault|backtrace' \
+            "$_dlt_raw" | tail -n 400 | redact_stream > "$STAGE/logs/dlt-ioniqapp-hmi.txt" || true
+        grep -aiE 'NavigationTxMessage|BatteryCondition|WinterMode|setBatteryCondition|Precond|WRITE Data|0x04ed|0x00c7|0x0227|04 ed 08|00 c7 08|02 27 08' \
+            "$_dlt_raw" | tail -n 250 | redact_stream > "$STAGE/logs/dlt-can-precond.txt" || true
+        rm -f "$_dlt_raw" 2>/dev/null || true
     elif command -v strings >/dev/null 2>&1; then
+        _dlt_raw="$STAGE/dlt-strings.tmp"
         {
             for _df in $_dlt_files; do
                 echo "--- DLT (strings): $_df ---"
                 strings "$_df" 2>/dev/null || true
             done
-        } | grep -E 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|AppHomeScreen|AppStandbyClock|Statusbar|AppDMClient|TmsRemoteApp|Qml|segfault' \
-          | tail -n 300 | redact_stream > "$STAGE/logs/dlt-ioniqapp-hmi.txt"
+        } > "$_dlt_raw"
+        grep -E 'IONIQAPP|auto-confirm|Confirm_Profile|NotifyConfirmStatus|AppHomeScreen|AppStandbyClock|Statusbar|AppDMClient|TmsRemoteApp|Qml|segfault' \
+            "$_dlt_raw" | tail -n 300 | redact_stream > "$STAGE/logs/dlt-ioniqapp-hmi.txt" || true
+        grep -iE 'NavigationTxMessage|BatteryCondition|WinterMode|setBatteryCondition|Precond|WRITE Data|04 ed 08|00 c7 08|02 27 08' \
+            "$_dlt_raw" | tail -n 200 | redact_stream > "$STAGE/logs/dlt-can-precond.txt" || true
+        rm -f "$_dlt_raw" 2>/dev/null || true
     fi
 fi
 
@@ -654,7 +664,7 @@ EOF
     append_section "IONIQAPP-INSTALL.log" "$STAGE/logs/IONIQAPP-INSTALL.log" 24576
     append_section "ioniqapp-boot.log" "$STAGE/logs/ioniqapp-boot.log" 32768
     append_section "ioniqapp.log (tail)" "$STAGE/logs/ioniqapp.log" 65536
-    for _af in ota-block.log precond.log remote-climate.log starkey.log sli.log bootlogo.log fast-boot.log popup.log can-log.log usb-run.log; do
+    for _af in ota-block.log precond.log remote-climate.log starkey.log sli.log bootlogo.log fast-boot.log popup.log can-log.log latest-can-capture-tail.txt usb-run.log; do
         append_section "$_af" "$STAGE/logs/$_af" 20480
     done
     append_section "iap2-bridge-boot.log (coexisting CarPlay)" "$STAGE/logs/iap2-bridge-boot.log" 24576
@@ -662,6 +672,7 @@ EOF
     append_section "cpaac-run.log (coexisting AppProjection shim)" "$STAGE/logs/cpaac-run.log" 24576
     append_section "iap2vs.log (coexisting CarPlay Ultra)" "$STAGE/logs/iap2vs.log" 24576
     append_section "dlt-ioniqapp-hmi.txt" "$STAGE/logs/dlt-ioniqapp-hmi.txt" 49152
+    append_section "dlt-can-precond.txt" "$STAGE/logs/dlt-can-precond.txt" 24576
     append_section "kernel-and-crashes.txt" "$STAGE/logs/kernel-and-crashes.txt" 40960
 } > "$USB/ioniqApp-bugreport.txt"
 

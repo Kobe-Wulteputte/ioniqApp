@@ -4,6 +4,24 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.4] — 2026-12-24 — Instant CarPlay Opening & Stable Bluetooth with Fast Boot Enabled
+
+- **Fixes a 5–10 second delay opening Wireless CarPlay right after boot and prevents background Bluetooth restarts when Fast Boot is ON** *(reported by `@Fikatje` in `addioCable#34` on 2021 Kia EV6 `260128`)*:
+  - Previously, **Fast Boot** lowered background head-unit apps (`Bluetooth`, `Setup`, `Bluelink/Kia Connect`, and `Voice Recognition`) too aggressively (`nice +18`) during the first minute after starting the car. On busy cold boots, the head unit's 10-second watchdog mistook those slowed-down apps for frozen apps and repeatedly restarted them in the background.
+  - That background restart loop made the head unit wait 5–10 seconds before switching the screen to CarPlay on first connect, and restarting `BluetoothHMI` ~70 seconds after boot could re-trigger a classic Bluetooth phonebook/messages sync in the middle of Wireless CarPlay.
+  - **Fast Boot** now uses a gentle priority nudge (`nice +5`) and restores normal priority immediately as soon as the Home Screen finishes drawing (~20 seconds after ignition), keeping the fast Home Screen startup while letting CarPlay open right away without restarting `BluetoothHMI`.
+- **Richer CAN & battery pre-conditioning diagnostics in `IONIQ-Tools-USB-Collect-Logs`** *(`#17`, `@sarukeevy` on 2025 Hyundai Inster)*:
+  - `ioniqApp-bugreport.txt` now automatically includes the latest SocketCAN capture tail and decoded DLT pre-conditioning / micom CAN TX traces (`dlt-can-precond.txt`) to make adding new vehicle CAN profiles (`2D` Inster / Kona EV / Niro EV) effortless from a single USB log report.
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniq-fastboot.sh`: Reduced `LOWPRIO` from `18` to `5`, limited `$LATER` (`AppSetup`, `TmsGuiApp`, `TmsFgApp`, `AppVH`, `TmsVcrmApp`, `BluetoothHMI`) deferral strictly to the pre-`home_painted_3` window (`< 28 s`), added immediate `restore_later_prios` when `home_painted_3` completes so `ApplicationManager`'s 10 s registration/heartbeat watchdog never `SIGTERM`-cycles `$LATER`, allowed `front_app_drawn()` to match `front_drawing_application` regardless of signal ordering relative to `preloadcomplete`, and tightened post-`preloadcomplete` fallback release from `12 s` / `68 s` cap to `3 s` / `45 s` cap.
+- `backend/collect_logs.sh`: Decodes the newest 3 `.dlt` traces once into a temporary file, extracts `dlt-can-precond.txt` (`NavigationTxMessage`, `BatteryCondition`, `WinterMode`, `WRITE Data`, `0x04ed`, `0x00c7`, `0x0227`), and appends both `latest-can-capture-tail.txt` and `dlt-can-precond.txt` (privacy-redacted) into `ioniqApp-bugreport.txt`.
+</details>
+
+---
+
 ## [v2.8.3] — 2026-12-24 — Choose Which Split-Screen Card Hosts the EV Dashboard (`Energy` | `Compass` | `Clock` | `EV`)
 
 - **Host the Split-Screen EV Dashboard on `Compass`, `Clock`, or `EV` as well as `Electricity Use`** *(reported by `@formalistanbul` in `#16` on Hyundai IONIQ 6 `260820`)*:
