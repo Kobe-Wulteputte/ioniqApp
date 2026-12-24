@@ -117,6 +117,7 @@ Rectangle {
     property bool statusBarBound: false
     property bool evPanelEnabled: true
     property bool evPanelBound: false
+    property string evPanelSlot: "electricity"
     property bool canLogRunning: false
     property string canLogFile: ""
     property int canLogLines: 0
@@ -411,6 +412,7 @@ Rectangle {
             if (d.evpanel) {
                 evPanelEnabled = (d.evpanel.enabled !== false);
                 evPanelBound = !!d.evpanel.bound;
+                evPanelSlot = d.evpanel.slot || "electricity";
             }
             if (d.canlog) {
                 canLogRunning = !!d.canlog.running;
@@ -794,6 +796,13 @@ Rectangle {
         if (m === "mute2s") return tr("Mute 2s");
         if (m === "oem") return "OEM";
         return "Off";
+    }
+
+    function evPanelSlotLabel(s) {
+        if (s === "compass") return tr("Compass");
+        if (s === "clock") return tr("Clock");
+        if (s === "ev") return "EV";
+        return tr("Energy");
     }
 
     function bootLogoLabel(pid) {
@@ -2950,15 +2959,16 @@ Rectangle {
                     }
 
                     // Row 5b: Split-Screen Live EV Power & Efficiency Dashboard
+                    // Row 5: Split-Screen EV Dashboard & host card selector
                     Rectangle {
                         visible: evFeatures
                         width: parent.width; height: 112
-                        color: rowEpMa.pressed ? cRowPressed : "transparent"
+                        color: "transparent"
 
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left; anchors.leftMargin: 36
-                            anchors.right: epSwitch.left; anchors.rightMargin: 24
+                            anchors.right: epSegRow.left; anchors.rightMargin: 16
                             spacing: 4
 
                             Text {
@@ -2971,9 +2981,9 @@ Rectangle {
                             Text {
                                 text: evPanelEnabled
                                       ? (evPanelBound
-                                         ? tr("Active — live power, 30 km efficiency & 15 EV tiles in Split Screen")
-                                         : tr("Enabled — active on next Split Screen reload or reboot"))
-                                      : tr("Disabled — stock Electricity Use panel")
+                                         ? tr("Active on %1 card — swipe Split Screen to view (reboot after switching)", evPanelSlotLabel(evPanelSlot))
+                                         : tr("Enabled on %1 card — active on next Split Screen reload or reboot", evPanelSlotLabel(evPanelSlot)))
+                                      : tr("Off — stock Split-Screen cards")
                                 color: evPanelEnabled ? cAccent : cTextSub
                                 font.family: "HKMC_FONT_R"
                                 font.pixelSize: fs(20)
@@ -2985,19 +2995,55 @@ Rectangle {
                             }
                         }
 
-                        Rectangle {
-                            id: epSwitch
-                            anchors.right: parent.right; anchors.rightMargin: 36
+                        Row {
+                            id: epSegRow
+                            anchors.right: parent.right; anchors.rightMargin: 32
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 104; height: 50; radius: 25
-                            color: evPanelEnabled ? cAccent : cSwitchOff
+                            spacing: 6
 
-                            Rectangle {
-                                width: 40; height: 40; radius: 20
-                                y: 5
-                                x: evPanelEnabled ? 59 : 5
-                                color: "#FFFFFF"
-                                Behavior on x { NumberAnimation { duration: 150 } }
+                            Repeater {
+                                model: [
+                                    { val: "off",         label: tr("Off"),     w: 68 },
+                                    { val: "electricity", label: tr("Energy"),  w: 98 },
+                                    { val: "compass",     label: tr("Compass"), w: 110 },
+                                    { val: "clock",       label: tr("Clock"),   w: 88 },
+                                    { val: "ev",          label: "EV",          w: 66 }
+                                ]
+                                delegate: Rectangle {
+                                    width: modelData.w; height: 56; radius: 12
+                                    property bool sel: (modelData.val === "off") ? (!appRoot.evPanelEnabled) : (appRoot.evPanelEnabled && appRoot.evPanelSlot === modelData.val)
+                                    color: sel ? cAccent : (epSlotMa.pressed ? cBtnPressed : cBtnBg)
+                                    border.color: sel ? cAccent : cBtnBorder
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: parent.sel ? "#FFFFFF" : cText
+                                        font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                        font.pixelSize: fs(21)
+                                        width: parent.width - 14; height: parent.height
+                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 17
+                                    }
+                                    MouseArea {
+                                        id: epSlotMa; anchors.fill: parent
+                                        onClicked: {
+                                            playBeep();
+                                            if (modelData.val === "off") {
+                                                runAction(
+                                                    tr("Restoring stock Split-Screen panel..."),
+                                                    "/api/evpanel/slot", "extra=off"
+                                                );
+                                            } else {
+                                                runAction(
+                                                    tr("Switching Split-Screen EV card..."),
+                                                    "/api/evpanel/slot", "extra=" + modelData.val
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -3005,24 +3051,6 @@ Rectangle {
                             anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
                             anchors.leftMargin: 32; anchors.rightMargin: 32
                             height: 1; color: cDivider
-                        }
-
-                        MouseArea {
-                            id: rowEpMa; anchors.fill: parent
-                            onClicked: {
-                                playBeep();
-                                if (evPanelEnabled) {
-                                    runAction(
-                                        tr("Restoring stock Split-Screen panel..."),
-                                        "/api/evpanel/disable", ""
-                                    );
-                                } else {
-                                    runAction(
-                                        tr("Enabling Split-Screen EV Dashboard..."),
-                                        "/api/evpanel/enable", ""
-                                    );
-                                }
-                            }
                         }
                     }
 
@@ -3180,7 +3208,7 @@ Rectangle {
                                     { k: tr("Star (★) button"), v: starModeLabel(starKeyMode) + " / " + starModeLabel(wheelKeyMode), hi: (starKeyMode !== "off" || wheelKeyMode !== "off") },
                                     { k: tr("Speed Limit Info"), v: sliModeLabel(sliMode), hi: sliMode !== "off" },
                                     { k: tr("Status bar icons"), v: statusBarBound ? tr("Bound (tmpfs)") : (statusBarEnabled ? tr("Armed") : "Off"), hi: statusBarBound },
-                                    { ev: true, k: tr("Split-screen EV"), v: evPanelBound ? tr("Bound (tmpfs)") : (evPanelEnabled ? tr("Armed") : "Off"), hi: evPanelBound },
+                                    { ev: true, k: tr("Split-screen EV"), v: evPanelBound ? (tr("Bound (tmpfs)") + " · " + evPanelSlotLabel(evPanelSlot)) : (evPanelEnabled ? (tr("Armed") + " · " + evPanelSlotLabel(evPanelSlot)) : "Off"), hi: evPanelBound },
                                     { k: tr("OTA guard"), v: otaEnabled ? (tr("ON (%1)", otaClientState)) : "Off", hi: otaEnabled }
                                 ].filter(function(o) { return evFeatures || !o.ev; })
                                 delegate: Row {

@@ -4,6 +4,23 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.3] — 2026-12-24 — Choose Which Split-Screen Card Hosts the EV Dashboard (`Energy` | `Compass` | `Clock` | `EV`)
+
+- **Host the Split-Screen EV Dashboard on `Compass`, `Clock`, or `EV` as well as `Electricity Use`** *(reported by `@formalistanbul` in `#16` on Hyundai IONIQ 6 `260820`)*:
+  - On certain regional Gen5W_L trims (including Turkish-market **IONIQ 6** `260820`), Hyundai omits the **`Electricity use` (`Enerji tüketimi`)** option from **Setup → Layout → Split screen**, showing only **EV**, **Map**, **Radio/Media**, **Compass**, and **Clock**.
+  - **IONIQ Control → Vehicle & Controls → Split-Screen EV Dashboard** now includes a 5-way card selector (**`Off` | `Energy` | `Compass` | `Clock` | `EV`**) so you can place the 15-tile EV Dashboard on **`Compass`** (`Pusula`), **`Clock`** (`Saat`), or **`EV`** (`Elektrikli araç`) on any Gen5W_L EV — or keep the default **`Energy`** (`Electricity use`) slot on cars that have it.
+  - Translated across all 6 languages (**English**, **Deutsch**, **Français**, **Italiano**, **Svenska**, **Türkçe**).
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniq-qmlpatch.c` & `patch/patch_qml.py` (`SPLITPATCH_VER=2`): Updated `patch_ringlist` (`QHMI_RingList.qml` / `QHMI_RingList4G.qml`) to forward `omShown`, `omDay` (`AWModel.dayNightSuffix === "#GUI_DAY"`), and `omTap` dynamically to any `load.item` with `omPanel === true` rather than hardcoding `pluginName === "ElectricityUsePlugin"`.
+- `ui/IoniqSplitPanel.qml` & `backend/ioniq-evpanel.sh`: Removed unused `ElectricityUseWidgetEnums` / `"components"` imports so `IoniqSplitPanel.qml` loads cleanly inside `CompassPlugin` (`QHMI_CompassWidget_Main_AW.qml`), `ClockPlugin` (`QHMI_ClockWidget_ScreenMain_AW.qml`), `PHEVPlugin` (`PHEVWidget/qml/main_AW.qml`), and `ElectricityUsePlugin`, and emits `/PhevInterface` `com.lge.hkmc.avn.appfunc.appphev.phevinterface.requestSetPowerConsumpTimer` via `busctl` while visible.
+- `systemd/ioniqapp-boot.sh`, `backend/ioniqappd.c`, `backend/ioniqapp-ctl.sh`, `backend/collect_logs.sh`: Added `/rw_data/ioniqapp/evpanel_slot` (`electricity|compass|clock|ev`), `POST /api/evpanel/slot`, `"slot"` in `/api/status`, and clean per-slot tmpfs bind/unbind.
+</details>
+
+---
+
 ## [v2.8.2] — 2026-12-24 — Populate Split-Screen EV Dashboard Tiles & Live 12V Voltage on Hyundai IONIQ 6
 
 - **Fills in the Split-Screen EV Dashboard tiles on the Hyundai IONIQ 6** *(contributed & car-verified by `@Kobe-Wulteputte` in PR #15)*:

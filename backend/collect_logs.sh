@@ -460,15 +460,18 @@ redact_file() {
         "$APP_DIR/share/AssistantWindow/qml/components/QHMI_RingList.qml" \
         "$APP_DIR/share/AssistantWindow/qml/components/QHMI_RingList4G.qml" \
         "$APP_DIR/plugins/ElectricityUseWidget/qml/main_AW.qml" \
-        "$APP_DIR/plugins/ElectricityUseWidget/qml/QHMI_PHEVWidget_ScreenMain_AW.qml"; do
+        "$APP_DIR/plugins/ElectricityUseWidget/qml/QHMI_PHEVWidget_ScreenMain_AW.qml" \
+        "$APP_DIR/plugins/CompassWidget/qml/QHMI_CompassWidget_Main_AW.qml" \
+        "$APP_DIR/plugins/ClockWidget/qml/QHMI_ClockWidget_ScreenMain_AW.qml" \
+        "$APP_DIR/plugins/PHEVWidget/qml/main_AW.qml"; do
         [ -f "$qf" ] && sha_cmd "$qf" || echo "absent: $qf"
     done
     echo "-- Relevant /proc/mounts --"
-    [ -r /proc/mounts ] && grep -E 'AppHomeScreen|AppStandbyClock|Statusbar|AssistantWindow|ElectricityUseWidget|hyundaiENew|ioniqapp|/rw_data|/run' /proc/mounts 2>/dev/null || true
+    [ -r /proc/mounts ] && grep -E 'AppHomeScreen|AppStandbyClock|Statusbar|AssistantWindow|ElectricityUseWidget|CompassWidget|ClockWidget|PHEVWidget|hyundaiENew|ioniqapp|/rw_data|/run' /proc/mounts 2>/dev/null || true
     echo ""
 
     echo "== IONIQ Tools Feature Configuration =="
-    for cf in settings.conf boot_attempts skip_confirm fast_boot ota_block no_statusbar no_evpanel vehicle_et panel.conf starkey_mode wheelkey_mode sli_mode rclimate_seats rclimate_log boot_logo mock disabled; do
+    for cf in settings.conf boot_attempts skip_confirm fast_boot ota_block no_statusbar no_evpanel evpanel_slot vehicle_et panel.conf starkey_mode wheelkey_mode sli_mode rclimate_seats rclimate_log boot_logo mock disabled; do
         if [ -f "$RW_IQ/$cf" ]; then
             printf '%s=%s\n' "$cf" "$(tr '\n' ' ' < "$RW_IQ/$cf" 2>/dev/null)"
         fi

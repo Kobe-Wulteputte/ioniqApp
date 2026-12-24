@@ -1161,10 +1161,14 @@ static char *patch_ringlist(char *src, const char *label) {
         src,
         "            Loader {\n"
         "                id: load\n",
-        "            // MOD ioniqapp: Split-Screen EV Dashboard visibility hook\n"
+        "            // MOD ioniqapp: Split-Screen EV Dashboard visibility & theme hook (any slot)\n"
         "            Binding {\n"
-        "                target: pluginName === \"ElectricityUsePlugin\" ? load.item : null; property: \"omShown\"\n"
+        "                target: (load.item && load.item.omPanel) ? load.item : null; property: \"omShown\"\n"
         "                value: AWModel.parentVisible && delegateItem.y > -300 && delegateItem.y < 300\n"
+        "            }\n"
+        "            Binding {\n"
+        "                target: (load.item && load.item.omPanel) ? load.item : null; property: \"omDay\"\n"
+        "                value: AWModel.dayNightSuffix === \"#GUI_DAY\"\n"
         "            }\n"
         "            Loader {\n"
         "                id: load\n",
@@ -1175,7 +1179,7 @@ static char *patch_ringlist(char *src, const char *label) {
         src,
         "AWQML_Controller.qmlSendEvent(CARD_HMIEVENTS_AW.KEY_EVT_WIDGET_RELEASED)\n",
         "AWQML_Controller.qmlSendEvent(CARD_HMIEVENTS_AW.KEY_EVT_WIDGET_RELEASED)\n"
-        "                                if(pluginName === \"ElectricityUsePlugin\" && load.item && load.item.omTap) load.item.omTap(mouseX, mouseY)\n",
+        "                                if(load.item && load.item.omPanel && load.item.omTap) load.item.omTap(mouseX, mouseY)\n",
         1,
         label
     );
@@ -1193,10 +1197,13 @@ static char *patch_electricity_main_aw(char *src) {
         src,
         "    Loader {\n"
         "        id: idLoader\n",
-        "    // MOD ioniqapp: forward visibility & taps from QHMI_RingList to IoniqSplitPanel\n"
+        "    // MOD ioniqapp: forward visibility, theme & taps from QHMI_RingList to IoniqSplitPanel\n"
+        "    property bool omPanel: true\n"
         "    property bool omShown: false\n"
+        "    property bool omDay: true\n"
         "    function omTap(x, y) { if (idLoader.item && idLoader.item.omTap) idLoader.item.omTap(x, y) }\n"
         "    Binding { target: idLoader.item; property: \"shown\"; value: root.omShown }\n"
+        "    Binding { target: idLoader.item; property: \"omDay\"; value: root.omDay }\n"
         "\n"
         "    Loader {\n"
         "        id: idLoader\n",
@@ -1255,7 +1262,7 @@ static int run_split_mode(const char *aw_dir, const char *eu_dir, const char *ou
     char meta[1024];
     int mlen = snprintf(
         meta, sizeof(meta),
-        "SPLITPATCH_VER=1\n"
+        "SPLITPATCH_VER=2\n"
         "STOCK_RINGLIST_SHA=%s\n"
         "STOCK_RINGLIST4G_SHA=%s\n"
         "STOCK_MAIN_AW_SHA=%s\n"

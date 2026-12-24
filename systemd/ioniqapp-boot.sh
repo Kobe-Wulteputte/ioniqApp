@@ -23,6 +23,9 @@ DST_RL="$AW_COMP_DIR/QHMI_RingList.qml"
 DST_RL4="$AW_COMP_DIR/QHMI_RingList4G.qml"
 DST_MAW="$EU_QML_DIR/main_AW.qml"
 DST_SAW="$EU_QML_DIR/QHMI_PHEVWidget_ScreenMain_AW.qml"
+DST_COMPASS_AW="/app/plugins/CompassWidget/qml/QHMI_CompassWidget_Main_AW.qml"
+DST_CLOCK_AW="/app/plugins/ClockWidget/qml/QHMI_ClockWidget_ScreenMain_AW.qml"
+DST_PHEV_AW="/app/plugins/PHEVWidget/qml/main_AW.qml"
 SPLIT_QML_DIR="$BASE/qml/split"
 SPLIT_META="$SPLIT_QML_DIR/qml_stock.sha256"
 SETTINGS_FILE="$BASE/settings.conf"
@@ -232,7 +235,7 @@ ensure_split_qml_patched() {
     NEED_SPLIT_PATCH=0
     if [ ! -f "$SPLIT_META" ] || [ ! -f "$SPLIT_QML_DIR/QHMI_RingList.qml" ] || \
        [ ! -f "$SPLIT_QML_DIR/QHMI_RingList4G.qml" ] || [ ! -f "$SPLIT_QML_DIR/main_AW.qml" ] || \
-       [ "$SPLITPATCH_VER" != "1" ]; then
+       [ "$SPLITPATCH_VER" != "2" ]; then
         NEED_SPLIT_PATCH=1
     elif ! is_mounted "$DST_RL" && ! is_mounted "$DST_RL4" && ! is_mounted "$DST_MAW" && ! is_mounted "$DST_SAW"; then
         [ "$(sha_of "$DST_RL")" != "$STOCK_RINGLIST_SHA" ] && NEED_SPLIT_PATCH=1
@@ -265,6 +268,15 @@ ensure_split_qml_patched() {
     return 0
 }
 
+get_evpanel_slot() {
+    _sl="electricity"
+    if [ -s "$BASE/evpanel_slot" ]; then
+        _rd=$(tr -d '\r\n ' < "$BASE/evpanel_slot" 2>/dev/null)
+        case "$_rd" in electricity|compass|clock|ev) _sl="$_rd" ;; esac
+    fi
+    printf '%s' "$_sl"
+}
+
 do_bind_evpanel() {
     [ -f "$BASE/ui/IoniqSplitPanel.qml" ] || return 0
     has_ev_features || return 0
@@ -276,16 +288,33 @@ do_bind_evpanel() {
     STOCK_SCREENMAIN_AW_SHA=""
     . "$SPLIT_META"
     META="$SPLIT_META"
+    _slot=$(get_evpanel_slot)
+    for _d in "$DST_SAW" "$DST_MAW" "$DST_COMPASS_AW" "$DST_CLOCK_AW" "$DST_PHEV_AW"; do
+        while is_mounted "$_d"; do umount -l "$_d" 2>/dev/null || break; done
+    done
     label_floor "$BASE/qml" "$SPLIT_QML_DIR" "$SPLIT_META" "$SPLIT_QML_DIR"/* "$BASE/ui/IoniqSplitPanel.qml" || true
     safe_bind_qml "split" "$SPLIT_QML_DIR/QHMI_RingList.qml" "$DST_RL" "$STOCK_RINGLIST_SHA" "QHMI_RingList.qml" || { do_unbind_evpanel; return 1; }
     safe_bind_qml "split" "$SPLIT_QML_DIR/QHMI_RingList4G.qml" "$DST_RL4" "$STOCK_RINGLIST4G_SHA" "QHMI_RingList4G.qml" || { do_unbind_evpanel; return 1; }
-    safe_bind_qml "split" "$SPLIT_QML_DIR/main_AW.qml" "$DST_MAW" "$STOCK_MAIN_AW_SHA" "main_AW.qml" || { do_unbind_evpanel; return 1; }
-    safe_bind_qml "split" "$BASE/ui/IoniqSplitPanel.qml" "$DST_SAW" "$STOCK_SCREENMAIN_AW_SHA" "QHMI_PHEVWidget_ScreenMain_AW.qml" || { do_unbind_evpanel; return 1; }
+    case "$_slot" in
+        compass)
+            SKIP_SHA_CHECK=1 safe_bind_qml "split" "$BASE/ui/IoniqSplitPanel.qml" "$DST_COMPASS_AW" "" "QHMI_CompassWidget_Main_AW.qml" || { do_unbind_evpanel; return 1; }
+            ;;
+        clock)
+            SKIP_SHA_CHECK=1 safe_bind_qml "split" "$BASE/ui/IoniqSplitPanel.qml" "$DST_CLOCK_AW" "" "QHMI_ClockWidget_ScreenMain_AW.qml" || { do_unbind_evpanel; return 1; }
+            ;;
+        ev)
+            SKIP_SHA_CHECK=1 safe_bind_qml "split" "$BASE/ui/IoniqSplitPanel.qml" "$DST_PHEV_AW" "" "PHEVWidget_main_AW.qml" || { do_unbind_evpanel; return 1; }
+            ;;
+        *)
+            safe_bind_qml "split" "$SPLIT_QML_DIR/main_AW.qml" "$DST_MAW" "$STOCK_MAIN_AW_SHA" "main_AW.qml" || { do_unbind_evpanel; return 1; }
+            safe_bind_qml "split" "$BASE/ui/IoniqSplitPanel.qml" "$DST_SAW" "$STOCK_SCREENMAIN_AW_SHA" "QHMI_PHEVWidget_ScreenMain_AW.qml" || { do_unbind_evpanel; return 1; }
+            ;;
+    esac
     return 0
 }
 
 do_unbind_evpanel() {
-    for _d in "$DST_SAW" "$DST_MAW" "$DST_RL4" "$DST_RL"; do
+    for _d in "$DST_SAW" "$DST_MAW" "$DST_COMPASS_AW" "$DST_CLOCK_AW" "$DST_PHEV_AW" "$DST_RL4" "$DST_RL"; do
         while is_mounted "$_d"; do umount -l "$_d" 2>/dev/null || break; done
     done
     log "unbound Split-Screen EV panel QMLs (if mounted)"

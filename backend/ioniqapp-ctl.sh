@@ -330,8 +330,22 @@ evpanel_enabled() {
     [ ! -f "$BASE/no_evpanel" ]
 }
 
+evpanel_slot() {
+    _es="electricity"
+    if [ -s "$BASE/evpanel_slot" ]; then
+        _rd=$(tr -d '\r\n ' < "$BASE/evpanel_slot" 2>/dev/null)
+        case "$_rd" in electricity|compass|clock|ev) _es="$_rd" ;; esac
+    fi
+    printf '%s' "$_es"
+}
+
 evpanel_is_bound() {
-    grep -qF ' /app/plugins/ElectricityUseWidget/qml/QHMI_PHEVWidget_ScreenMain_AW.qml ' /proc/mounts 2>/dev/null
+    case "$(evpanel_slot)" in
+        compass) grep -qF ' /app/plugins/CompassWidget/qml/QHMI_CompassWidget_Main_AW.qml ' /proc/mounts 2>/dev/null ;;
+        clock)   grep -qF ' /app/plugins/ClockWidget/qml/QHMI_ClockWidget_ScreenMain_AW.qml ' /proc/mounts 2>/dev/null ;;
+        ev)      grep -qF ' /app/plugins/PHEVWidget/qml/main_AW.qml ' /proc/mounts 2>/dev/null ;;
+        *)       grep -qF ' /app/plugins/ElectricityUseWidget/qml/QHMI_PHEVWidget_ScreenMain_AW.qml ' /proc/mounts 2>/dev/null ;;
+    esac
 }
 
 emit_tier12_status_json() {
@@ -385,6 +399,10 @@ emit_tier12_status_json() {
 
     ep_en=false; evpanel_enabled && ep_en=true
     ep_bd=false; evpanel_is_bound && ep_bd=true
+    ep_sl=$(evpanel_slot)
+    if [ "${IONIQAPP_MOCK:-0}" = "1" ] && [ "$ep_en" = "true" ]; then
+        ep_bd=true
+    fi
 
     detect_vehicle
 
@@ -413,7 +431,7 @@ emit_tier12_status_json() {
         [ "$(/bin/sh "$_h_fb" active 2>/dev/null)" = "true" ] && fb_act=true
     fi
 
-    printf '"vehicle":{"setting":"%s","type":"%s","ev":%s,"pitch":"%s"},"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
+    printf '"vehicle":{"setting":"%s","type":"%s","ev":%s,"pitch":"%s"},"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s,"slot":"%s"},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
         "$VEHICLE_SETTING" "$VEHICLE_TYPE" "$VEHICLE_EV" "$(launch_arg pitch)" \
         "$pc_run" "$pc_el" \
         "$fb_en" "$fb_act" \
@@ -422,7 +440,7 @@ emit_tier12_status_json() {
         "$(jesc "$sli_mode")" "$sli_w" "$(jesc "$sli_last")" \
         "$(jesc "$rc_seats")" "$rc_log" "$rc_w" \
         "$sb_en" "$sb_bd" \
-        "$ep_en" "$ep_bd" \
+        "$ep_en" "$ep_bd" "$(jesc "$ep_sl")" \
         "$can_run" "$(jesc "$can_file")" "$can_lines" "$can_size" \
         "$(jesc "$bl_preset")" "$bl_mnt" "$bl_cache" "$(jesc "$bl_usb")"
 }
@@ -1356,6 +1374,39 @@ cmd_statusbar_disable() {
     printf '{"ok":true,"enabled":false,"message":"%s"}\n' "$(msg statusbar_off)"
 }
 
+cmd_evpanel_slot() {
+    _sl=$(printf '%s' "${IQ_EXTRA:-}" | tr 'A-Z' 'a-z' | tr -d '\r\n ')
+    case "$_sl" in
+        off)
+            cmd_evpanel_disable
+            return
+            ;;
+        electricity|compass|clock|ev) ;;
+        *)
+            printf '{"ok":false,"error":"invalid_slot","message":"%s"}\n' "$(msg evpanel_slot_invalid)"
+            return
+            ;;
+    esac
+    require_ev || return
+    mkdir -p "$BASE" 2>/dev/null || true
+    printf '%s\n' "$_sl" > "$BASE/evpanel_slot"
+    chmod 644 "$BASE/evpanel_slot" 2>/dev/null || true
+    chsmack -a '_' "$BASE/evpanel_slot" 2>/dev/null || true
+    rm -f "$BASE/no_evpanel" 2>/dev/null || true
+    _h_ep=$(helper_path ioniq-evpanel.sh)
+    [ -x "$BIN_DIR/ioniqapp-boot.sh" ] && /bin/sh "$BIN_DIR/ioniqapp-boot.sh" bind-evpanel >/dev/null 2>&1 || true
+    [ -x "$_h_ep" ] && /bin/sh "$_h_ep" start >/dev/null 2>&1 || true
+    sync 2>/dev/null || true
+    case "$_sl" in
+        compass) _m=$(msg evpanel_slot_compass) ;;
+        clock)   _m=$(msg evpanel_slot_clock) ;;
+        ev)      _m=$(msg evpanel_slot_ev) ;;
+        *)       _m=$(msg evpanel_slot_electricity) ;;
+    esac
+    log "evpanel_slot: set to $_sl (bound=$(evpanel_is_bound && echo 1 || echo 0))"
+    printf '{"ok":true,"enabled":true,"slot":"%s","message":"%s"}\n' "$_sl" "$_m"
+}
+
 cmd_evpanel_enable() {
     require_ev || return
     rm -f "$BASE/no_evpanel" 2>/dev/null || true
@@ -1363,8 +1414,8 @@ cmd_evpanel_enable() {
     [ -x "$BIN_DIR/ioniqapp-boot.sh" ] && /bin/sh "$BIN_DIR/ioniqapp-boot.sh" bind-evpanel >/dev/null 2>&1 || true
     [ -x "$_h_ep" ] && /bin/sh "$_h_ep" start >/dev/null 2>&1 || true
     sync 2>/dev/null || true
-    log "evpanel_enable: Split-Screen EV Dashboard enabled (bound=$(evpanel_is_bound && echo 1 || echo 0))"
-    printf '{"ok":true,"enabled":true,"message":"%s"}\n' "$(msg evpanel_on)"
+    log "evpanel_enable: Split-Screen EV Dashboard enabled (slot=$(evpanel_slot) bound=$(evpanel_is_bound && echo 1 || echo 0))"
+    printf '{"ok":true,"enabled":true,"slot":"%s","message":"%s"}\n' "$(evpanel_slot)" "$(msg evpanel_on)"
 }
 
 cmd_evpanel_disable() {
@@ -1978,6 +2029,7 @@ run_mock() {
         statusbar_disable) cmd_statusbar_disable ;;
         evpanel_enable)    cmd_evpanel_enable ;;
         evpanel_disable)   cmd_evpanel_disable ;;
+        evpanel_slot)      cmd_evpanel_slot ;;
         popup_test)        cmd_popup_test ;;
         canlog_start)      cmd_canlog_start ;;
         canlog_stop)       cmd_canlog_stop ;;
@@ -3256,6 +3308,7 @@ case "$ACTION" in
     statusbar_disable)     cmd_statusbar_disable ;;
     evpanel_enable)        cmd_evpanel_enable ;;
     evpanel_disable)       cmd_evpanel_disable ;;
+    evpanel_slot)          cmd_evpanel_slot ;;
     popup_test)            cmd_popup_test ;;
     canlog_start)          cmd_canlog_start ;;
     canlog_stop)           cmd_canlog_stop ;;

@@ -421,6 +421,16 @@ write_box_line() {
     mv -f "$B/line.n" "$B/line"
 }
 
+emit_power_timer() {
+    command -v busctl >/dev/null 2>&1 || return 0
+    _addr=""
+    if [ -r /tmp/session_appmgr.env ]; then
+        _addr=$(sed -n 's/^export DBUS_SESSION_BUS_ADDRESS=//p; s/^DBUS_SESSION_BUS_ADDRESS=//p' /tmp/session_appmgr.env 2>/dev/null | tr -d '"' | tr -d "'" | head -n 1)
+    fi
+    [ -n "$_addr" ] || return 0
+    busctl --address="$_addr" emit /PhevInterface com.lge.hkmc.avn.appfunc.appphev.phevinterface requestSetPowerConsumpTimer b "$1" >/dev/null 2>&1 || true
+}
+
 run_box() {
     rm -rf "$B" 2>/dev/null || true
     mkdir -p "$B" "$T" || exit 1
@@ -428,8 +438,10 @@ run_box() {
     chmod 777 "$B" 2>/dev/null || true
     chsmack -a '*' "$B" "$B/.wait" 2>/dev/null || true
     echo $$ > "$B/.pid"
-    trap 'rm -f "$B/.pid" "$PGIDF" 2>/dev/null; exit 0' TERM INT
+    trap 'emit_power_timer false; rm -f "$B/.pid" "$PGIDF" 2>/dev/null; exit 0' TERM INT
     i=1
+    _vis=0
+    _idle=0
     write_box_line "$i"
     exec 3<>"$B/.wait"
     while :; do
@@ -441,7 +453,22 @@ run_box() {
                 break
             fi
         done
-        [ "$_has" = "1" ] || continue
+        if [ "$_has" != "1" ]; then
+            if [ "$_vis" = "1" ]; then
+                _idle=$((_idle + 1))
+                if [ "$_idle" -ge 12 ]; then
+                    _vis=0
+                    _idle=0
+                    emit_power_timer false
+                fi
+            fi
+            continue
+        fi
+        _idle=0
+        if [ "$_vis" = "0" ]; then
+            _vis=1
+            emit_power_timer true
+        fi
         for f in "$B"/*.png; do
             [ -e "$f" ] || continue
             rm -f "$f" 2>/dev/null || true

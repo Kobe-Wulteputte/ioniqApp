@@ -6,17 +6,27 @@
 // Uses local file:///tmp/ioniq_panel/line + Canvas.save() triggers (NEVER HTTP XMLHttpRequest, which
 // would load conflicting libssl inside AppNavi when Navigation hosts the split screen).
 import QtQuick 2.0
-import ElectricityUseWidgetEnums 1.0
-import "components"
 import "../../../../rw_data/ioniqapp/ui/I18n.js" as I18n
 
 Item {
     id: root
+    property bool omPanel: true
+    property bool omShown: false
+    property bool omDay: true
+    property bool shown: omShown
     width: 640
-    height: ElectricityUseWidgetModelAW.fullSize ? 720 : 630
-    property bool shown: false
+    height: (typeof AWModel !== "undefined" && parent && parent.height >= 600) ? parent.height
+          : (typeof ElectricityUseWidgetModelAW !== "undefined") ? (ElectricityUseWidgetModelAW.fullSize ? 720 : 630)
+          : (typeof CompassWidgetModelAW !== "undefined") ? (CompassWidgetModelAW.fullSize ? 720 : 630)
+          : (typeof ClockWidgetModelAW !== "undefined") ? (ClockWidgetModelAW.fullSize ? 720 : 630)
+          : (typeof PHEVWidgetModelAW !== "undefined") ? (PHEVWidgetModelAW.fullSize ? 720 : 630)
+          : 720
     property string appLang: "en"
-    property bool day: ElectricityUseWidgetModelAW.isDayLightTheme
+    property bool day: (typeof AWModel !== "undefined" && AWModel.dayNightSuffix !== undefined)
+                       ? (AWModel.dayNightSuffix === "#GUI_DAY")
+                       : (typeof ElectricityUseWidgetModelAW !== "undefined")
+                         ? ElectricityUseWidgetModelAW.isDayLightTheme
+                         : omDay
     property color ink: day ? "#26363c" : "#e6edf2"
     property color soft: day ? "#62797f" : "#b6c1c8"
     property color mark: day ? "#7f9198" : "#8fa1ad"
@@ -115,10 +125,14 @@ Item {
         root.read(false)
     }
     onShownChanged: {
-        ElectricityUseWidgetModelAW.requestSetPowerConsumptionTimer(root.shown)
+        if (typeof ElectricityUseWidgetModelAW !== "undefined")
+            ElectricityUseWidgetModelAW.requestSetPowerConsumptionTimer(root.shown)
         if (root.shown) { root.poll(); root.tick() }
     }
-    Component.onDestruction: ElectricityUseWidgetModelAW.requestSetPowerConsumptionTimer(false)
+    Component.onDestruction: {
+        if (typeof ElectricityUseWidgetModelAW !== "undefined")
+            ElectricityUseWidgetModelAW.requestSetPowerConsumptionTimer(false)
+    }
     Timer { interval: 1000; repeat: true; running: root.shown; onTriggered: root.tick() }
     Timer { interval: 5000; repeat: true; running: root.shown; onTriggered: root.poll() }
     Timer { id: hitOff; interval: 180; onTriggered: root.hit = -1 }
