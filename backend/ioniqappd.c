@@ -577,6 +577,8 @@ static void handle_client(int cfd) {
         action = "system_reboot";
     } else if (strcmp(path, "/api/settings/lang") == 0) {
         action = "set_lang";
+    } else if (strcmp(path, "/api/settings/vehicle") == 0) {
+        action = "set_vehicle";
     } else if (strcmp(path, "/api/confirm/enable") == 0) {
         action = "confirm_enable";
     } else if (strcmp(path, "/api/confirm/disable") == 0) {

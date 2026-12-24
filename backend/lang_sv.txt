@@ -107,3 +107,5 @@ cp_corners_square=CarPlay-skärmhörn inställda på Kantiga — inga svarta hö
 cp_corners_invalid=Ogiltigt läge för CarPlay-skärmhörn.
 evpanel_on=EV-instrumentpanel i delad skärm aktiverad (öppna delad skärm igen eller starta om för att uppdatera).
 evpanel_off=EV-instrumentpanel i delad skärm inaktiverad (originalpanel återställs vid omladdning/omstart).
+ev_only=Fungerar bara på elbilar. Om den här bilen är elektrisk, välj El under Inställningar -> Fordonstyp.
+vehicle_set=Fordonstypen har sparats. Statusfältet och delad skärm följer efter nästa omstart.

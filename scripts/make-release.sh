@@ -76,7 +76,7 @@ chmod 644 "$OUT/usb/ioniqapp/ui/"* "$OUT/usb/ioniqapp/systemd/"* "$OUT/usb/ioniq
 
 install -m 755 "$D/install.sh" "$OUT/install.sh"
 install -m 755 "$D/uninstall.sh" "$OUT/uninstall.sh"
-for f in README.md CHANGELOG.md AGENTS.md docs/INSTALL.md docs/REPORTING-ISSUES.md docs/ARCHITECTURE.md LICENSE; do
+for f in README.md CHANGELOG.md AGENTS.md docs/INSTALL.md docs/REPORTING-ISSUES.md docs/ARCHITECTURE.md docs/ADDONS.md LICENSE; do
     if [ -s "$D/$f" ]; then
         install -m 644 "$D/$f" "$OUT/$f"
     fi

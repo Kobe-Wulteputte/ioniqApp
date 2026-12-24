@@ -4,6 +4,32 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [Unreleased] — Knows Your Car and Your Screen
+
+- **Petrol and hybrid cars no longer show electric-only features**: IONIQ Control now detects the car's powertrain by itself. On cars that are not electric it leaves out **Battery Pre-conditioning** (menu row, status bar icon and `★` button option), **EV Routing Battery / Charging Plugs** and the **Split-Screen EV Dashboard**. Nothing changes on electric cars.
+- **Pre-conditioning commands are blocked on cars that are not electric**: previously any car could send them.
+- **Settings → Vehicle Type** (`Auto` | `Electric` | `Petrol / Hybrid`) if the detection ever gets it wrong. A car that cannot be identified keeps every feature.
+- **`★` button pop-ups now follow your language** instead of always being in English.
+- **Settings fits on one screen**: the six languages are now shown in two columns, so **System Information** is no longer cut off at the bottom.
+- **Larger text on 10.25" screens**: IONIQ Control, the touch keyboard and the terminal keys detect the screen size and use larger small print on 10.25" screens. Text sizes on 12.3" screens stay the same.
+- **No more cut-off or overlapping texts**: fixed on both screen sizes and in all six languages, for example the note behind **Open CarPlay** / **Test Pop-up** in **Vehicle & Controls**. Some long descriptions are shorter now.
+- **Add-ons**: a separate app can now have its own tile on the Home screen, next to **IONIQ Control** and **Terminal**. See `docs/ADDONS.md`. Without add-ons, nothing changes.
+
+<details>
+<summary>Technical details</summary>
+
+- `ioniq-qmlpatch` / `patch_qml.py`: Read `/rw_data/ioniqapp/addons/*/addon.conf` and add the tiles as a last step. Without add-ons the patched files are byte-identical to before. `ioniqapp-boot.sh` patches again when the add-ons change and calls their `run.sh`; `payload.sh` installs `ioniqapp/addons/*` from the stick after checking `SHA256SUMS`.
+- `ui/Vehicle.js`: `isSmallScreen()` reads the pixel size in `-pitch:` (`0.1269` mm = 10.25", `0.1521` mm = 12.3"; both screens are 1920x720). Texts below 28 px use `font.pixelSize: fs(N)`, which adds 3–4 px on the small screen. `/api/status` also reports `vehicle.pitch`.
+- Qt 5.4.1 on the head unit gives the Hyundai fonts taller lines than desktop Qt, so single-line texts now have an explicit `height` and long ones shrink to fit (`Text.HorizontalFit`).
+- `backend/ioniq-vehicle.sh` & `ui/Vehicle.js`: Read `-et:` from the `AppHomeScreen` / `ApplicationManager` launch arguments (`8` = electric, `0` = petrol / diesel, `16` / `24` = hybrid; same rule as `addioCable`). The last value seen is kept in `/rw_data/ioniqapp/vehicle_et`, because `ioniqapp.service` starts before those apps at boot.
+- `ioniqapp-ctl.sh`: `"vehicle":{"setting","type","ev"}` in `/api/status`, new `POST /api/settings/vehicle`, and `not_electric` replies from `precond/start`, `precond/toggle`, `starkey/*` (`precond`) and `evpanel/enable`. `ioniq-precond.sh` refuses by itself too. `settings.conf` now holds more than one key, so saving the language keeps the others.
+- `ioniq-qmlpatch` / `patch_qml.py` (`QMLPATCH_VER=4`): Also write `Statusbar_main_noev.qml` (CarPlay button only); `ioniqapp-boot.sh` binds the one that fits the car. The other patched files are unchanged.
+- `ioniq-starkey.sh`: `SETTINGS_FILE` was never set, so `msg` always fell back to English.
+- `collect_logs.sh`: Adds `car_type`, `eco_type`, `lcd_type` and `optNSport` to the bug report.
+</details>
+
+---
+
 ## [v2.7.7] — 2026-12-24 — Fix Top-Bar Android Auto Foreground Switch on Built-In Broadcom Wi-Fi
 
 - **Fixes the top-bar / `★` button falsely treating an active Wireless Android Auto session as disconnected on built-in Wi-Fi cars** *(reported by `@blfarkas` & `@AragornZH` in `addioCable#42`)*:

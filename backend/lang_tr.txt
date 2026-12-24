@@ -107,3 +107,5 @@ cp_corners_square=CarPlay ekran köşeleri Köşeli olarak ayarlandı — siyah 
 cp_corners_invalid=Geçersiz CarPlay ekran köşesi modu.
 evpanel_on=Bölünmüş Ekran EV Paneli etkinleştirildi (açık uygulamaları yenilemek için Bölünmüş Ekranı yeniden açın veya yeniden başlatın).
 evpanel_off=Bölünmüş Ekran EV Paneli devre dışı (yeniden yükleme/başlatmada fabrika Elektrik Kullanımı paneli döner).
+ev_only=Yalnızca elektrikli araçlarda çalışır. Bu araç elektrikliyse Ayarlar -> Araç Tipi altında Elektrikli seçin.
+vehicle_set=Araç tipi kaydedildi. Durum çubuğu ve bölünmüş ekran bir sonraki yeniden başlatmada güncellenir.

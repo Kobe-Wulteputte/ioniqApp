@@ -16,6 +16,7 @@ fi
 SAVED_FILE="$BASE/wifi_saved.tsv"
 SETTINGS_FILE="$BASE/settings.conf"
 . "${0%/*}/ioniq-lang.sh"
+. "${0%/*}/ioniq-vehicle.sh"
 LOG_FILE="/tmp/ioniqapp.log"
 LOCK_DIR="/tmp/ioniqapp-wifi.lock"
 WPA_CTRL="/tmp/wpa_ctrl"
@@ -192,16 +193,22 @@ emit_saved_json() {
     ' "$SAVED_FILE" 2>/dev/null || printf '{"ok":true,"networks":[]}\n'
 }
 
+# Change one key in settings.conf and keep the others
+save_setting() {
+    mkdir -p "$BASE" 2>/dev/null || true
+    _others=$(grep -v "^$1=" "$SETTINGS_FILE" 2>/dev/null)
+    { printf '%s=%s\n' "$1" "$2"; [ -z "$_others" ] || printf '%s\n' "$_others"; } > "$SETTINGS_FILE"
+    chmod 644 "$SETTINGS_FILE" 2>/dev/null || true
+    chsmack -a '_' "$SETTINGS_FILE" 2>/dev/null || true
+}
+
 cmd_set_lang() {
     l=${IQ_LANG:-en}
     is_lang "$l" || {
         printf '{"ok":false,"error":"invalid_lang","message":"Unsupported language."}\n'
         return
     }
-    mkdir -p "$BASE" 2>/dev/null || true
-    printf 'LANG=%s\n' "$l" > "$SETTINGS_FILE"
-    chmod 644 "$SETTINGS_FILE" 2>/dev/null || true
-    chsmack -a '_' "$SETTINGS_FILE" 2>/dev/null || true
+    save_setting LANG "$l"
     if [ -d /rw_data/om/iap2 ]; then
         printf '%s\n' "$l" > /rw_data/om/iap2/lang.conf 2>/dev/null || true
         chmod 644 /rw_data/om/iap2/lang.conf 2>/dev/null || true
@@ -209,6 +216,32 @@ cmd_set_lang() {
     fi
     sync 2>/dev/null || true
     printf '{"ok":true,"lang":"%s","message":"%s"}\n' "$l" "$(msg lang_set)"
+}
+
+# Settings -> Vehicle Type: auto (detect), ev or other
+cmd_set_vehicle() {
+    _v=${IQ_EXTRA:-auto}
+    case "$_v" in
+        auto|ev|other) ;;
+        *) printf '{"ok":false,"error":"invalid_vehicle","message":"Invalid vehicle type."}\n'; return ;;
+    esac
+    save_setting VEHICLE "$_v"
+    detect_vehicle
+    if [ "$VEHICLE_EV" = "false" ]; then
+        _h_pc=$(helper_path ioniq-precond.sh)
+        [ "$(/bin/sh "$_h_pc" state 2>/dev/null)" = "on" ] && /bin/sh "$_h_pc" stop >/dev/null 2>&1
+    fi
+    [ -x "$BIN_DIR/ioniqapp-boot.sh" ] && /bin/sh "$BIN_DIR/ioniqapp-boot.sh" apply-vehicle >/dev/null 2>&1 || true
+    sync 2>/dev/null || true
+    log "set_vehicle: setting=$VEHICLE_SETTING detected=$VEHICLE_TYPE ev=$VEHICLE_EV"
+    printf '{"ok":true,"vehicle":"%s","message":"%s"}\n' "$_v" "$(msg vehicle_set)"
+}
+
+# Refuse electric-only commands on other cars: require_ev || return
+require_ev() {
+    has_ev_features && return 0
+    printf '{"ok":false,"error":"not_electric","message":"%s"}\n' "$(msg ev_only)"
+    return 1
 }
 
 confirm_skip_enabled() {
@@ -353,6 +386,8 @@ emit_tier12_status_json() {
     ep_en=false; evpanel_enabled && ep_en=true
     ep_bd=false; evpanel_is_bound && ep_bd=true
 
+    detect_vehicle
+
     can_run=false; can_file=""; can_lines=0; can_size=0
     if [ -x "$_h_can" ]; then
         [ "$(/bin/sh "$_h_can" state 2>/dev/null)" = "on" ] && can_run=true
@@ -378,7 +413,8 @@ emit_tier12_status_json() {
         [ "$(/bin/sh "$_h_fb" active 2>/dev/null)" = "true" ] && fb_act=true
     fi
 
-    printf '"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
+    printf '"vehicle":{"setting":"%s","type":"%s","ev":%s,"pitch":"%s"},"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
+        "$VEHICLE_SETTING" "$VEHICLE_TYPE" "$VEHICLE_EV" "$(launch_arg pitch)" \
         "$pc_run" "$pc_el" \
         "$fb_en" "$fb_act" \
         "$ota_en" "$ota_w" "$(jesc "$ota_cl")" "$(jesc "$ota_last")" \
@@ -1126,6 +1162,7 @@ cmd_carplay_ev() {
 }
 
 cmd_precond_start() {
+    require_ev || return
     _h=$(helper_path ioniq-precond.sh)
     res=$(/bin/sh "$_h" start 2>/dev/null || echo "err")
     printf '{"ok":true,"running":true,"state":"%s","message":"%s"}\n' "$(jesc "$res")" "$(msg precond_requested_eta)"
@@ -1141,6 +1178,7 @@ cmd_precond_toggle() {
     _h=$(helper_path ioniq-precond.sh)
     _src=${IQ_EXTRA:-bar}
     case "$_src" in bar|star|ui) ;; *) _src="bar" ;; esac
+    [ "$(/bin/sh "$_h" state 2>/dev/null)" = "on" ] || require_ev || return
     # Run toggle detached if called from statusbar so popup never stalls HTTP worker
     if [ "$_src" = "bar" ]; then
         if [ "$(/bin/sh "$_h" state 2>/dev/null)" = "on" ]; then
@@ -1179,6 +1217,7 @@ cmd_starkey_mode() {
         control|carplay|precond|sli|script|off) ;;
         *) printf '{"ok":false,"error":"invalid_mode","message":"Invalid Star button mode."}\n'; return ;;
     esac
+    [ "$_m" != "precond" ] || require_ev || return
     /bin/sh "$_h" "$_m" >/dev/null 2>&1 || true
     case "$_m" in
         control) printf '{"ok":true,"mode":"control","message":"%s"}\n' "$(msg star_control)" ;;
@@ -1197,6 +1236,7 @@ cmd_wheelkey_mode() {
         control|carplay|precond|sli|script|off) ;;
         *) printf '{"ok":false,"error":"invalid_mode","message":"Invalid steering-wheel Star mode."}\n'; return ;;
     esac
+    [ "$_m" != "precond" ] || require_ev || return
     /bin/sh "$_h" wheel "$_m" >/dev/null 2>&1 || true
     case "$_m" in
         control) printf '{"ok":true,"wheel_mode":"control","message":"%s"}\n' "$(msg wheel_control)" ;;
@@ -1278,6 +1318,7 @@ cmd_statusbar_disable() {
 }
 
 cmd_evpanel_enable() {
+    require_ev || return
     rm -f "$BASE/no_evpanel" 2>/dev/null || true
     _h_ep=$(helper_path ioniq-evpanel.sh)
     [ -x "$BIN_DIR/ioniqapp-boot.sh" ] && /bin/sh "$BIN_DIR/ioniqapp-boot.sh" bind-evpanel >/dev/null 2>&1 || true
@@ -3155,6 +3196,7 @@ case "$ACTION" in
     wifi_forget)           cmd_wifi_forget ;;
     system_reboot)         cmd_system_reboot ;;
     set_lang)              cmd_set_lang ;;
+    set_vehicle)           cmd_set_vehicle ;;
     confirm_enable)        cmd_confirm_enable ;;
     confirm_disable)       cmd_confirm_disable ;;
     fastboot_enable)       cmd_fastboot_enable ;;

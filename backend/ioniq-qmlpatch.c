@@ -11,6 +11,7 @@
  *                  [AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url]
  *   ioniq-qmlpatch --split <AssistantWindow_components_dir> <ElectricityUseWidget_qml_dir> <out_dir>
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -267,6 +268,167 @@ static char *replace_last_brace(char *src, const char *append_block, int keep_ta
     out[(size_t)idx + alen + tlen] = '\0';
     free(src);
     return out;
+}
+
+/* ---- Add-ons: extra Home tiles from <addons_dir>/<id>/addon.conf (docs/ADDONS.md) ---------
+ * Without add-ons the patched QML is exactly the same as before. A folder that is not right is
+ * skipped with a warning, so it can never take the Home screen down. */
+#define MAX_ADDONS 4
+static int g_addons;
+static char g_addon_list[4096]; /* QML list: [{ name, icon, page }, ...] */
+
+static int cmp_str(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+
+static int addon_value(const char *conf, const char *key, char *out, size_t n) {
+    size_t klen = strlen(key);
+    for (const char *p = conf; p && *p; p = strchr(p, '\n') ? strchr(p, '\n') + 1 : NULL) {
+        if (strncmp(p, key, klen) != 0 || p[klen] != '=') continue;
+        p += klen + 1;
+        size_t len = strcspn(p, "\r\n");
+        if (len == 0 || len >= n) return 0;
+        memcpy(out, p, len);
+        out[len] = '\0';
+        return 1;
+    }
+    return 0;
+}
+
+static int plain_name(const char *s) {
+    if (!s[0] || s[0] == '.') return 0;
+    return s[strspn(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")] == '\0';
+}
+
+static int label_ok(const char *s) {
+    for (; *s; s++)
+        if ((unsigned char)*s < 0x20 || *s == 0x7F || strchr("\"\\<>&", *s)) return 0;
+    return 1;
+}
+
+static void load_addons(const char *dir) {
+    static char ids[32][64];
+    int n = 0;
+    DIR *d = opendir(dir);
+    if (!d) return;
+    for (struct dirent *e; n < 32 && (e = readdir(d));)
+        if (plain_name(e->d_name) && strlen(e->d_name) < sizeof(ids[0])) strcpy(ids[n++], e->d_name);
+    closedir(d);
+    qsort(ids, (size_t)n, sizeof(ids[0]), cmp_str);
+
+    size_t used = 0;
+    for (int i = 0; i < n; i++) {
+        char path[512], page_path[512], icon_path[512], name[49], page[49], icon[49];
+        snprintf(path, sizeof(path), "%s/%s/addon.conf", dir, ids[i]);
+        if (!file_exists(path)) continue;
+        size_t len = 0;
+        char *conf = read_entire_file(path, &len);
+        int ok = conf && addon_value(conf, "NAME", name, sizeof(name)) && label_ok(name) &&
+                 addon_value(conf, "PAGE", page, sizeof(page)) && plain_name(page) &&
+                 addon_value(conf, "ICON", icon, sizeof(icon)) && plain_name(icon);
+        free(conf);
+        if (ok) {
+            snprintf(page_path, sizeof(page_path), "%s/%s/%s", dir, ids[i], page);
+            snprintf(icon_path, sizeof(icon_path), "%s/%s/%s", dir, ids[i], icon);
+            ok = file_exists(page_path) && file_exists(icon_path);
+        }
+        if (!ok || g_addons == MAX_ADDONS) {
+            fprintf(stderr, "WARN: add-on %s skipped (%s)\n", ids[i], ok ? "too many" : "addon.conf or its files are not right");
+            continue;
+        }
+        int w = snprintf(g_addon_list + used, sizeof(g_addon_list) - used,
+                         "%s{ name: \"%s\", icon: \"file://%s\", page: \"file://%s\" }",
+                         g_addons ? ", " : "[", name, icon_path, page_path);
+        if (w <= 0 || used + (size_t)w + 2 > sizeof(g_addon_list)) { g_addon_list[used] = '\0'; break; }
+        used += (size_t)w;
+        g_addons++;
+        printf("  add-on: %s\n", ids[i]);
+    }
+    if (g_addons) strcpy(g_addon_list + used, "]");
+}
+
+/* Both functions below work on the output of patch_menu_page() and patch_home_main() */
+static char *add_addons_menu(char *src) {
+    char props[sizeof(g_addon_list) + 1024];
+    snprintf(props, sizeof(props),
+        "    property int ioniqTermSlot: -1\n"
+        "    property var ioniqAddons: %s\n"
+        "    property var ioniqFree: []\n"
+        "    function ioniqSetFree(i, free) {\n"
+        "        var l = ioniqFree.filter(function(n) { return n !== i; });\n"
+        "        if (free) l.push(i);\n"
+        "        ioniqFree = l.sort(function(a, b) { return a - b; });\n"
+        "    }\n"
+        "    function ioniqAddonAt(i) {\n"
+        "        var k = ioniqFree.filter(function(n) { return n !== ioniqControlSlot && n !== ioniqTermSlot; }).indexOf(i);\n"
+        "        return k < ioniqAddons.length ? k : -1;\n"
+        "    }\n",
+        g_addon_list);
+    src = replace_exact(src, "    property int ioniqTermSlot: -1\n", props, 1, "add-ons: menu properties");
+    src = replace_exact(
+        src,
+        "        Component.onCompleted: {\n"
+        "            if (root.enableIoniqControlTile && ",
+        "        property bool isFree: root.enableIoniqControlTile && !(model.visible === true)\n"
+        "        property int addonIndex: isFree ? root.ioniqAddonAt(index) : -1\n"
+        "        property var addon: addonIndex >= 0 ? root.ioniqAddons[addonIndex] : null\n"
+        "        onIsFreeChanged: root.ioniqSetFree(index, isFree)\n"
+        "        Component.onCompleted: {\n"
+        "            root.ioniqSetFree(index, isFree)\n"
+        "            if (root.enableIoniqControlTile && ",
+        1, "add-ons: menu delegate");
+    src = replace_exact(src, "itemContent.isCustomTile || itemContent.isTermTile\n",
+                        "itemContent.isCustomTile || itemContent.isTermTile || itemContent.addon !== null\n", 2, "add-ons: tile visible");
+    src = replace_exact(src, "source: itemContent.isTermTile ? ",
+                        "source: itemContent.addon ? itemContent.addon.icon : itemContent.isTermTile ? ", 1, "add-ons: tile icon");
+    src = replace_exact(src, "text: itemContent.isTermTile ? ",
+                        "text: itemContent.addon ? itemContent.addon.name : itemContent.isTermTile ? ", 1, "add-ons: tile text");
+    return replace_exact(src, "root.itemClicked(itemContent.isTermTile ? ",
+                         "root.itemClicked(itemContent.addon ? 99010 + itemContent.addonIndex : itemContent.isTermTile ? ", 1, "add-ons: tile click");
+}
+
+static char *add_addons_home(char *src) {
+    char props[sizeof(g_addon_list) + 256], room[256];
+    snprintf(props, sizeof(props),
+        "    property bool ioniqTerminalOpen: false\n"
+        "    property int ioniqAddonOpen: -1\n"
+        "    property var ioniqAddons: %s\n",
+        g_addon_list);
+    src = replace_exact(src, "    property bool ioniqTerminalOpen: false\n", props, 1, "add-ons: home properties");
+    src = replace_exact(src, "  ioniqTerminalOpen = false\n", "  ioniqTerminalOpen = false; ioniqAddonOpen = -1\n", 6, "add-ons: close");
+    src = replace_exact(src, "  ioniqTerminalOpen = true\n", "  ioniqTerminalOpen = true; ioniqAddonOpen = -1\n", 3, "add-ons: terminal");
+    src = replace_exact(
+        src,
+        "                        } else if (_itemID === 99002) {\n",
+        "                        } else if (_itemID >= 99010 && _itemID < 99010 + ioniqAddons.length) {\n"
+        "                            ioniqControlOpen = false\n"
+        "                            ioniqTerminalOpen = false\n"
+        "                            ioniqAddonOpen = _itemID - 99010\n"
+        "                        } else if (_itemID === 99002) {\n",
+        3, "add-ons: open");
+    snprintf(room, sizeof(room), "ioniqCountEmptySlots(index - 1) < %d && ioniqCountEmptySlots(index) >= %d", 2 + g_addons, 2 + g_addons);
+    src = replace_exact(src, "ioniqCountEmptySlots(index - 1) < 2 && ioniqCountEmptySlots(index) >= 2", room, 1, "add-ons: room for the tiles");
+    src = replace_exact(src, "!ioniqTerminalOpen && ", "!ioniqTerminalOpen && ioniqAddonOpen < 0 && ", 1, "add-ons: star key timer");
+    return replace_exact(
+        src,
+        "    Loader {\n"
+        "        id: ioniqTerminalLoader\n",
+        "    Loader {\n"
+        "        id: ioniqAddonLoader\n"
+        "        anchors.fill: parent\n"
+        "        z: 9999\n"
+        "        active: ioniqAddonOpen >= 0\n"
+        "        visible: ioniqAddonOpen >= 0\n"
+        "        source: ioniqAddonOpen >= 0 ? ioniqAddons[ioniqAddonOpen].page : \"\"\n"
+        "    }\n"
+        "\n"
+        "    Connections {\n"
+        "        target: ioniqAddonLoader.item\n"
+        "        ignoreUnknownSignals: true\n"
+        "        onCloseRequested: ioniqAddonOpen = -1\n"
+        "    }\n"
+        "\n"
+        "    Loader {\n"
+        "        id: ioniqTerminalLoader\n",
+        1, "add-ons: loader");
 }
 
 /* ---- 1. QMenuPageNoDrag.qml ------------------------------------------------ */
@@ -872,7 +1034,8 @@ static char *patch_confirm_simple(char *src) {
 }
 
 /* ---- 5. Statusbar/qml_{eco3.0,new2.0,genesis}/main.qml --------------------- */
-static char *patch_statusbar(char *src, const char *ui_base) {
+/* with_precond = 0 leaves out the battery pre-conditioning button (cars that are not electric) */
+static char *patch_statusbar(char *src, const char *ui_base, int with_precond) {
     if (!src) return NULL;
     const char *anchors[4] = {
         "id: rightList",
@@ -975,7 +1138,9 @@ static char *patch_statusbar(char *src, const char *ui_base) {
     int n2 = snprintf(
         b2, sizeof(b2), btn_fmt,
         "Carplay", "Carplay",
-        "voiceBTN.visible ? Math.min(iqBarPrecond.x + width, rightList.x - width - 8) : 660 - width / 2",
+        with_precond
+            ? "voiceBTN.visible ? Math.min(iqBarPrecond.x + width, rightList.x - width - 8) : 660 - width / 2"
+            : "voiceBTN.visible ? Math.min(date.x + date.paintedWidth + 100 - width / 2, rightList.x - width - 8) : 660 - width / 2",
         "Carplay", ui_base, "bar_carplay.png",
         "Carplay", "Carplay", "Carplay", c2,
         "Carplay", "Carplay", "Carplay", "Carplay",
@@ -986,7 +1151,7 @@ static char *patch_statusbar(char *src, const char *ui_base) {
         free(src);
         return NULL;
     }
-    snprintf(both, sizeof(both), "%s%s", b1, b2);
+    snprintf(both, sizeof(both), "%s%s", with_precond ? b1 : "", b2);
     return replace_last_brace(src, both, 1, "Statusbar/main.qml");
 }
 
@@ -1144,7 +1309,7 @@ int main(int argc, char **argv) {
     if (argc < 3) {
         fprintf(stderr,
                 "Usage: %s <AppHomeScreen_qml_eco3.0_dir> <out_dir> "
-                "[AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url]\n",
+                "[AppStandbyClock_qml_eco3.0_dir] [Statusbar_qml_eco3.0_dir] [ui_base_url] [addons_dir]\n",
                 argv[0]);
         return 2;
     }
@@ -1153,6 +1318,7 @@ int main(int argc, char **argv) {
     const char *standby_dir = (argc >= 4 && argv[3][0]) ? argv[3] : "";
     const char *statusbar_dir = (argc >= 5 && argv[4][0]) ? argv[4] : "";
     const char *ui_base = (argc >= 6 && argv[5][0]) ? argv[5] : "file:///rw_data/ioniqapp/ui";
+    load_addons((argc >= 7 && argv[6][0]) ? argv[6] : "/rw_data/ioniqapp/addons");
 
     char f_menu[1024], f_home[1024];
     snprintf(f_menu, sizeof(f_menu), "%s/component/QMenuPageNoDrag.qml", qml_dir);
@@ -1169,12 +1335,14 @@ int main(int argc, char **argv) {
     sha256_bytes((const uint8_t *)home_raw, home_len, home_sha);
 
     char *menu_patched = patch_menu_page(menu_raw, ui_base);
+    if (menu_patched && g_addons) menu_patched = add_addons_menu(menu_patched);
     if (!menu_patched) { free(home_raw); return 1; }
     char *home_patched = patch_home_main(home_raw, ui_base);
+    if (home_patched && g_addons) home_patched = add_addons_home(home_patched);
     if (!home_patched) { free(menu_patched); return 1; }
 
     char cp_sha[65] = "", cs_sha[65] = "", sb_sha[65] = "";
-    char *cp_patched = NULL, *cs_patched = NULL, *sb_patched = NULL;
+    char *cp_patched = NULL, *cs_patched = NULL, *sb_patched = NULL, *sb_noev = NULL;
 
     if (standby_dir[0]) {
         char f_cp[1024], f_cs[1024];
@@ -1215,8 +1383,10 @@ int main(int argc, char **argv) {
         char *raw = read_entire_file(f_sb, &len);
         if (!raw) goto fail;
         sha256_bytes((const uint8_t *)raw, len, sb_sha);
-        sb_patched = patch_statusbar(raw, ui_base);
-        if (!sb_patched) goto fail;
+        char *raw_noev = strdup(raw);
+        sb_patched = patch_statusbar(raw, ui_base, 1);
+        sb_noev = patch_statusbar(raw_noev, ui_base, 0);
+        if (!sb_patched || !sb_noev) goto fail;
     }
 
     if (mkdir_p(out_dir) != 0) {
@@ -1244,12 +1414,14 @@ int main(int argc, char **argv) {
     if (sb_patched) {
         snprintf(out_path, sizeof(out_path), "%s/Statusbar_main.qml", out_dir);
         if (write_entire_file(out_path, sb_patched, strlen(sb_patched)) != 0) goto fail;
+        snprintf(out_path, sizeof(out_path), "%s/Statusbar_main_noev.qml", out_dir);
+        if (write_entire_file(out_path, sb_noev, strlen(sb_noev)) != 0) goto fail;
         printf("  Statusbar/main.qml stock sha: %.16s\n", sb_sha);
     }
 
     char meta[1024];
     int mlen = snprintf(meta, sizeof(meta),
-                        "QMLPATCH_VER=3\n"
+                        "QMLPATCH_VER=4\n"
                         "STOCK_MENU_SHA=%s\n"
                         "STOCK_HOME_SHA=%s\n",
                         menu_sha, home_sha);
@@ -1269,6 +1441,7 @@ int main(int argc, char **argv) {
     free(cp_patched);
     free(cs_patched);
     free(sb_patched);
+    free(sb_noev);
     return 0;
 
 fail:
@@ -1277,5 +1450,6 @@ fail:
     free(cp_patched);
     free(cs_patched);
     free(sb_patched);
+    free(sb_noev);
     return 1;
 }

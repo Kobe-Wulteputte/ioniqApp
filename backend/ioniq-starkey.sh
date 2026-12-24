@@ -29,7 +29,9 @@ if ! mkdir -p "$RUNDIR" 2>/dev/null || [ ! -w "$RUNDIR" ]; then
     RUNDIR=/tmp
 fi
 
+SETTINGS_FILE="$BASE/settings.conf"
 [ -f "${0%/*}/ioniq-lang.sh" ] && . "${0%/*}/ioniq-lang.sh"
+. "${0%/*}/ioniq-vehicle.sh"
 
 LOG="$LOGDIR/starkey.log"
 FLAG="$BASE/starkey_mode"
@@ -58,6 +60,7 @@ valid_mode() {
 read_mode_file() {
     [ -f "$1" ] || { echo "off"; return; }
     _m=$(tr -d '\r\n ' < "$1" 2>/dev/null)
+    [ "$_m" = "precond" ] && ! has_ev_features && _m="off"
     if valid_mode "$_m" && [ "$_m" != "off" ]; then
         echo "$_m"
     else

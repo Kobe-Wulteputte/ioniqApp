@@ -394,6 +394,20 @@ if [ "$DO_DEPLOY" = "1" ]; then
     done
     cp -f "$usb_root/ioniqapp/ui/"* /rw_data/ioniqapp/ui/ || COPY_OK=0
     cp -rf "$QML_TMP/"* /rw_data/ioniqapp/qml/ || COPY_OK=0
+    # Add-ons on the stick (docs/ADDONS.md). One that is damaged or incomplete is left out; the rest still installs.
+    for _a in "$usb_root/ioniqapp/addons/"*/; do
+        [ -f "${_a}addon.conf" ] || continue
+        _id=${_a%/}; _id=${_id##*/}; _new="/rw_data/ioniqapp/addons/.$_id.new"
+        rm -rf "$_new"; mkdir -p "$_new"
+        if ( cd "$_a" && sha256sum -c SHA256SUMS ) >> "$LOG" 2>&1 && cp -f "$_a"* "$_new/" && chmod 755 "$_new"/*; then
+            rm -rf "/rw_data/ioniqapp/addons/$_id"
+            mv "$_new" "/rw_data/ioniqapp/addons/$_id"
+            log "add-on installed: $_id"
+        else
+            rm -rf "$_new"
+            log "WARN: add-on $_id not installed (checksum or copy failed)"
+        fi
+    done
     rm -rf "$QML_TMP" 2>/dev/null || true
     if [ "$COPY_OK" != "1" ]; then
         log "ERROR: file copy failed - keeping marker intact"

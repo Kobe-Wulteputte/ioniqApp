@@ -107,3 +107,5 @@ cp_corners_square=CarPlay-Ecken auf Eckig gesetzt — ohne schwarze Eckdreiecke 
 cp_corners_invalid=Ungueltiger CarPlay-Eckenmodus.
 evpanel_on=Split-Screen-EV-Dashboard aktiviert (Split-Screen neu oeffnen oder neu starten zum Aktualisieren).
 evpanel_off=Split-Screen-EV-Dashboard deaktiviert (originale Ansicht beim Neuladen/Neustart wiederhergestellt).
+ev_only=Funktioniert nur bei Elektroautos. Falls dieses Auto elektrisch ist, unter Einstellungen -> Fahrzeugtyp Elektro wählen.
+vehicle_set=Fahrzeugtyp gespeichert. Statusleiste und Split-Screen folgen nach dem nächsten Neustart.

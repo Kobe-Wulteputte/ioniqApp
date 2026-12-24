@@ -37,6 +37,7 @@ OUT="$T/line"
 CONF="$BASE/panel.conf"
 SETTINGS_FILE="$BASE/settings.conf"
 . "${0%/*}/ioniq-lang.sh"
+. "${0%/*}/ioniq-vehicle.sh"
 
 cur_lang() {
     get_lang
@@ -437,6 +438,7 @@ run_box() {
 
 do_start() {
     [ -f "$BASE/no_evpanel" ] && return 0
+    has_ev_features || return 0
     box_running && return 0
     stop_old_box
     if command -v setsid >/dev/null 2>&1; then
