@@ -12,12 +12,14 @@
  *   ioniq-qmlpatch --split <AssistantWindow_components_dir> <ElectricityUseWidget_qml_dir> <out_dir>
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 
 /* ---- Minimal FIPS 180-4 SHA-256 -------------------------------------------- */
 typedef struct {
@@ -1114,6 +1116,22 @@ sfail:
 }
 
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "--fsync") == 0) {
+        int rc = 0;
+        for (int i = 2; i < argc; i++) {
+            const char *p = argv[i];
+            if (!p || !p[0]) continue;
+            int fd = open(p, O_RDWR);
+            if (fd < 0) fd = open(p, O_RDONLY);
+            if (fd < 0) {
+                rc = 1;
+                continue;
+            }
+            if (fsync(fd) != 0) rc = 1;
+            close(fd);
+        }
+        return rc;
+    }
     if (argc >= 2 && strcmp(argv[1], "--split") == 0) {
         if (argc != 5) {
             fprintf(stderr,

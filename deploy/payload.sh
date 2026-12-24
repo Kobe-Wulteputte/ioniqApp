@@ -33,6 +33,16 @@ if [ -f "$BB" ]; then
 fi
 
 LOG="$usb_root/IONIQAPP-INSTALL.log"
+usb_fsync() {
+    "$BB" sync 2>/dev/null || sync 2>/dev/null || true
+    for _p in "$@"; do
+        [ -f "$_p" ] && dd if=/dev/null of="$_p" conv=notrunc,fsync >/dev/null 2>&1 || true
+    done
+    if [ -x /rw_data/ioniqapp/bin/ioniq-qmlpatch ]; then
+        /rw_data/ioniqapp/bin/ioniq-qmlpatch --fsync "$@" 2>/dev/null || true
+    fi
+    "$BB" sync 2>/dev/null || sync 2>/dev/null || true
+}
 log() {
     printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo 0)" "$*" >> "$LOG"
     "$BB" sync 2>/dev/null || sync 2>/dev/null || true
@@ -204,7 +214,7 @@ if [ "$WANT_IQ_COLLECT" = "1" ]; then
         if [ "$COMBINED_COLLECT" = "1" ]; then
             COLLECT_NO_POPUP=1 /bin/sh "$COLLECTOR" "$usb_root" >> "$LOG" 2>&1 || true
         else
-            /bin/sh "$COLLECTOR" "$usb_root" >> "$LOG" 2>&1 || true
+            COLLECT_DEFER_POPUP=1 /bin/sh "$COLLECTOR" "$usb_root" >> "$LOG" 2>&1 || true
         fi
         log "collect: generated privacy-redacted ioniqApp-bugreport.txt + ioniqApp-logs.tar.gz + IONIQAPP-LOGS-READY.txt (combined=$COMBINED_COLLECT)"
     else
@@ -225,7 +235,10 @@ if [ "$WANT_IQ_COLLECT" = "1" ]; then
             consume_marker logs
         fi
     fi
-    "$BB" sync 2>/dev/null || sync 2>/dev/null || true
+    usb_fsync "$usb_root/ioniqApp-bugreport.txt" "$usb_root/ioniqApp-logs.tar.gz" "$usb_root/IONIQAPP-LOGS-READY.txt" "$LOG" "$usb_root/collect-ioniqapp.done" "$usb_root/collect.done" "$usb_root"
+    if [ -n "$COLLECTOR" ] && [ "$COMBINED_COLLECT" != "1" ]; then
+        /bin/sh "$COLLECTOR" --popup-only "$usb_root" >/dev/null 2>&1 || true
+    fi
     if ! has_marker deploy-ioniqapp && ! has_marker deploy-ioniqapp-reboot && ! has_marker deploy-all; then
         chain_next
     fi

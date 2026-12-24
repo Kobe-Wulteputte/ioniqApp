@@ -285,10 +285,91 @@ if [ "${1:-}" = "--redact-stdin" ]; then
     exit 0
 fi
 
+POPUP_ONLY=0
+if [ "${1:-}" = "--popup-only" ]; then
+    POPUP_ONLY=1
+    shift
+fi
+
 USB=${1:-}
 if [ -z "$USB" ] || [ ! -d "$USB" ]; then
-    echo "usage: $0 <usb_root>" >&2
+    echo "usage: $0 [--popup-only] <usb_root>" >&2
     exit 1
+fi
+
+# Per-file + directory fsync helper: Gen5W_L mounts exFAT sticks via Tuxera texfat.ko, whose
+# super_operations::sync_fs (called by `sync`) does not update per-file ValidDataLength or issue
+# a USB SCSI SYNCHRONIZE CACHE barrier (`exfat_io_barrier`), leaving large newly written files
+# zero-filled if unplugged right after the popup. `fsync(2)` (`exfat_fsync`) commits both.
+usb_fsync() {
+    sync 2>/dev/null || true
+    _fs_bin=""
+    for _cand in "$RW_IQ/bin/ioniq-qmlpatch" "${0%/*}/ioniq-qmlpatch" "$USB/ioniqapp/bin/ioniq-qmlpatch"; do
+        if [ -x "$_cand" ]; then
+            _fs_bin="$_cand"
+            break
+        elif [ -f "$_cand" ]; then
+            cp -f "$_cand" /tmp/.iq-fsync.$$ 2>/dev/null && chmod 755 /tmp/.iq-fsync.$$ 2>/dev/null && _fs_bin="/tmp/.iq-fsync.$$" && break
+        fi
+    done
+    if [ -n "$_fs_bin" ]; then
+        "$_fs_bin" --fsync "$@" 2>/dev/null || true
+        case "$_fs_bin" in /tmp/.iq-fsync.*) rm -f "$_fs_bin" 2>/dev/null || true ;; esac
+    else
+        for _p in "$@"; do
+            [ -f "$_p" ] && dd if=/dev/null of="$_p" conv=notrunc,fsync >/dev/null 2>&1 || true
+        done
+    fi
+    sync 2>/dev/null || true
+}
+
+show_popup() {
+    [ "${COLLECT_NO_POPUP:-0}" = "1" ] && return 0
+    # Language files sit next to this script, or in the installed app; plain English if neither has them
+    _T="IONIQ Tools - Logs Ready"
+    _B="Diagnostic report saved to USB (passwords & private info removed). You can unplug the USB stick now."
+    SETTINGS_FILE="$RW_IQ/settings.conf"
+    for LANG_DIR in "${0%/*}" "$RW_IQ/bin"; do
+        if [ -f "$LANG_DIR/ioniq-lang.sh" ] && [ -f "$LANG_DIR/lang_en.txt" ]; then
+            . "$LANG_DIR/ioniq-lang.sh"
+            _T=$(msg collect_done_title)
+            _B=$(msg collect_done_body)
+            break
+        fi
+    done
+    if [ -x "$RW_IQ/bin/ioniq-popup.sh" ]; then
+        /bin/sh "$RW_IQ/bin/ioniq-popup.sh" "$_T" "$_B" 10000 >/dev/null 2>&1 || true
+        return 0
+    fi
+    command -v dbus-send >/dev/null 2>&1 || return 0
+    [ -f /tmp/session_appmgr.env ] && . /tmp/session_appmgr.env 2>/dev/null || true
+    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/session_appmgr 2>/dev/null || true)
+    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
+        for _sp in $(pidof NotificationManager ApplicationManager AppHomeScreen 2>/dev/null || true); do
+            [ -r "/proc/$_sp/environ" ] || continue
+            DBUS_SESSION_BUS_ADDRESS=$(tr '\0' '\n' < "/proc/$_sp/environ" 2>/dev/null | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p' | head -n 1)
+            [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && break
+        done
+    fi
+    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || return 0
+    export DBUS_SESSION_BUS_ADDRESS
+    _MS=10000
+    _le() { echo "$(($1 & 255)),$(($1 >> 8 & 255)),$(($1 >> 16 & 255)),$(($1 >> 24 & 255))"; }
+    _bytes() { printf %s "$1" | od -An -v -tu1 | tr -s ' \n' ',' | sed 's/^,//; s/,$//'; }
+    _p="$(_le 1),$(_le 1),$(_le 0),$(_le 2001),$(_le "$_MS"),$(_le "$(printf %s "$_T" | wc -c)"),$(_le "$(printf %s "$_B" | wc -c)"),$(_le 1),$(_le 0),$(_le 0)"
+    _tb=$(_bytes "$_T"); _bb=$(_bytes "$_B")
+    [ -n "$_tb" ] && _p="$_p,$_tb"
+    [ -n "$_bb" ] && _p="$_p,$_bb"
+    dbus-send --session --print-reply --reply-timeout=2000 \
+        --dest=com.lge.hkmc.avn.appfunc.NotificationManager \
+        /com/lge/hkmc/avn/appfunc/notification \
+        com.lge.hkmc.avn.appfunc.appInterface.NotifySystemPopupRequest \
+        int32:250 "array:byte:$_p" >/dev/null 2>&1 || true
+}
+
+if [ "$POPUP_ONLY" = "1" ]; then
+    show_popup
+    exit 0
 fi
 
 STAGE="/tmp/ioniqcollect.$$"
@@ -574,11 +655,11 @@ EOF
     append_section "kernel-and-crashes.txt" "$STAGE/logs/kernel-and-crashes.txt" 40960
 } > "$USB/ioniqApp-bugreport.txt"
 
-# ---- 6. Build ioniqApp-logs.tar.gz ---------------------------------------------------------
+# ---- 6. Build ioniqApp-logs.tar.gz & fsync large files to USB NAND before READY ------------
 tar -czf "$USB/ioniqApp-logs.tar.gz" -C "$STAGE" . 2>/dev/null || true
-sync 2>/dev/null || true
+usb_fsync "$USB/ioniqApp-bugreport.txt" "$USB/ioniqApp-logs.tar.gz" "$USB"
 
-# ---- 7. Write IONIQAPP-LOGS-READY.txt LAST after sync --------------------------------------
+# ---- 7. Write IONIQAPP-LOGS-READY.txt LAST after fsync -------------------------------------
 _fw=$(head -n 1 "$ETC_DIR/version.txt" 2>/dev/null | tr -d '\r\n' || true)
 [ -n "$_fw" ] || _fw="unknown"
 
@@ -599,52 +680,11 @@ HOW TO SHARE YOUR LOGS:
 You can safely unplug this USB stick from your car now.
 EOF
 
-sync 2>/dev/null || true
+usb_fsync "$USB/IONIQAPP-LOGS-READY.txt" "$USB"
 
-# ---- 8. Best-effort native head-unit popup (unless suppressed by in-app UI caller) ---------
-show_popup() {
-    [ "${COLLECT_NO_POPUP:-0}" = "1" ] && return 0
-    # Language files sit next to this script, or in the installed app; plain English if neither has them
-    _T="IONIQ Tools - Logs Ready"
-    _B="Diagnostic report saved to USB (passwords & private info removed). You can unplug the USB stick now."
-    SETTINGS_FILE="$RW_IQ/settings.conf"
-    for LANG_DIR in "${0%/*}" "$RW_IQ/bin"; do
-        if [ -f "$LANG_DIR/ioniq-lang.sh" ] && [ -f "$LANG_DIR/lang_en.txt" ]; then
-            . "$LANG_DIR/ioniq-lang.sh"
-            _T=$(msg collect_done_title)
-            _B=$(msg collect_done_body)
-            break
-        fi
-    done
-    if [ -x "$RW_IQ/bin/ioniq-popup.sh" ]; then
-        /bin/sh "$RW_IQ/bin/ioniq-popup.sh" "$_T" "$_B" 10000 >/dev/null 2>&1 || true
-        return 0
-    fi
-    command -v dbus-send >/dev/null 2>&1 || return 0
-    [ -f /tmp/session_appmgr.env ] && . /tmp/session_appmgr.env 2>/dev/null || true
-    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || DBUS_SESSION_BUS_ADDRESS=$(cat /tmp/session_appmgr 2>/dev/null || true)
-    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
-        for _sp in $(pidof NotificationManager ApplicationManager AppHomeScreen 2>/dev/null || true); do
-            [ -r "/proc/$_sp/environ" ] || continue
-            DBUS_SESSION_BUS_ADDRESS=$(tr '\0' '\n' < "/proc/$_sp/environ" 2>/dev/null | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p' | head -n 1)
-            [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && break
-        done
-    fi
-    [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] || return 0
-    export DBUS_SESSION_BUS_ADDRESS
-    _MS=10000
-    _le() { echo "$(($1 & 255)),$(($1 >> 8 & 255)),$(($1 >> 16 & 255)),$(($1 >> 24 & 255))"; }
-    _bytes() { printf %s "$1" | od -An -v -tu1 | tr -s ' \n' ',' | sed 's/^,//; s/,$//'; }
-    _p="$(_le 1),$(_le 1),$(_le 0),$(_le 1028),$(_le "$_MS"),$(_le "$(printf %s "$_T" | wc -c)"),$(_le "$(printf %s "$_B" | wc -c)"),$(_le 1),$(_le 0),$(_le 0)"
-    _tb=$(_bytes "$_T"); _bb=$(_bytes "$_B")
-    [ -n "$_tb" ] && _p="$_p,$_tb"
-    [ -n "$_bb" ] && _p="$_p,$_bb"
-    dbus-send --session --print-reply --reply-timeout=2000 \
-        --dest=com.lge.hkmc.avn.appfunc.NotificationManager \
-        /com/lge/hkmc/avn/appfunc/notification \
-        com.lge.hkmc.avn.appfunc.appInterface.NotifySystemPopupRequest \
-        int32:250 "array:byte:$_p" >/dev/null 2>&1 || true
-}
-show_popup
+# ---- 8. Best-effort native head-unit popup (unless deferred/suppressed by caller) ----------
+if [ "${COLLECT_DEFER_POPUP:-0}" != "1" ]; then
+    show_popup
+fi
 
 exit 0

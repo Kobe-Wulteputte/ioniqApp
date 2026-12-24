@@ -4,6 +4,21 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.7.5] — 2026-12-24 — Reliable USB Diagnostic Log Saving on exFAT Drives
+
+- **Fixes empty / zero-filled diagnostic log files when unplugging an exFAT USB stick** *(reported by `@Adrixop95` in `addioCable#2`)*:
+  - Previously, on exFAT-formatted USB sticks, the head unit could show the **"Logs Ready — You can unplug the USB stick now"** notification before finishing its internal USB flash write-out, leaving `ioniqApp-bugreport.txt` and `ioniqApp-logs.tar.gz` filled with zeroes if unplugged right away.
+  - Log collection now forces a full per-file and USB-controller flash flush (`fsync`) and finishes all marker renames **before** showing the *"Logs Ready"* message, so your report is always 100% written to the stick as soon as the pop-up appears.
+
+<details>
+<summary>Technical details</summary>
+
+- Gen5W_L mounts exFAT drives via Tuxera `texfat.ko`, where `sync(2)` (`exfat_sync_filesystem`) neither commits per-inode exFAT `ValidDataLength` under `truncate_lock` nor calls `exfat_io_barrier` (`blkdev_issue_flush` / USB SCSI `SYNCHRONIZE CACHE`), whereas `fsync(2)` (`exfat_fsync`) does both.
+- Added `ioniq-qmlpatch --fsync <path>...` plus a `dd conv=notrunc,fsync` fallback (`usb_fsync`) in `backend/collect_logs.sh` and `deploy/payload.sh`, deferred the `"Logs Ready"` pop-up (`COLLECT_DEFER_POPUP=1` / `--popup-only`) until after `IONIQAPP-INSTALL.log` and `*.done` markers are `fsync`'d, and updated `collect_logs.sh`'s fallback D-Bus toast to touch-dismissible `keyID 2001`.
+</details>
+
+---
+
 ## [v2.7.4] — 2026-12-24 — Fix Brief Screen Freeze on Top-Bar Projection Button & Add 1-Tap Wireless Connect
 
 - **No more screen touch freeze when tapping the top-bar CarPlay / Android Auto button while disconnected** *(reported by `@blfarkas` in `addioCable#42`)*:
