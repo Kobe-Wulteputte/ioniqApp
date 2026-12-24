@@ -4,6 +4,22 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.7.6] — 2026-12-24 — Turkish (`Türkçe`) Language Support
+
+- **Full Turkish (`Türkçe`) translation** *(requested by `@formalistanbul` in `#13`)*:
+  - All **IONIQ Control** tabs, the **Split-Screen EV Dashboard**, the on-screen touch keyboard, and native head-unit pop-up notifications are now available in **Türkçe** (`Settings → Language → Türkçe`).
+  - Also syncs your `Türkçe` preference automatically with `addioCable` (`/rw_data/om/iap2/lang.conf`) for CarPlay Car Page & system notices.
+- **6-language Settings picker without scrolling**: Adjusted row spacing in **Settings → Language** so all 6 supported languages (**Italiano**, **English**, **Français**, **Deutsch**, **Svenska**, **Türkçe**) fit on screen at once.
+
+<details>
+<summary>Technical details</summary>
+
+- Added `ui/lang_tr.js` (`374` UI strings) and `backend/lang_tr.txt` (`108` backend & D-Bus notification strings), wired into `ui/I18n.js` (`{ code: "tr", name: "Türkçe", hint: "Turkish" }`), and verified 100% key and placeholder parity via `make check-i18n`.
+- Updated `ui/IoniqControlApp.qml` language list row height (`78 -> 66 px`, list `396 px`) so 6 entries fit within the `606 px` left Settings pane without scrolling.
+</details>
+
+---
+
 ## [v2.7.5] — 2026-12-24 — Reliable USB Diagnostic Log Saving on exFAT Drives
 
 - **Fixes empty / zero-filled diagnostic log files when unplugging an exFAT USB stick** *(reported by `@Adrixop95` in `addioCable#2`)*:
