@@ -451,10 +451,17 @@ cmd_carplay_front() {
     if [ "$_aa_ok" = "1" ] && [ -f /run/iap2bt/aa.active ]; then
         if [ "$_aa_tcp" != "1" ]; then
             _aa_ok=0
-        elif command -v iw >/dev/null 2>&1; then
+        else
             _wl=$(first_wl)
             if [ -n "$_wl" ] && ap_is_actually_running; then
-                iw dev "$_wl" station dump 2>/dev/null | grep -q '^Station ' || _aa_ok=0
+                # Broadcom bcmdhd does not implement cfg80211 station dump in SoftAP mode
+                # (iw exits 0 with empty stdout); query wl assoclist first and fall back to iw
+                # only when wl fails (cfg80211 USB Wi-Fi adapters).
+                if command -v wl >/dev/null 2>&1 && _al=$(wl -i "$_wl" assoclist 2>/dev/null); then
+                    printf '%s\n' "$_al" | grep -qi 'assoclist' || _aa_ok=0
+                elif command -v iw >/dev/null 2>&1; then
+                    iw dev "$_wl" station dump 2>/dev/null | grep -q '^Station ' || _aa_ok=0
+                fi
             fi
         fi
     fi

@@ -4,6 +4,20 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.7.7] — 2026-12-24 — Fix Top-Bar Android Auto Foreground Switch on Built-In Broadcom Wi-Fi
+
+- **Fixes the top-bar / `★` button falsely treating an active Wireless Android Auto session as disconnected on built-in Wi-Fi cars** *(reported by `@blfarkas` & `@AragornZH` in `addioCable#42`)*:
+  - On head units with built-in Broadcom Wi-Fi (`IONIQ 5`, `IONIQ 6`, `Inster`, `Elantra`, `Kona`), Linux's generic `iw station dump` returns an empty list in hotspot mode even while an Android phone is actively connected.
+  - `IONIQ Tools` now queries Broadcom's native `wl assoclist` first (falling back to `iw station dump` on external USB Wi-Fi adapters), so tapping the top-bar projection shortcut switches straight to your active Wireless Android Auto screen.
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniqapp-ctl.sh` (`cmd_carplay_front`): Gen5W_L's Broadcom `bcmdhd` `1.363.68-bp16` driver does not populate `cfg80211_ops.dump_station` in SoftAP mode (`iw dev wlan0 station dump` exits `0` with empty stdout while `wl -i wlan0 assoclist` returns `assoclist <MAC>`). Query `wl -i "$_wl" assoclist` first when supported, falling back to `iw dev "$_wl" station dump` only when `wl` exits non-zero (`cfg80211` USB Wi-Fi modules).
+</details>
+
+---
+
 ## [v2.7.6] — 2026-12-24 — Turkish (`Türkçe`) Language Support
 
 - **Full Turkish (`Türkçe`) translation** *(requested by `@formalistanbul` in `#13`)*:
