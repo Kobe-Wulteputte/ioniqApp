@@ -42,7 +42,10 @@ export DBUS_SESSION_BUS_ADDRESS
 
 tlen=$(printf '%s' "$TITLE" | wc -c | tr -d ' ')
 blen=$(printf '%s' "$BODY" | wc -c | tr -d ' ')
-payload="$(le32 1),$(le32 1),$(le32 0),$(le32 1028),$(le32 "$MS"),$(le32 "$tlen"),$(le32 "$blen"),$(le32 1),$(le32 0),$(le32 0)"
+# keyID 2001 in noti_popup.xml is ENUMS::E_Type_D (buttonless toast) with empty title/body
+# overrides AND keyNormalPriority=200000 (> 89999), enabling typeD.qml's closePopupWhenPressOut
+# so tapping anywhere on screen dismisses the toast instead of swallowing touches.
+payload="$(le32 1),$(le32 1),$(le32 0),$(le32 2001),$(le32 "$MS"),$(le32 "$tlen"),$(le32 "$blen"),$(le32 0),$(le32 0),$(le32 0)"
 tb=$(str_bytes "$TITLE")
 bb=$(str_bytes "$BODY")
 [ -n "$tb" ] && payload="$payload,$tb"

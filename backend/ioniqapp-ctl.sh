@@ -439,10 +439,25 @@ cmd_carplay_front() {
     _aa_en=$(dbus-send --session --print-reply --reply-timeout=3000 \
         --dest=com.lge.hyundai.avn.appmanager /Information \
         com.lge.avn.appmanager.info.ask_android_auto_play_enable_status 2>&1 | tail -n 1 | tr -s ' ')
+    _aa_tcp=0
+    grep -qiE '^[[:space:]]*[0-9]+:[[:space:]]+[0-9A-Fa-f]+:14A8[[:space:]]+[0-9A-Fa-f:]+[[:space:]]+01[[:space:]]' /proc/net/tcp /proc/net/tcp6 2>/dev/null && _aa_tcp=1
     case "$_aa_en" in
         *"int32 1"*) _aa_ok=1 ;;
-        *) [ -f /run/iap2bt/aa.active ] && _aa_ok=1 || _aa_ok=0 ;;
+        *) [ -f /run/iap2bt/aa.active ] && [ "$_aa_tcp" = "1" ] && _aa_ok=1 || _aa_ok=0 ;;
     esac
+    # Guard against a zombie wireless :5288 socket right after the phone turned off Wi-Fi/BT:
+    # transitioning to APP_ANDROIDAUTO (111) while the wireless client has already left wlan0
+    # stalls ApplicationManager until transition rollback (~1-2 s screen freeze).
+    if [ "$_aa_ok" = "1" ] && [ -f /run/iap2bt/aa.active ]; then
+        if [ "$_aa_tcp" != "1" ]; then
+            _aa_ok=0
+        elif command -v iw >/dev/null 2>&1; then
+            _wl=$(first_wl)
+            if [ -n "$_wl" ] && ap_is_actually_running; then
+                iw dev "$_wl" station dump 2>/dev/null | grep -q '^Station ' || _aa_ok=0
+            fi
+        fi
+    fi
     if [ "$_aa_ok" = "1" ]; then
         # APP_ANDROIDAUTO is appid 111 (0x6f) with AppHomeScreen's OEM Home Screen reason 42
         # (0x2a = eUSER_INPUT_TOUCH_HOME_ANDROIDAUTO, 0x7eb86a).
@@ -453,11 +468,29 @@ cmd_carplay_front() {
         log "carplay_front: requested app 111 (Android Auto, reason 42) foreground"
         printf '{"ok":true,"connected":true,"message":"%s"}\n' "$(msg androidauto_switching)"
     else
-        log "carplay_front: no active CarPlay or Android Auto session (cp=$_en aa=$_aa_en)"
-        if [ -x "$_pop" ]; then
-            run_bg /bin/sh "$_pop" "$(msg projection_none_title)" "$(msg projection_none_body)" 6000
+        _WGET=""
+        if [ -x "$BASE/bin/busybox" ]; then _WGET="$BASE/bin/busybox wget"
+        elif command -v wget >/dev/null 2>&1; then _WGET="wget"; fi
+        _dial_res=""
+        if [ -n "$_WGET" ]; then
+            _dial_res=$($_WGET -qO- -T 2 "http://127.0.0.1:7099/connect" 2>/dev/null || echo "")
         fi
-        printf '{"ok":true,"connected":false,"message":"%s"}\n' "$(msg projection_no_phone)"
+        case "$_dial_res" in
+            CONNECTING*)
+                log "carplay_front: no active session - triggered wireless connect via iap2bt :7099 ($_dial_res)"
+                if [ -x "$_pop" ]; then
+                    run_bg /bin/sh "$_pop" "$(msg projection_connecting_title)" "$(msg projection_connecting_body)" 2500
+                fi
+                printf '{"ok":true,"connected":false,"connecting":true,"message":"%s"}\n' "$(msg projection_connecting_body)"
+                ;;
+            *)
+                log "carplay_front: no active CarPlay or Android Auto session (cp=$_en aa=$_aa_en dial=$_dial_res)"
+                if [ -x "$_pop" ]; then
+                    run_bg /bin/sh "$_pop" "$(msg projection_none_title)" "$(msg projection_none_body)" 2500
+                fi
+                printf '{"ok":true,"connected":false,"message":"%s"}\n' "$(msg projection_no_phone)"
+                ;;
+        esac
     fi
 }
 

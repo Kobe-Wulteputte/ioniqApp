@@ -4,6 +4,23 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.7.4] — 2026-12-24 — Fix Brief Screen Freeze on Top-Bar Projection Button & Add 1-Tap Wireless Connect
+
+- **No more screen touch freeze when tapping the top-bar CarPlay / Android Auto button while disconnected** *(reported by `@blfarkas` in `addioCable#42`)*:
+  - Fixed two issues when tapping the top status-bar (or `★` button) projection shortcut while no phone was actively projecting:
+    1. **Touch-dismissible system notifications**: On-screen pop-up notifications no longer block touches outside the pop-up while visible — tapping anywhere on the screen dismisses them immediately, and disconnected notices now clear in 2.5 seconds instead of 6 seconds.
+    2. **No transition stall after a dropped Wi-Fi session**: Prevents asking the head unit to switch to a dead wireless Android Auto window right after turning off Wi-Fi/Bluetooth on your phone.
+- **1-tap wireless reconnect from the top bar** *(requires `addioCable v1.2.18+`)*: Tapping the top-bar or `★` CarPlay / Android Auto shortcut while disconnected now automatically asks `addioCable` to start Wireless CarPlay or Android Auto on your paired phone!
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniq-popup.sh`: Switched `NotifySystemPopupRequest` `keyID` from `1028` (absent from `noti_popup.xml`, falling back to `notiNormalPriority = 200 <= 89999` where `typeD.qml` sets `closePopupWhenPressOut = false` and swallows touches) to `2001` (`ENUMS::E_Type_D`, `keyNormalPriority = 200000 > 89999`, `closePopupWhenPressOut = true`).
+- `backend/ioniqapp-ctl.sh` (`cmd_carplay_front`): Requires an `ESTABLISHED` `:5288` (`:14A8`) TCP socket and associated `wlan0` station when `/run/iap2bt/aa.active` is set, and triggers `GET http://127.0.0.1:7099/connect` when idle (with 5-language `projection_connecting_*` strings).
+</details>
+
+---
+
 ## [v2.7.3] — 2026-12-23 — Switch CarPlay Climate Style on Screen (`Classic` vs. `Ultra`)
 
 - **On-screen CarPlay Climate Style switch** *(suggested by `@Th0masDB` in `addioCable#40`)*: When **CarPlay Climate & Car Page** is enabled (`View`, `Temp`, or `Full`), a new **CarPlay Climate Style** row appears right below it in **IONIQ Control → CarPlay & SSH** — no USB marker files needed:
