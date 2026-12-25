@@ -26,6 +26,7 @@ RUNDIR=/run/ioniqapp
 mkdir -p "$RUNDIR" 2>/dev/null || RUNDIR=/tmp
 
 DLT=${IONIQAPP_DLTDIR:-/log_data/dltlog}
+BR=${IONIQAPP_BRIDGE_RUN:-/run/iap2bt}
 T=${IONIQ_EVSTATS_TMP:-/tmp/ioniq_evstats}
 B=${IONIQ_PANELBOX:-/tmp/ioniq_panel}
 PIDF="$T/pid"
@@ -56,14 +57,18 @@ fallback_soc() {
     return 1
 }
 
-# 12V battery voltage from the addioCable bridge: the IONIQ 6 sends it on can1, which is not in the DLT trace
-aux_volt() {
-    [ -s /run/iap2bt/ev-12v ] || return 0
-    _av=$(tr -d '\r\n ' 2>/dev/null < /run/iap2bt/ev-12v || echo "")
-    case "$_av" in
-        ''|*[!0-9.]*) ;;
-        *) printf ' v12=%s' "$_av" ;;
-    esac
+# Values from the addioCable bridge that the IONIQ 6 only sends on can1, which is not in the DLT trace:
+# 12V battery voltage and the warmest part of the battery
+bridge_vals() {
+    for _bv in v12:ev-12v tmax:ev-temp-max; do
+        _bf="$BR/${_bv#*:}"
+        [ -s "$_bf" ] || continue
+        _av=$(tr -d '\r\n ' 2>/dev/null < "$_bf" || echo "")
+        case "${_av#-}" in
+            ''|*[!0-9.]*) ;;
+            *) printf ' %s=%s' "${_bv%%:*}" "$_av" ;;
+        esac
+    done
 }
 
 keeper_running() {
@@ -384,7 +389,7 @@ cmd_get() {
         _fsoc=$(fallback_soc || echo "")
         [ -n "$_fsoc" ] && l="$l soc=$_fsoc"
     fi
-    echo "lang=$_lang $l$(aux_volt) $_conf"
+    echo "lang=$_lang $l$(bridge_vals) $_conf"
 }
 
 cmd_set() {
