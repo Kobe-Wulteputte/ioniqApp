@@ -4,6 +4,21 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.7] — 2026-12-25 — Stronger Privacy Protection in Exported Bug Reports (Hex Passwords, Wi-Fi Network Names & VINs)
+
+- **Keeps hex-encoded passwords, phone names, and home Wi-Fi network names out of exported bug reports** *(contributed by `@Kobe-Wulteputte` in PR #19, paired with `addioCable` PR #52)*:
+  - **Hex password & raw message protection:** Previously, `ioniqApp-bugreport.txt` removed Wi-Fi and CarPlay passwords when they appeared as plain text, but bundled `addioCable` diagnostic logs could also include raw iAP2 / AirPlay hex dumps containing part of the CarPlay Wi-Fi password or your phone's name. Known passwords are now scrubbed in both plain text and hex, and raw packet dumps keep only the message ID (`<HEX-REDACTED>`).
+  - **Home & hotspot Wi-Fi network names hidden:** Saved and connected Wi-Fi network names (SSIDs) are now replaced with `<SSID-REDACTED>` in exported logs, and the saved-network summary counts your saved networks (`network 1: sec=WPA2 has_psk=yes`) instead of listing their names.
+  - **Broader Hyundai & Kia VIN coverage:** Recognizes additional regional Hyundai/Kia VIN prefixes (including `KM8`, `KND`, `U5Y`, `U6Y`, `NLH`, `NLJ`, `3KP`, `7YA`, `LBE`, `Z94`, and more).
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/collect_logs.sh`, `docs/REPORTING-ISSUES.md`, `tests/redact.sh`, `.github/workflows/release.yml`: Discovers additional PSKs from `boot.conf` / `boot-ap.conf` using portable POSIX BRE `sed` rules, encodes every discovered secret in lower- and upper-case hex (`to_hex`) into `sec[]`, scrubs saved SSIDs (`IONIQ_SSIDS`) and `wifi_connect:` / `wpa_cli` / `iw` / `wl` SSID lines using Gen5W_L `BusyBox v1.23.2` `awk`-compatible POSIX ERE bracket expressions (`"\\[[^]]*\\]"`), truncates raw iAP2 / `iap2sock` / `bplist-hex` dumps via `mask_hex_dump()` (keeping at most 15-byte `FF5A`/`FF55` iAP2 headers), drops partial leading lines after `tail -c` (`sed 1d`), expands `vin_re`, and adds `tests/redact.sh` to CI (verified against Gen5W_L `BusyBox v1.23.2` `awk`, `gawk --posix`, `mawk`, and BSD `awk`).
+</details>
+
+---
+
 ## [v2.8.6] — 2026-12-25 — Remote Climate Duration Auto-Extend (`1x` | `2x` | `3x` Cycles)
 
 - **Extend Bluelink / Kia Connect Remote Climate beyond a single 10–15 minute cycle (`1x` | `2x` | `3x`)** *(requested & captured on 2023 Hyundai IONIQ 6 `260820` by `@rsingh1987` in `addioCable#51`)*:

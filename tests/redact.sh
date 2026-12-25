@@ -7,20 +7,22 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/iq" "$tmp/om/iap2"
 hex(){ printf '%s' "$1" | od -An -v -tx1 | tr -d ' \n'; }
-PSK='MadeUp-Pass42'; HOME_PSK='HomePass-99'; NET='Teststreet 12'
+PSK='MadeUp-Pass42'; OLD='Older pass 77'; HOME_PSK='HomePass-99'; NET='Teststreet 12'
 echo "$PSK" > "$tmp/om/iap2/ap.psk"
+printf 'ssid=IONIQ6-CarPlay\npassphrase=%s\n' "$OLD" > "$tmp/om/iap2/boot.conf"
 printf '%s\t%s\tWPA2\n' "$NET" "$HOME_PSK" > "$tmp/iq/wifi_saved.tsv"
 cat > "$tmp/in" <<LOG
 [    1.000] TX len=96 ff5a00604001010100404000405703$(hex "MadeUp-Pa")..
 bplist-hex: 62706c6973743030$(hex "Testers iPhone")
-dump $(hex "$HOME_PSK") $PSK
+dump $(hex "$HOME_PSK") $(hex "$OLD" | tr a-f A-F) $PSK
 wifi_connect: ssid=[Unsaved Net] psk_len=11 ap_was_running=1
 wifi_connect: connected to [Unsaved Net] ip=[192.168.1.5]
 wpa_supplicant: Trying to associate with SSID '$NET'
 ssid=Unsaved Net
+nav road[Secret Oak St]
 vin KM8ABCDEFGH123456 U5YABCDEFGH123456
 LOG
-bad="$PSK|$HOME_PSK|$(hex MadeUp)|$(hex HomePass)|$(hex Testers)|$NET|Unsaved Net|(KM8|U5Y)ABC"
+bad="$PSK|$OLD|$HOME_PSK|$(hex MadeUp)|$(hex Older)|$(hex HomePass)|$(hex Testers)|$NET|Unsaved Net|Secret Oak|(KM8|U5Y)ABC"
 grep -qiE "$bad" "$tmp/in"
 COLLECT_RW_IQ="$tmp/iq" COLLECT_RW_OM="$tmp/om" COLLECT_RUN_OM="$tmp/run" COLLECT_TMP_DIR="$tmp" \
     sh backend/collect_logs.sh --redact-stdin < "$tmp/in" > "$tmp/out"

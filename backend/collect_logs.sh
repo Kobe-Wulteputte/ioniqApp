@@ -70,7 +70,11 @@ if [ -f "$RUN_OM/aa.env" ]; then
 fi
 for _cf in "$RW_OM/iap2/boot.conf" "$RW_OM/iap2/boot-ap.conf"; do
     [ -f "$_cf" ] || continue
-    _p=$(sed -n 's/^[[:space:]]*\(wpa_\)*\(passphrase\|psk\)="*\([^"]*\)"*$/\3/p' "$_cf" 2>/dev/null | head -n 1)
+    _p=$(sed -n \
+        -e 's/^[[:space:]]*wpa_passphrase="*\([^"]*\)"*$/\1/p' \
+        -e 's/^[[:space:]]*passphrase="*\([^"]*\)"*$/\1/p' \
+        -e 's/^[[:space:]]*wpa_psk="*\([^"]*\)"*$/\1/p' \
+        -e 's/^[[:space:]]*psk="*\([^"]*\)"*$/\1/p' "$_cf" 2>/dev/null | head -n 1)
     [ -n "$_p" ] && add_secret "$_p"
 done
 export IONIQ_SECRETS IONIQ_SSIDS
@@ -246,16 +250,16 @@ redact_stream() {
         if (str ~ /hud: lane set #[0-9]+/) {
             gsub("Some\\(" qstr "\\)$", "Some(\"<DESC-REDACTED>\")", str)
         }
-        val_re = "(Some\\(" qstr "\\)|" qstr "|" sqstr "|\\[[^\\]]*\\])"
+        val_re = "(Some\\(" qstr "\\)|" qstr "|" sqstr "|\\[[^]]*\\])"
         road_k = "([Cc]urrent_?[Rr]oad_?[Nn]ame|[Aa]fter_?[Mm]aneuver_?[Rr]oad_?[Nn]ame|[Nn]ext_?[Rr]oad_?[Nn]ame|[Tt]urn_?[Rr]oad_?[Nn]ame|[Rr]oad_?[Nn]ame|[Ss]treet_?[Nn]ame|road|street|toward)"
         dest_k = "([Dd]estination_?[Nn]ame|[Dd]est_?[Nn]ame|destination|dest)"
         desc_k = "([Mm]aneuver_?[Dd]escription|[Ll]ane_?[Gg]uidance_?[Dd]escription|[Ll]ane_?[Dd]escription|[Tt]urn_?[Dd]escription|[Ss]tep_?[Dd]escription|maneuver_text|instruction|description|desc)"
         str = mask_key_val(str, road_k "[[:space:]]*[:=][[:space:]]*" val_re, "ROAD-REDACTED")
-        str = mask_key_val(str, road_k "\\[[^\\]]+\\]", "ROAD-REDACTED")
+        str = mask_key_val(str, road_k "\\[[^]]+\\]", "ROAD-REDACTED")
         str = mask_key_val(str, dest_k "[[:space:]]*[:=][[:space:]]*" val_re, "DEST-REDACTED")
-        str = mask_key_val(str, dest_k "\\[[^\\]]+\\]", "DEST-REDACTED")
+        str = mask_key_val(str, dest_k "\\[[^]]+\\]", "DEST-REDACTED")
         str = mask_key_val(str, desc_k "[[:space:]]*[:=][[:space:]]*" val_re, "DESC-REDACTED")
-        str = mask_key_val(str, desc_k "\\[[^\\]]+\\]", "DESC-REDACTED")
+        str = mask_key_val(str, desc_k "\\[[^]]+\\]", "DESC-REDACTED")
         str = mask_key_val(str, "([Cc]urrent_?[Rr]oad_?[Nn]ame|[Aa]fter_?[Mm]aneuver_?[Rr]oad_?[Nn]ame|[Rr]oad_?[Nn]ame|[Ss]treet_?[Nn]ame)[[:space:]]*[:=][[:space:]]*[^[:space:]\"\047\\[,;\\r\\n][^,;\\}\\r\\n]*", "ROAD-REDACTED")
         str = mask_key_val(str, "([Dd]estination_?[Nn]ame|[Dd]est_?[Nn]ame)[[:space:]]*[:=][[:space:]]*[^[:space:]\"\047\\[,;\\r\\n][^,;\\}\\r\\n]*", "DEST-REDACTED")
         str = mask_key_val(str, "([Mm]aneuver_?[Dd]escription|[Ll]ane_?[Gg]uidance_?[Dd]escription|[Tt]urn_?[Dd]escription)[[:space:]]*[:=][[:space:]]*[^[:space:]\"\047\\[,;\\r\\n][^\\}\\r\\n]*", "DESC-REDACTED")
@@ -296,9 +300,9 @@ redact_stream() {
         gsub(/ chars \047.*\.\.\.\047 from /, " chars from ", line)
         for (i = 1; i <= n_ssid; i++) line = replace_literal(line, ssid[i], "<SSID-REDACTED>")
         if (line ~ /wifi_connect: /) {
-            gsub(/ssid=\[[^\]]*\]/, "ssid=[<SSID-REDACTED>]", line)
-            gsub(/ for \[[^\]]*\]/, " for [<SSID-REDACTED>]", line)
-            gsub(/ to \[[^\]]*\]/, " to [<SSID-REDACTED>]", line)
+            gsub("ssid=\\[[^]]*\\]", "ssid=[<SSID-REDACTED>]", line)
+            gsub(" for \\[[^]]*\\]", " for [<SSID-REDACTED>]", line)
+            gsub(" to \\[[^]]*\\]", " to [<SSID-REDACTED>]", line)
         }
         # wpa_cli, iw and wl status lines
         sub(/^ssid=.*/, "ssid=<SSID-REDACTED>", line)
