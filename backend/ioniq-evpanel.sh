@@ -28,6 +28,7 @@ mkdir -p "$RUNDIR" 2>/dev/null || RUNDIR=/tmp
 DLT=${IONIQAPP_DLTDIR:-/log_data/dltlog}
 T=${IONIQ_EVSTATS_TMP:-/tmp/ioniq_evstats}
 B=${IONIQ_PANELBOX:-/tmp/ioniq_panel}
+BR=${IONIQAPP_BRIDGE_RUN:-/run/iap2bt}
 PIDF="$T/pid"
 PGIDF="$RUNDIR/evpanel.pgid"
 WANT="$T/want"
@@ -43,8 +44,14 @@ cur_lang() {
     get_lang
 }
 
+# Charge from the running addioCable bridge
+bridge_soc() {
+    [ -s "$BR/ev-soc" ] && kill -0 "$(cat "$BR/pid" 2>/dev/null)" 2>/dev/null || return 1
+    fallback_soc
+}
+
 fallback_soc() {
-    for _sf in /run/iap2bt/ev-soc /rw_data/om/ev-soc; do
+    for _sf in "$BR/ev-soc" /rw_data/om/ev-soc; do
         if [ -s "$_sf" ]; then
             _sv=$(tr -d '\r\n ' < "$_sf" 2>/dev/null | sed -n '1p')
             case "$_sv" in
@@ -130,6 +137,7 @@ digest() {
             if (id == "2fc" || id == "bc2fa02") {
                 if (b[8] > 0 && b[8] <= 200) {
                     put("soc", b[8] / 2)
+                    if (id == "bc2fa02") V["rare"] = 1
                     # bc2fa02 is only checked on an IONIQ 6: skip a 0 that does not follow a temp near 0
                     v = b[3] > 127 ? b[3] - 256 : b[3]
                     if (id == "2fc" || v != 0 || (("temp" in V) && V["temp"] * V["temp"] <= 4)) put("temp", v)
@@ -383,6 +391,11 @@ cmd_get() {
     elif ! printf ' %s ' "$l" | grep -q ' soc='; then
         _fsoc=$(fallback_soc || echo "")
         [ -n "$_fsoc" ] && l="$l soc=$_fsoc"
+    elif grep -q '^rare ' "$ST" 2>/dev/null; then
+        # bc2fa02 only comes when the charge changes, so after charging the trace still has the old one.
+        # The bridge also reads c832001, which is on can1 and not in the trace.
+        _fsoc=$(bridge_soc || echo "")
+        [ -n "$_fsoc" ] && l=$(printf '%s' "$l" | sed "s/ soc=[^ ]*/ soc=$_fsoc/")
     fi
     echo "lang=$_lang $l$(aux_volt) $_conf"
 }

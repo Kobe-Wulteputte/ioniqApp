@@ -41,6 +41,7 @@ jobs:
           bash -n install.sh uninstall.sh scripts/make-release.sh deploy/make_usb.sh deploy/install_ssh.sh
           make release
           ./scripts/make-release.sh --zips-dir dist/zips
+          sh tests/evpanel-soc.sh
 
       - name: Verify zero-proprietary-QML, zero-0-byte & SHA256SUMS integrity inside USB zips
         run: |
