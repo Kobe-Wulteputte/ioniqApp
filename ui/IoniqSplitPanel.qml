@@ -87,6 +87,8 @@ Item {
     }
 
     function deg(v) { return [v === undefined || isNaN(v) ? "--" : "" + v, "°C"] }
+    // Coldest / warmest part of the battery, only the coldest without the bridge
+    function packTemp(o) { return o.tmax > o.temp ? [o.temp + " / " + o.tmax, "°C"] : root.deg(o.temp) }
 
     property int tiles: 15
     function tile(i) {
@@ -96,7 +98,7 @@ Item {
         case 0:  return [tr("Charge"), root.num(o.soc, 1), "%"]
         case 1:  return [tr("Range"), (o.range === undefined || isNaN(o.range)) ? "--" : "" + o.range, "km"]
         case 2:  return [root.perName(root.epn), root.eff(root.per(root.epn)), root.units[root.eu]]
-        case 3:  return [tr("Battery temp")].concat(root.deg(o.temp))
+        case 3:  return [tr("Battery temp")].concat(root.packTemp(o))
         case 4:  return [tr("Outside")].concat(root.deg(o.ot))
         case 5:  return [tr("Climate"), root.num(root.clim, 1), "kW"]
         case 6:  return [tr("Energy left"), o.e === undefined ? "--" : root.num(o.e / 1000, 1), "kWh"]
