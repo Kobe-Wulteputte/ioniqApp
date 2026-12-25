@@ -4,6 +4,29 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.8] — 2026-12-25 — Auto-Heated Seats & Steering Wheel on Ignition (Outside Temperature + Per-Door Occupancy)
+
+- **Automatically warm your seats and steering wheel when you start the car in cold weather** *(requested by `@blfarkas` in `#20` on 2021 Hyundai IONIQ 5 `260128`)*:
+  - **IONIQ Control → Vehicle & Controls → Auto-Heat on Ignition** turns on your heated seats and heated steering wheel automatically once per cold startup based on the car's live outside temperature — without ever fighting your manual adjustments during the drive.
+  - **Quick 1-tap presets or individual zone control:**
+    - **Presets:** **`Off`** (factory behavior), **`Driver + Wheel`**, or **`All Doors`** (Driver + Steering Wheel + any passenger/rear seat whose door was opened for this trip).
+    - **Per-zone choices:** **Driver** (`Off` | `Auto`), **Steering Wheel** (`Off` | `Auto`), and **Passenger**, **Rear Left**, **Rear Right** (`Off` | `Door` | `Always`).
+    - **Smart door-based passenger detection (`Door`):** Passenger and rear seats set to **`Door`** only heat up when someone actually opened that door to get in (including passengers who hop in up to 60 seconds after you start the car). Locking the car at the end of a drive — or turning the car off before passengers open their doors to exit — automatically resets door tracking so empty seats aren't heated the next morning.
+  - **Customizable outside-temperature thresholds (`−` / `+` °C steppers):**
+    - Choose the exact outside temperatures where seats step through **Low** (default **`< 10 °C`**), **Med** (default **`< 5 °C`**), and **High** (default **`< 0 °C`**), plus an independent threshold for the **Steering Wheel** (default **`< 10 °C`**). Cars with 2-stage seat heaters are detected automatically so **Med**/**High** map cleanly to their highest heat setting.
+  - **Preserves Bluelink Remote Climate & manual controls:** Only turns on a seat or steering wheel that is currently **Off** (never lowers or toggles off a heater already started by Bluelink or by hand), and includes a live **`Test`** button right in the menu.
+  - Translated across all 6 languages (**English**, **Deutsch**, **Français**, **Italiano**, **Svenska**, **Türkçe**).
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniq-autoheat.c`, `backend/ioniq-autoheat.sh`, `Makefile`: Static Silvermont-clean C daemon (`build/ioniq-autoheat`, staged to `/run/ioniqapp/CANService` only while at least one zone is enabled so `/proc/<pid>/exe` satisfies `micommanager_userspace`'s D-Bus sender whitelist without colliding with `/tmp/CANService` from `iap2vs` or `pidof AppHomeScreen`). Subscribes directly over raw Unix D-Bus sockets to `com.lge.car.micom.tmu` `NotifyTMUPowerConditionEvent` (`0x8340`, `(b[0] >> 1) & 1` vehicle `IGN`, distinct from Bluelink `IGN3` bit 5) and `NotifyTMUBCANCARIFEvent` (`0x834B`, `b[0] & 0x0F` door unlock bits + `(b[0] >> 4) & 0x0F` `DD`/`AD`/`RL`/`RR` door open bits, resetting pre-ignition history on `b[0] == 0x00` all-locked, ignoring exit openings within 90 s after `IGN 1 -> 0` if unlocked, expiring stale pre-ignition openings after 10 min, and watching a 60 s post-ignition boarding window), plus Session D-Bus `ApplicationManager` `ask_ign_status` / `ign_status`.
+- At `IGN ON + 5 s`, primes read-only `SetDATCInitialRequest` + `SetUSMInitialRequest` on `com.lge.car.micom` `/Can`, reads SocketCAN (`AF_CAN` `ifindex = 0`) for outside temperature (`0x31C` / `0x0C431A02` `d[0]*0.5 - 41.0 °C` for `d[0] = 3..202`, fallback `0x226` / `0x08822501` `d[3] - 40.0 °C` for `d[3] = 1..140`, rejecting uninitialized `0x00`/`0xFF`), all 4 SHVU status frames (`0x496` Drv, `0x475` Pas, `0x438` RL, `0x453` RR: `opt = d[0] & 0x07` for 2-step vs 3-step heat, `state = (d[0] >> 3) & 0x0F` requiring `state == 2` Off), and `0x418` (`(d[1] & 0x04) == 0` wheel Off), refuses `2D` CAN platforms (`CANService` gen `0` / `0x131..0x135`), and pulses `AppHomeScreen`'s exact 3DHigh `SetCANMicomRecv` commands (`0x04A2` `d4`/`d5` + 120 ms neutral `FF..FF`, and `0x04CA` `d6 = 0x7F` + 300 ms `0x3F`) with at most 1 bounded readback retry before disarming until `IGN OFF`. Includes deterministic `--selftest`.
+- `systemd/ioniqapp-boot.sh`, `backend/ioniqappd.c`, `backend/ioniqapp-ctl.sh`, `backend/collect_logs.sh`, `ui/IoniqControlApp.qml`, `ui/lang_*.js`, `backend/lang_*.txt`: Added `POST /api/autoheat/set`, `POST /api/autoheat/trigger`, `autoheat` status object in `GET /api/status`, `autoheat.conf` / `autoheat.log` in USB diagnostic bug reports, Tab 1 presets + per-zone grid + `°C` threshold steppers + Vehicle Services Status summary, and 6-language i18n coverage.
+</details>
+
+---
+
 ## [v2.8.7] — 2026-12-25 — Stronger Privacy Protection in Exported Bug Reports (Hex Passwords, Wi-Fi Network Names & VINs)
 
 - **Keeps hex-encoded passwords, phone names, and home Wi-Fi network names out of exported bug reports** *(contributed by `@Kobe-Wulteputte` in PR #19, paired with `addioCable` PR #52)*:

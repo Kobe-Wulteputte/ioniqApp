@@ -110,6 +110,18 @@ Rectangle {
     property string sliMode: "off"
     property bool sliWatcher: false
     property string sliLastEvent: "none"
+    property bool ahEnabled: false
+    property bool ahWatcher: false
+    property string ahDrv: "off"
+    property string ahWheel: "off"
+    property string ahPas: "off"
+    property string ahRl: "off"
+    property string ahRr: "off"
+    property int ahTLvl1: 10
+    property int ahTLvl2: 5
+    property int ahTLvl3: 0
+    property int ahTWheel: 10
+    property string ahLastEvent: "none"
     property string rcSeats: "off"
     property string rcExtend: "0"
     property bool rcLogEnabled: false
@@ -400,6 +412,20 @@ Rectangle {
                 sliMode = d.sli.mode || "off";
                 sliWatcher = !!d.sli.watcher;
                 sliLastEvent = d.sli.last_event || "none";
+            }
+            if (d.autoheat) {
+                ahEnabled = !!d.autoheat.enabled;
+                ahWatcher = !!d.autoheat.watcher;
+                ahDrv = d.autoheat.drv || "off";
+                ahWheel = d.autoheat.wheel || "off";
+                ahPas = d.autoheat.pas || "off";
+                ahRl = d.autoheat.rl || "off";
+                ahRr = d.autoheat.rr || "off";
+                if (typeof d.autoheat.t_lvl1 === "number") ahTLvl1 = d.autoheat.t_lvl1;
+                if (typeof d.autoheat.t_lvl2 === "number") ahTLvl2 = d.autoheat.t_lvl2;
+                if (typeof d.autoheat.t_lvl3 === "number") ahTLvl3 = d.autoheat.t_lvl3;
+                if (typeof d.autoheat.t_wheel === "number") ahTWheel = d.autoheat.t_wheel;
+                ahLastEvent = d.autoheat.last_event || "none";
             }
             if (d.rclimate) {
                 rcSeats = d.rclimate.seats || "off";
@@ -798,6 +824,17 @@ Rectangle {
         if (m === "mute2s") return tr("Mute 2s");
         if (m === "oem") return "OEM";
         return "Off";
+    }
+
+    function autoHeatStatusLabel() {
+        if (!ahEnabled) return tr("Off");
+        var n = 0;
+        if (ahDrv !== "off") n++;
+        if (ahWheel !== "off") n++;
+        if (ahPas !== "off") n++;
+        if (ahRl !== "off") n++;
+        if (ahRr !== "off") n++;
+        return "< " + ahTLvl1 + "°C (" + n + ")";
     }
 
     function evPanelSlotLabel(s) {
@@ -2563,6 +2600,325 @@ Rectangle {
                         }
                     }
 
+                    // Row 1b: Auto-Heat Seats & Steering Wheel on Ignition
+                    Rectangle {
+                        width: parent.width; height: 392
+                        color: "transparent"
+
+                        Row {
+                            anchors.top: parent.top; anchors.topMargin: 14
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            spacing: 14
+
+                            Text {
+                                id: ahTitleText
+                                text: tr("Auto-Heat on Ignition")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 30
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - ahTitleText.width - 14
+                                text: ahEnabled
+                                      ? tr("Active below %1°C (last: %2)", ahTLvl1, ahLastEvent)
+                                      : tr("Off — auto-heats seats & wheel on cold startup")
+                                color: ahEnabled ? cAccent : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: fs(19)
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        // Quick Presets + Test button
+                        Item {
+                            x: 36; y: 60; width: parent.width - 68; height: 48
+
+                            Row {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 8
+
+                                Repeater {
+                                    model: [
+                                        {
+                                            val: "preset=off",
+                                            label: tr("Off"),
+                                            w: 96,
+                                            sel: !appRoot.ahEnabled
+                                        },
+                                        {
+                                            val: "preset=driver",
+                                            label: tr("Driver + Wheel"),
+                                            w: 214,
+                                            sel: (appRoot.ahDrv === "auto" && appRoot.ahWheel === "auto" &&
+                                                  appRoot.ahPas === "off" && appRoot.ahRl === "off" && appRoot.ahRr === "off")
+                                        },
+                                        {
+                                            val: "preset=all_doors",
+                                            label: tr("All Doors"),
+                                            w: 164,
+                                            sel: (appRoot.ahDrv === "auto" && appRoot.ahWheel === "auto" &&
+                                                  appRoot.ahPas === "door" && appRoot.ahRl === "door" && appRoot.ahRr === "door")
+                                        }
+                                    ]
+                                    delegate: Rectangle {
+                                        width: modelData.w; height: 46; radius: 10
+                                        color: modelData.sel ? cAccent : (ahPreMa.pressed ? cBtnPressed : cBtnBg)
+                                        border.color: modelData.sel ? cAccent : cBtnBorder
+                                        border.width: 1
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: modelData.label
+                                            color: modelData.sel ? "#FFFFFF" : cText
+                                            font.family: modelData.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                            font.pixelSize: fs(20)
+                                            width: parent.width - 16; height: parent.height
+                                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                                        }
+                                        MouseArea {
+                                            id: ahPreMa; anchors.fill: parent
+                                            onClicked: {
+                                                playBeep();
+                                                runAction(
+                                                    tr("Updating auto-heat settings..."),
+                                                    "/api/autoheat/set", "extra=" + modelData.val
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 106; height: 46; radius: 10
+                                color: ahTestMa.pressed ? cBtnPressed : cBtnBg
+                                border.color: ahTestMa.pressed ? cAccent : cBtnBorder
+                                border.width: 1
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: tr("Test")
+                                    color: ahTestMa.pressed ? cAccent : cText
+                                    font.family: "HKMC_FONT_R"
+                                    font.pixelSize: fs(20)
+                                    width: parent.width - 14; height: parent.height
+                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17
+                                }
+                                MouseArea {
+                                    id: ahTestMa; anchors.fill: parent
+                                    onClicked: {
+                                        playBeep();
+                                        runAction(
+                                            tr("Testing ignition auto-heat..."),
+                                            "/api/autoheat/trigger", ""
+                                        );
+                                    }
+                                }
+                            }
+                        }
+
+                        // Per-Zone Grid (Driver, Wheel, Passenger, Rear L, Rear R)
+                        Grid {
+                            x: 36; y: 120
+                            width: parent.width - 68
+                            columns: 2
+                            columnSpacing: 18
+                            rowSpacing: 8
+
+                            Repeater {
+                                model: [
+                                    { key: "drv",   title: tr("Driver"),    cur: appRoot.ahDrv,   two: true },
+                                    { key: "wheel", title: tr("Wheel"),     cur: appRoot.ahWheel, two: true },
+                                    { key: "pas",   title: tr("Passenger"), cur: appRoot.ahPas,   two: false },
+                                    { key: "rl",    title: tr("Rear L"),    cur: appRoot.ahRl,    two: false },
+                                    { key: "rr",    title: tr("Rear R"),    cur: appRoot.ahRr,    two: false }
+                                ]
+                                delegate: Rectangle {
+                                    id: zoneCard
+                                    property var zItem: modelData
+                                    width: 432; height: 54; radius: 11
+                                    color: cCardBg
+                                    border.color: zItem.cur !== "off" ? cAccent : cDividerStrong
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.left: parent.left; anchors.leftMargin: 14
+                                        anchors.right: zoneOptsRow.left; anchors.rightMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: zoneCard.zItem.title
+                                        color: cTextStrong
+                                        font.family: zoneCard.zItem.cur !== "off" ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                        font.pixelSize: fs(20)
+                                        fontSizeMode: Text.HorizontalFit; minimumPixelSize: 16
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Row {
+                                        id: zoneOptsRow
+                                        anchors.right: parent.right; anchors.rightMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 5
+
+                                        Repeater {
+                                            model: zoneCard.zItem.two
+                                                   ? [
+                                                         { v: "off",  lbl: tr("Off"),  w: 84 },
+                                                         { v: "auto", lbl: tr("Auto"), w: 96 }
+                                                     ]
+                                                   : [
+                                                         { v: "off",    lbl: tr("Off"),    w: 72 },
+                                                         { v: "door",   lbl: tr("Door"),   w: 86 },
+                                                         { v: "always", lbl: tr("Always"), w: 96 }
+                                                     ]
+                                            delegate: Rectangle {
+                                                width: modelData.w; height: 40; radius: 8
+                                                property bool zSel: zoneCard.zItem.cur === modelData.v
+                                                color: zSel ? cAccent : (zOptMa.pressed ? cBtnPressed : cBtnBg)
+                                                border.color: zSel ? cAccent : cBtnBorder
+                                                border.width: 1
+                                                Text {
+                                                    anchors.centerIn: parent
+                                                    text: modelData.lbl
+                                                    color: parent.zSel ? "#FFFFFF" : cText
+                                                    font.family: parent.zSel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                                    font.pixelSize: fs(18)
+                                                    width: parent.width - 10; height: parent.height
+                                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                                    fontSizeMode: Text.HorizontalFit; minimumPixelSize: 15
+                                                }
+                                                MouseArea {
+                                                    id: zOptMa; anchors.fill: parent
+                                                    onClicked: {
+                                                        playBeep();
+                                                        runAction(
+                                                            tr("Updating auto-heat settings..."),
+                                                            "/api/autoheat/set",
+                                                            "extra=" + zoneCard.zItem.key + "=" + modelData.v
+                                                        );
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4 Outside Temperature Threshold Steppers (Low / Med / High / Wheel)
+                        Row {
+                            x: 36; y: 316
+                            width: parent.width - 68
+                            spacing: 12
+
+                            Repeater {
+                                model: [
+                                    { key: "t_lvl1",  title: tr("Low"),   val: appRoot.ahTLvl1 },
+                                    { key: "t_lvl2",  title: tr("Med"),   val: appRoot.ahTLvl2 },
+                                    { key: "t_lvl3",  title: tr("High"),  val: appRoot.ahTLvl3 },
+                                    { key: "t_wheel", title: tr("Wheel"), val: appRoot.ahTWheel }
+                                ]
+                                delegate: Rectangle {
+                                    id: tStepCard
+                                    property var tItem: modelData
+                                    width: 211; height: 58; radius: 11
+                                    color: cCardBg
+                                    border.color: cDividerStrong
+                                    border.width: 1
+
+                                    Rectangle {
+                                        anchors.left: parent.left; anchors.leftMargin: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 46; height: 46; radius: 8
+                                        color: tDecMa.pressed ? cBtnPressed : cBtnBg
+                                        border.color: tDecMa.pressed ? cAccent : cBtnBorder
+                                        border.width: 1
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "−"
+                                            color: cTextStrong
+                                            font.family: "HKMC_FONT_B"; font.pixelSize: 26
+                                        }
+                                        MouseArea {
+                                            id: tDecMa; anchors.fill: parent
+                                            onClicked: {
+                                                playBeep();
+                                                var nv = Math.max(-25, tStepCard.tItem.val - 1);
+                                                runAction(
+                                                    tr("Updating auto-heat settings..."),
+                                                    "/api/autoheat/set",
+                                                    "extra=" + tStepCard.tItem.key + "=" + nv
+                                                );
+                                            }
+                                        }
+                                    }
+
+                                    Column {
+                                        anchors.centerIn: parent
+                                        width: 103
+                                        spacing: 0
+                                        Text {
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: tStepCard.tItem.title
+                                            color: cTextSub
+                                            font.family: "HKMC_FONT_R"; font.pixelSize: fs(17)
+                                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 14
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: "< " + tStepCard.tItem.val + "°C"
+                                            color: cTextStrong
+                                            font.family: "HKMC_FONT_B"; font.pixelSize: fs(20)
+                                            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 16
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        anchors.right: parent.right; anchors.rightMargin: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 46; height: 46; radius: 8
+                                        color: tIncMa.pressed ? cBtnPressed : cBtnBg
+                                        border.color: tIncMa.pressed ? cAccent : cBtnBorder
+                                        border.width: 1
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "+"
+                                            color: cTextStrong
+                                            font.family: "HKMC_FONT_B"; font.pixelSize: 26
+                                        }
+                                        MouseArea {
+                                            id: tIncMa; anchors.fill: parent
+                                            onClicked: {
+                                                playBeep();
+                                                var nv = Math.min(25, tStepCard.tItem.val + 1);
+                                                runAction(
+                                                    tr("Updating auto-heat settings..."),
+                                                    "/api/autoheat/set",
+                                                    "extra=" + tStepCard.tItem.key + "=" + nv
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+                    }
+
                     // Row 2: Bluelink Remote Climate — Auto-Heat Front Seats
                     Rectangle {
                         width: parent.width; height: 112
@@ -3278,7 +3634,7 @@ Rectangle {
                     }
 
                     Rectangle {
-                        width: parent.width; height: evFeatures ? 274 : 200; radius: 14
+                        width: parent.width; height: evFeatures ? 272 : 208; radius: 14
                         color: cCardBg
                         border.color: cDividerStrong
                         border.width: 1
@@ -3286,12 +3642,13 @@ Rectangle {
                         Column {
                             anchors.fill: parent
                             anchors.leftMargin: 18; anchors.rightMargin: 18
-                            anchors.topMargin: 13; anchors.bottomMargin: 13
-                            spacing: 4
+                            anchors.topMargin: 12; anchors.bottomMargin: 12
+                            spacing: 3
 
                             Repeater {
                                 model: [
                                     { ev: true, k: tr("Pre-conditioning"), v: precondRunning ? (tr("ACTIVE (%1m)", Math.floor(precondElapsed / 60))) : tr("Off"), hi: precondRunning },
+                                    { k: tr("Ignition auto-heat"), v: autoHeatStatusLabel(), hi: ahEnabled },
                                     { k: tr("Remote seat heat"), v: seatLevelLabel(rcSeats), hi: rcSeats !== "off" },
                                     { k: tr("Star (★) button"), v: starModeLabel(starKeyMode) + " / " + starModeLabel(wheelKeyMode), hi: (starKeyMode !== "off" || wheelKeyMode !== "off") },
                                     { k: tr("Speed Limit Info"), v: sliModeLabel(sliMode), hi: sliMode !== "off" },
@@ -3305,7 +3662,7 @@ Rectangle {
                                         width: parent.width * 0.54
                                         text: modelData.k
                                         color: cTextSub
-                                        font.family: "HKMC_FONT_R"; font.pixelSize: fs(21); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17; height: 32; verticalAlignment: Text.AlignVCenter
+                                        font.family: "HKMC_FONT_R"; font.pixelSize: fs(20); fontSizeMode: Text.HorizontalFit; minimumPixelSize: 17; height: 28; verticalAlignment: Text.AlignVCenter
                                         elide: Text.ElideRight
                                     }
                                     Text {
@@ -3314,8 +3671,8 @@ Rectangle {
                                         text: modelData.v
                                         color: modelData.hi ? cAccent : cTextStrong
                                         font.family: modelData.hi ? "HKMC_FONT_B" : "HKMC_FONT_R"
-                                        font.pixelSize: fs(21)
-                                        height: 32; verticalAlignment: Text.AlignVCenter
+                                        font.pixelSize: fs(20)
+                                        height: 28; verticalAlignment: Text.AlignVCenter
                                         fontSizeMode: Text.HorizontalFit
                                         minimumPixelSize: 17
                                         elide: Text.ElideRight

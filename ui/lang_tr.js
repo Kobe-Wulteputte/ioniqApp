@@ -395,5 +395,21 @@ var strings = {
     "1x — single stock Bluelink cycle (10–15 min)": "1x — tek fabrika Bluelink döngüsü (10–15 dk)",
     "2x cycles — auto-extends Bluelink climate once while locked": "2x döngü — araç kilitliyken klimayı 1 kez uzatır",
     "3x cycles — auto-extends Bluelink climate twice while locked": "3x döngü — araç kilitliyken klimayı 2 kez uzatır",
-    "Updating remote climate duration...": "Uzaktan klima süresi güncelleniyor..."
+    "Updating remote climate duration...": "Uzaktan klima süresi güncelleniyor...",
+    "Auto-Heat on Ignition": "Kontakla Otomatik Isıtma",
+    "Active below %1°C (last: %2)": "%1°C altında etkin (son: %2)",
+    "Off — auto-heats seats & wheel on cold startup": "Kapalı — soğuk çalıştırmada koltuk ve direksiyonu ısıtır",
+    "Driver + Wheel": "Sürücü + Direksiyon",
+    "All Doors": "Tüm Kapılar",
+    "Driver": "Sürücü",
+    "Passenger": "Yolcu",
+    "Rear L": "Arka Sol",
+    "Rear R": "Arka Sağ",
+    "Wheel": "Direksiyon",
+    "Auto": "Oto",
+    "Door": "Kapı",
+    "Always": "Hep",
+    "Updating auto-heat settings...": "Otomatik ısıtma güncelleniyor...",
+    "Testing ignition auto-heat...": "Otomatik ısıtma test ediliyor...",
+    "Ignition auto-heat": "Kontak ısıtması"
 };

@@ -1,0 +1,1927 @@
+/*
+ * ioniq-autoheat.c - Event-driven Auto-Heated Seats & Steering Wheel on Ignition for Gen5W_L.
+ *
+ * Designed for Linux Gen5W_L (IONIQ 5, IONIQ 6, Kia EV6, and compatible 3DHigh/3DExtend units).
+ * Compiled statically for Intel Atom E39xx (Silvermont, zero AVX/BMI/FMA).
+ *
+ * Architecture (100% firmware-verified against 260128/260820 AppVH, AppHomeScreen, TmsRemoteApp,
+ * and micommanager_userspace):
+ *   1. Executed from tmpfs as /run/ioniqapp/CANService so /proc/<pid>/exe satisfies
+ *      micommanager_userspace's sender whitelist without colliding with /tmp/CANService (iap2vs),
+ *      /run/ioniqapp/AppHomeScreen (ioniq-sli.sh), or `pidof AppHomeScreen`.
+ *   2. Watches System D-Bus (com.lge.car.micom.tmu):
+ *        - NotifyTMUPowerConditionEvent (0x8340, ay): real vehicle IGN bit ((b[0] >> 1) & 1),
+ *          distinct from Bluelink Remote Climate IGN3 ((b[0] >> 5) & 1).
+ *        - NotifyTMUBCANCARIFEvent (0x834B, ay): per-door Open bits ((b[0] >> 4) & 0x0F:
+ *          0x10=Driver, 0x20=Front Passenger, 0x40=Rear Left, 0x80=Rear Right) and Unlock bits
+ *          (b[0] & 0x0F; b[0]==0x00 = all doors closed & locked).
+ *      Also attaches to Session D-Bus (/tmp/session_appmgr) for ApplicationManager ign_status
+ *      and initial ask_ign_status sync.
+ *   3. At IGN ON + 5s (plus a 60s post-ignition boarding window for newly opened `door`-mode
+ *      passenger/rear doors, then completely disarmed until IGN OFF):
+ *        - Primes read-only SetDATCInitialRequest + SetUSMInitialRequest on com.lge.car.micom /Can.
+ *        - Reads SocketCAN (AF_CAN ifindex=0):
+ *            * Outside temp: 0x31C / 0x0C431A02 (d[0]*0.5 - 41.0 C, valid d[0]=3..202) with
+ *              fallback 0x226 / 0x08822501 (d[3] - 40.0 C, valid d[3]=1..140; rejects 0/0xFF).
+ *            * Seat SHVU options & live states: 0x496 (Drv), 0x475 (Pas), 0x438 (RL), 0x453 (RR)
+ *              -> opt = d[0] & 0x07 (2-step vs 3-step heat), state = (d[0] >> 3) & 0x0F (2 = Off).
+ *            * Steering wheel heater live state: 0x418 ((d[1] & 0x04) != 0 -> ON).
+ *        - Never overwrites a seat or wheel already ON (e.g. Bluelink Remote Climate or manual tap).
+ *        - Sends AppHomeScreen's exact 3DHigh SetCANMicomRecv pulses:
+ *            * 0x04A2 d4/d5 seat state (6=Low, 7=Med on 3-step, 8=High / 2-step Level 2),
+ *              followed 120 ms later by neutral 04 A2 08 FF FF FF FF FF FF FF FF.
+ *            * 0x04CA d6=0x7F press, followed 300 ms later by d6=0x3F release (only when 0x418==0).
+ */
+#define _GNU_SOURCE
+
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <math.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/un.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifdef __linux__
+#include <linux/can.h>
+#include <linux/can/raw.h>
+#include <sys/xattr.h>
+#endif
+
+#define ZONE_DRV 0
+#define ZONE_PAS 1
+#define ZONE_RL  2
+#define ZONE_RR  3
+#define NUM_SEATS 4
+
+typedef enum {
+    MODE_OFF    = 0,
+    MODE_AUTO   = 1, /* Driver & Steering Wheel */
+    MODE_DOOR   = 2, /* Passenger & Rear seats: heat only when door opened for this trip */
+    MODE_ALWAYS = 3  /* Passenger & Rear seats: always heat on cold ignition */
+} ZoneMode;
+
+typedef struct {
+    ZoneMode seat_mode[NUM_SEATS];
+    ZoneMode wheel_mode;
+    int t_lvl1;  /* Low  when temp_c < t_lvl1 (default 10 C) */
+    int t_lvl2;  /* Med  when temp_c < t_lvl2 (default  5 C) */
+    int t_lvl3;  /* High when temp_c < t_lvl3 (default  0 C) */
+    int t_wheel; /* Steering wheel ON when temp_c < t_wheel (default 10 C) */
+} AutoHeatConfig;
+
+typedef struct {
+    int has_temp;
+    double temp_c;
+    int has_31c;
+    double temp_31c;
+    int has_31c_m40;
+    int has_226;
+    double temp_226;
+
+    int seat_seen[NUM_SEATS];
+    uint8_t seat_opt[NUM_SEATS];
+    uint8_t seat_state[NUM_SEATS];
+
+    int wheel_seen;
+    int wheel_on;
+
+    int saw_3dhigh;
+    int saw_2d;
+    int frames_total;
+} CanSnapshot;
+
+typedef struct {
+    uint8_t cur_open_mask;
+    uint8_t cur_unlock_mask;
+    int64_t pre_ign_boarded_ms[NUM_SEATS];
+    int64_t ign_off_ms;
+    int saw_all_locked_since_ign_off;
+    int live_boarded_mask;
+} DoorTracker;
+
+#define EXIT_COOLDOWN_MS    90000LL   /* Ignore exit door openings for 90s after IGN OFF unless locked */
+#define PRE_IGN_EXPIRE_MS   600000LL  /* Pre-ignition door open valid for 10 min before IGN ON */
+#define IGN_SETTLE_MS       5000LL    /* Wait 5s after IGN ON for DATC/SHVU/ICU CAN readiness */
+#define BOARDING_WINDOW_MS  60000LL   /* 60s post-ignition window for late-boarding passengers */
+#define BOARDING_SETTLE_MS  1500LL    /* 1.5s settle after passenger door opens post-ignition */
+#define LOG_MAX_BYTES       131072L   /* 128 KB log cap on /rw_data */
+
+static volatile sig_atomic_t g_stop_flag = 0;
+static volatile sig_atomic_t g_reload_flag = 0;
+
+static void on_term_sig(int sig) {
+    (void)sig;
+    g_stop_flag = 1;
+}
+
+static void on_hup_sig(int sig) {
+    (void)sig;
+    g_reload_flag = 1;
+}
+
+static int64_t monotonic_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+}
+
+static void sleep_ms(int ms) {
+    if (ms <= 0) return;
+    struct timespec req, rem;
+    req.tv_sec = ms / 1000;
+    req.tv_nsec = (long)(ms % 1000) * 1000000L;
+    while (nanosleep(&req, &rem) != 0 && errno == EINTR) {
+        req = rem;
+        if (g_stop_flag) break;
+    }
+}
+
+static void smack_floor(const char *path) {
+#ifdef __linux__
+    if (path && *path) {
+        (void)setxattr(path, "security.SMACK64", "_", 1, 0);
+    }
+#else
+    (void)path;
+#endif
+}
+
+static const char *base_dir(void) {
+    const char *b = getenv("IONIQAPP_BASE");
+    return (b && *b) ? b : "/rw_data/ioniqapp";
+}
+
+static const char *run_dir(void) {
+    const char *r = getenv("IONIQAPP_RUNDIR");
+    return (r && *r) ? r : "/run/ioniqapp";
+}
+
+static int is_mock_mode(void) {
+    const char *m = getenv("IONIQAPP_MOCK");
+    return (m && strcmp(m, "1") == 0) ? 1 : 0;
+}
+
+static void log_msg(const char *fmt, ...) {
+    char log_path[PATH_MAX];
+    char tmp_path[PATH_MAX];
+    snprintf(log_path, sizeof(log_path), "%s/logs/autoheat.log", base_dir());
+
+    int lfd = open(log_path, O_RDONLY);
+    if (lfd >= 0) {
+        off_t sz = lseek(lfd, 0, SEEK_END);
+        if (sz > LOG_MAX_BYTES) {
+            off_t keep = LOG_MAX_BYTES / 2;
+            if (lseek(lfd, sz - keep, SEEK_SET) >= 0) {
+                char *buf = malloc((size_t)keep);
+                if (buf) {
+                    ssize_t n = read(lfd, buf, (size_t)keep);
+                    if (n > 0) {
+                        snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", log_path);
+                        int tfd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+                        if (tfd >= 0) {
+                            const char *nl = memchr(buf, '\n', (size_t)n);
+                            const char *start = nl ? (nl + 1) : buf;
+                            size_t wlen = (size_t)(n - (start - buf));
+                            if (wlen > 0) (void)write(tfd, start, wlen);
+                            close(tfd);
+                            smack_floor(tmp_path);
+                            (void)rename(tmp_path, log_path);
+                        }
+                    }
+                    free(buf);
+                }
+            }
+        }
+        close(lfd);
+    }
+
+    FILE *fp = fopen(log_path, "a");
+    if (!fp) return;
+
+    time_t now = time(NULL);
+    struct tm tmv;
+    char tbuf[32] = "0000-00-00 00:00:00";
+    if (localtime_r(&now, &tmv)) {
+        strftime(tbuf, sizeof(tbuf), "%Y-%m-%d %H:%M:%S", &tmv);
+    }
+    fprintf(fp, "[%s] ", tbuf);
+
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(fp, fmt, ap);
+    va_end(ap);
+
+    fputc('\n', fp);
+    fclose(fp);
+    smack_floor(log_path);
+}
+
+static void write_last_event(const char *detail) {
+    char last_path[PATH_MAX];
+    char tmp_path[PATH_MAX];
+    snprintf(last_path, sizeof(last_path), "%s/autoheat.last", run_dir());
+    snprintf(tmp_path, sizeof(tmp_path), "%s/autoheat.last.tmp.%d", run_dir(), (int)getpid());
+
+    time_t now = time(NULL);
+    struct tm tmv;
+    char tbuf[16] = "now";
+    if (localtime_r(&now, &tmv)) {
+        strftime(tbuf, sizeof(tbuf), "%H:%M:%S", &tmv);
+    }
+
+    FILE *fp = fopen(tmp_path, "w");
+    if (!fp) return;
+    fprintf(fp, "%s (%s)\n", tbuf, (detail && *detail) ? detail : "done");
+    fclose(fp);
+    chmod(tmp_path, 0644);
+    smack_floor(tmp_path);
+    (void)rename(tmp_path, last_path);
+    smack_floor(last_path);
+}
+
+/* ============================================================================
+ * Configuration Parsing & Validation
+ * ============================================================================ */
+
+static void config_init_defaults(AutoHeatConfig *cfg) {
+    memset(cfg, 0, sizeof(*cfg));
+    for (int i = 0; i < NUM_SEATS; i++) cfg->seat_mode[i] = MODE_OFF;
+    cfg->wheel_mode = MODE_OFF;
+    cfg->t_lvl1 = 10;
+    cfg->t_lvl2 = 5;
+    cfg->t_lvl3 = 0;
+    cfg->t_wheel = 10;
+}
+
+static int clamp_temp(int v) {
+    if (v < -25) return -25;
+    if (v > 25) return 25;
+    return v;
+}
+
+static void config_normalize(AutoHeatConfig *cfg) {
+    if (cfg->seat_mode[ZONE_DRV] != MODE_AUTO) cfg->seat_mode[ZONE_DRV] = MODE_OFF;
+    if (cfg->wheel_mode != MODE_AUTO) cfg->wheel_mode = MODE_OFF;
+    for (int i = ZONE_PAS; i < NUM_SEATS; i++) {
+        if (cfg->seat_mode[i] != MODE_DOOR && cfg->seat_mode[i] != MODE_ALWAYS) {
+            cfg->seat_mode[i] = MODE_OFF;
+        }
+    }
+    cfg->t_lvl1 = clamp_temp(cfg->t_lvl1);
+    cfg->t_lvl2 = clamp_temp(cfg->t_lvl2);
+    cfg->t_lvl3 = clamp_temp(cfg->t_lvl3);
+    cfg->t_wheel = clamp_temp(cfg->t_wheel);
+    if (cfg->t_lvl2 > cfg->t_lvl1) cfg->t_lvl2 = cfg->t_lvl1;
+    if (cfg->t_lvl3 > cfg->t_lvl2) cfg->t_lvl3 = cfg->t_lvl2;
+}
+
+static ZoneMode parse_mode_str(const char *s, int allow_door_always) {
+    if (!s) return MODE_OFF;
+    if (strcasecmp(s, "auto") == 0 || strcasecmp(s, "on") == 0 || strcmp(s, "1") == 0) {
+        return allow_door_always ? MODE_ALWAYS : MODE_AUTO;
+    }
+    if (allow_door_always) {
+        if (strcasecmp(s, "door") == 0 || strcasecmp(s, "occ") == 0) return MODE_DOOR;
+        if (strcasecmp(s, "always") == 0) return MODE_ALWAYS;
+    }
+    return MODE_OFF;
+}
+
+static const char *mode_to_str(ZoneMode m) {
+    switch (m) {
+        case MODE_AUTO:   return "auto";
+        case MODE_DOOR:   return "door";
+        case MODE_ALWAYS: return "always";
+        default:          return "off";
+    }
+}
+
+static void config_parse_text(AutoHeatConfig *cfg, const char *text) {
+    config_init_defaults(cfg);
+    if (!text) return;
+    const char *p = text;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        char line[256];
+        if (len >= sizeof(line)) len = sizeof(line) - 1;
+        memcpy(line, p, len);
+        line[len] = '\0';
+
+        char *s = line;
+        while (*s && isspace((unsigned char)*s)) s++;
+        if (*s && *s != '#') {
+            char *eq = strchr(s, '=');
+            if (eq) {
+                *eq = '\0';
+                char *k = s;
+                char *v = eq + 1;
+                char *kend = eq - 1;
+                while (kend >= k && isspace((unsigned char)*kend)) *kend-- = '\0';
+                while (*v && isspace((unsigned char)*v)) v++;
+                char *vend = v + strlen(v) - 1;
+                while (vend >= v && isspace((unsigned char)*vend)) *vend-- = '\0';
+
+                if (strcmp(k, "drv") == 0) cfg->seat_mode[ZONE_DRV] = parse_mode_str(v, 0);
+                else if (strcmp(k, "wheel") == 0) cfg->wheel_mode = parse_mode_str(v, 0);
+                else if (strcmp(k, "pas") == 0) cfg->seat_mode[ZONE_PAS] = parse_mode_str(v, 1);
+                else if (strcmp(k, "rl") == 0) cfg->seat_mode[ZONE_RL] = parse_mode_str(v, 1);
+                else if (strcmp(k, "rr") == 0) cfg->seat_mode[ZONE_RR] = parse_mode_str(v, 1);
+                else if (strcmp(k, "t_lvl1") == 0) cfg->t_lvl1 = atoi(v);
+                else if (strcmp(k, "t_lvl2") == 0) cfg->t_lvl2 = atoi(v);
+                else if (strcmp(k, "t_lvl3") == 0) cfg->t_lvl3 = atoi(v);
+                else if (strcmp(k, "t_wheel") == 0) cfg->t_wheel = atoi(v);
+            }
+        }
+        if (!nl) break;
+        p = nl + 1;
+    }
+    config_normalize(cfg);
+}
+
+static void config_load(AutoHeatConfig *cfg) {
+    char path[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/autoheat.conf", base_dir());
+    FILE *fp = fopen(path, "r");
+    if (!fp) {
+        config_init_defaults(cfg);
+        return;
+    }
+    char buf[2048];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+    buf[n] = '\0';
+    fclose(fp);
+    config_parse_text(cfg, buf);
+}
+
+static int config_any_enabled(const AutoHeatConfig *cfg) {
+    if (cfg->wheel_mode != MODE_OFF) return 1;
+    for (int i = 0; i < NUM_SEATS; i++) {
+        if (cfg->seat_mode[i] != MODE_OFF) return 1;
+    }
+    return 0;
+}
+
+/* ============================================================================
+ * Pure Hardware Protocol Logic (Seats, Wheel, CAN Decoding, Door Boarding)
+ * ============================================================================ */
+
+static int desired_seat_level(double temp_c, const AutoHeatConfig *cfg) {
+    if (temp_c < (double)cfg->t_lvl3) return 3;
+    if (temp_c < (double)cfg->t_lvl2) return 2;
+    if (temp_c < (double)cfg->t_lvl1) return 1;
+    return 0;
+}
+
+static int seat_heat_steps(uint8_t opt) {
+    switch (opt & 0x07) {
+        case 1:
+        case 5:
+            return 2; /* 2-step heat (Low=6, High=8; state 7 does not exist) */
+        case 2:
+        case 6:
+            return 3; /* 3-step heat (Low=6, Med=7, High=8) */
+        default:
+            return 0; /* 0=none, 3/4=vent-only, 7=invalid */
+    }
+}
+
+static uint8_t seat_target_can_state(int desired_lvl, uint8_t opt) {
+    int steps = seat_heat_steps(opt);
+    if (steps <= 0 || desired_lvl <= 0) return 0;
+    if (steps == 2) {
+        return (desired_lvl == 1) ? 6 : 8;
+    }
+    if (desired_lvl == 1) return 6;
+    if (desired_lvl == 2) return 7;
+    return 8;
+}
+
+static int build_seat_4a2_frames(int zone, uint8_t can_state, uint8_t press_out[11], uint8_t rel_out[11]) {
+    if (zone < 0 || zone >= NUM_SEATS) return -1;
+    if (can_state < 6 || can_state > 8) return -1;
+
+    memset(press_out, 0xFF, 11);
+    press_out[0] = 0x04;
+    press_out[1] = 0xA2;
+    press_out[2] = 0x08;
+
+    switch (zone) {
+        case ZONE_DRV: press_out[3 + 4] = (uint8_t)((can_state << 4) | 0x0F); break;
+        case ZONE_PAS: press_out[3 + 4] = (uint8_t)(0xF0 | can_state); break;
+        case ZONE_RL:  press_out[3 + 5] = (uint8_t)((can_state << 4) | 0x0F); break;
+        case ZONE_RR:  press_out[3 + 5] = (uint8_t)(0xF0 | can_state); break;
+        default: return -1;
+    }
+
+    memset(rel_out, 0xFF, 11);
+    rel_out[0] = 0x04;
+    rel_out[1] = 0xA2;
+    rel_out[2] = 0x08;
+    return 0;
+}
+
+static void build_wheel_4ca_frames(uint8_t press_out[11], uint8_t rel_out[11]) {
+    memset(press_out, 0xFF, 11);
+    press_out[0] = 0x04;
+    press_out[1] = 0xCA;
+    press_out[2] = 0x08;
+    press_out[3 + 6] = 0x7F;
+
+    memset(rel_out, 0xFF, 11);
+    rel_out[0] = 0x04;
+    rel_out[1] = 0xCA;
+    rel_out[2] = 0x08;
+    rel_out[3 + 6] = 0x3F;
+}
+
+static void can_snapshot_finalize(CanSnapshot *snap) {
+    snap->has_temp = 0;
+    snap->temp_c = 0.0;
+    if (snap->has_31c) {
+        snap->has_temp = 1;
+        snap->temp_c = snap->temp_31c;
+    } else if (snap->has_31c_m40 && snap->has_226 && snap->temp_226 <= -38.0) {
+        snap->has_temp = 1;
+        snap->temp_c = -40.0;
+    } else if (snap->has_226) {
+        snap->has_temp = 1;
+        snap->temp_c = snap->temp_226;
+    }
+}
+
+static void parse_can_frame(uint32_t raw_id, int is_eff, uint8_t dlc, const uint8_t d[8], CanSnapshot *snap) {
+    uint32_t id = is_eff ? (raw_id & 0x1FFFFFFFu) : (raw_id & 0x7FFu);
+    snap->frames_total++;
+
+    /* Outside temperature: DATC_04 (0x31C / 29-bit 0x0C431A02), 0.5 C resolution */
+    if ((!is_eff && id == 0x31Cu) || (is_eff && id == 0x0C431A02u)) {
+        if (dlc >= 1) {
+            if (d[0] >= 3 && d[0] <= 202) {
+                snap->has_31c = 1;
+                snap->temp_31c = (double)d[0] * 0.5 - 41.0;
+            } else if (d[0] == 2) {
+                snap->has_31c_m40 = 1;
+            }
+        }
+    }
+
+    /* Outside temperature fallback: CLU_02 (0x226 / 29-bit 0x08822501), 1.0 C resolution */
+    if ((!is_eff && id == 0x226u) || (is_eff && id == 0x08822501u)) {
+        if (dlc >= 4 && d[3] >= 1 && d[3] <= 140) {
+            snap->has_226 = 1;
+            snap->temp_226 = (double)d[3] - 40.0;
+        }
+    }
+
+    /* 4 Seat Heat/Vent Unit status frames (AppVH VH_ThirdHighCanParser) */
+    if (!is_eff && dlc >= 1) {
+        int z = -1;
+        if (id == 0x496u) z = ZONE_DRV;
+        else if (id == 0x475u) z = ZONE_PAS;
+        else if (id == 0x438u) z = ZONE_RL;
+        else if (id == 0x453u) z = ZONE_RR;
+        if (z >= 0) {
+            snap->seat_seen[z] = 1;
+            snap->seat_opt[z] = (uint8_t)(d[0] & 0x07);
+            snap->seat_state[z] = (uint8_t)((d[0] >> 3) & 0x0F);
+            snap->saw_3dhigh = 1;
+        }
+    }
+
+    /* ICU_08_200ms (0x418): steering wheel heater status (d[1] bit 2 = 0x04) */
+    if (!is_eff && id == 0x418u && dlc >= 2) {
+        snap->wheel_seen = 1;
+        snap->wheel_on = (d[1] & 0x04) ? 1 : 0;
+        snap->saw_3dhigh = 1;
+    }
+
+    /* 3DHigh / 3DExtend vs 2D SecondeLow climate markers */
+    if ((!is_eff && (id == 0x380u || id == 0x382u || id == 0x383u || id == 0x384u)) ||
+        (is_eff && (id == 0x0E038001u || id == 0x0E038201u || id == 0x0E038301u || id == 0x0E038401u))) {
+        snap->saw_3dhigh = 1;
+    }
+    if (!is_eff && ((id >= 0x131u && id <= 0x135u) || id == 0x15Eu || id == 0x19Eu)) {
+        snap->saw_2d = 1;
+    }
+}
+
+static void door_tracker_init(DoorTracker *dt) {
+    memset(dt, 0, sizeof(*dt));
+}
+
+static void door_tracker_on_ign_edge(DoorTracker *dt, int new_ign_on, int64_t now_ms) {
+    if (!new_ign_on) {
+        dt->ign_off_ms = now_ms;
+        dt->saw_all_locked_since_ign_off = (dt->cur_open_mask == 0 && dt->cur_unlock_mask == 0) ? 1 : 0;
+        for (int i = 0; i < NUM_SEATS; i++) {
+            dt->pre_ign_boarded_ms[i] = 0;
+        }
+        dt->live_boarded_mask = 0;
+    } else {
+        dt->live_boarded_mask = 0;
+    }
+}
+
+/*
+ * Process MICOM 0x834B NotifyTMUBCANCARIFEvent byte[0]:
+ *   low nibble  (0x01..0x08) = Unlock DD, AD, RL, RR (0x00 = all locked)
+ *   high nibble (0x10..0x80) = Open   DD, AD, RL, RR
+ * Returns bitmask (1<<zone) of doors newly opened while ign_on == 1.
+ */
+static int door_tracker_on_carif(DoorTracker *dt, uint8_t b0, int64_t now_ms, int ign_on) {
+    uint8_t open_mask = (uint8_t)((b0 >> 4) & 0x0F);
+    uint8_t unlock_mask = (uint8_t)(b0 & 0x0F);
+    uint8_t newly_opened = (uint8_t)(open_mask & ~dt->cur_open_mask);
+
+    dt->cur_open_mask = open_mask;
+    dt->cur_unlock_mask = unlock_mask;
+
+    if (!ign_on) {
+        if (b0 == 0x00) {
+            /* All 4 doors closed and locked: clear any prior exit/entry history */
+            for (int i = 0; i < NUM_SEATS; i++) dt->pre_ign_boarded_ms[i] = 0;
+            dt->saw_all_locked_since_ign_off = 1;
+            return 0;
+        }
+        /* Ignore passenger exit door openings right after IGN OFF if car was not locked yet */
+        if (dt->ign_off_ms > 0 && !dt->saw_all_locked_since_ign_off &&
+            (now_ms - dt->ign_off_ms) < EXIT_COOLDOWN_MS) {
+            return 0;
+        }
+        for (int i = 0; i < NUM_SEATS; i++) {
+            if (open_mask & (1u << i)) {
+                dt->pre_ign_boarded_ms[i] = now_ms > 0 ? now_ms : 1;
+            }
+        }
+        return 0;
+    }
+
+    int live_new = 0;
+    for (int i = 0; i < NUM_SEATS; i++) {
+        if ((open_mask & (1u << i)) || (newly_opened & (1u << i))) {
+            dt->live_boarded_mask |= (1 << i);
+            if (newly_opened & (1u << i)) {
+                live_new |= (1 << i);
+            }
+        }
+    }
+    return live_new;
+}
+
+static int door_zone_is_boarded(const DoorTracker *dt, int zone, int64_t eval_ms) {
+    if (zone < 0 || zone >= NUM_SEATS) return 0;
+    if (dt->cur_open_mask & (1u << zone)) return 1;
+    if (dt->live_boarded_mask & (1 << zone)) return 1;
+    int64_t t = dt->pre_ign_boarded_ms[zone];
+    if (t > 0 && (eval_ms <= t || (eval_ms - t) <= PRE_IGN_EXPIRE_MS)) {
+        return 1;
+    }
+    return 0;
+}
+
+static int detect_oem_2d_proc(void) {
+    DIR *d = opendir("/proc");
+    if (!d) return 0;
+    int is_2d = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] < '0' || de->d_name[0] > '9') continue;
+        char cpath[128];
+        snprintf(cpath, sizeof(cpath), "/proc/%s/cmdline", de->d_name);
+        int fd = open(cpath, O_RDONLY);
+        if (fd < 0) continue;
+        char buf[512];
+        ssize_t n = read(fd, buf, sizeof(buf) - 1);
+        close(fd);
+        if (n <= 0) continue;
+        buf[n] = '\0';
+
+        /* Check OEM /app/bin/CANService <arg1> <gen_id> where gen_id == "0" means 2D SecondeLow */
+        const char *argv0 = buf;
+        size_t l0 = strlen(argv0);
+        if (l0 >= 10 && strcmp(argv0 + l0 - 10, "CANService") == 0 &&
+            strncmp(argv0, "/run/", 5) != 0 && strncmp(argv0, "/tmp/", 5) != 0) {
+            const char *p = argv0 + l0 + 1;
+            const char *end = buf + n;
+            int idx = 1;
+            while (p < end) {
+                size_t al = strlen(p);
+                if (al > 0) {
+                    if (idx == 2) {
+                        if (strcmp(p, "0") == 0) is_2d = 1;
+                        break;
+                    }
+                    idx++;
+                }
+                p += al + 1;
+            }
+            if (is_2d) break;
+        }
+    }
+    closedir(d);
+    return is_2d;
+}
+
+/* ============================================================================
+ * Minimal Raw D-Bus Wire Protocol Client (Zero External Binary Dependencies)
+ * ============================================================================ */
+
+#define DBUS_RX_CAP 65536
+
+typedef struct {
+    int fd;
+    uint32_t next_serial;
+    uint8_t rx_buf[DBUS_RX_CAP];
+    size_t rx_len;
+} DbusConn;
+
+typedef struct {
+    uint8_t msg_type;
+    uint32_t serial;
+    uint32_t reply_serial;
+    char interface_name[128];
+    char member_name[128];
+    char signature[32];
+    const uint8_t *body;
+    uint32_t body_len;
+} DbusMsgView;
+
+static void dbus_conn_init(DbusConn *c) {
+    c->fd = -1;
+    c->next_serial = 1;
+    c->rx_len = 0;
+}
+
+static void dbus_conn_close(DbusConn *c) {
+    if (c->fd >= 0) {
+        close(c->fd);
+        c->fd = -1;
+    }
+    c->rx_len = 0;
+}
+
+static int write_full_timeout(int fd, const uint8_t *buf, size_t len, int timeout_ms) {
+    size_t off = 0;
+    int64_t deadline = monotonic_ms() + timeout_ms;
+    while (off < len) {
+        int64_t rem = deadline - monotonic_ms();
+        if (rem <= 0) return -ETIMEDOUT;
+        struct pollfd pfd;
+        pfd.fd = fd;
+        pfd.events = POLLOUT;
+        int rc = poll(&pfd, 1, (int)rem);
+        if (rc < 0) {
+            if (errno == EINTR) continue;
+            return -errno;
+        }
+        if (rc == 0) return -ETIMEDOUT;
+        ssize_t n = write(fd, buf + off, len - off);
+        if (n < 0) {
+            if (errno == EINTR || errno == EAGAIN) continue;
+            return -errno;
+        }
+        if (n == 0) return -EPIPE;
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+static size_t pad_to(uint8_t *buf, size_t pos, size_t align) {
+    size_t rem = pos % align;
+    if (rem == 0) return pos;
+    size_t add = align - rem;
+    memset(buf + pos, 0, add);
+    return pos + add;
+}
+
+static void put_u32_le(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)(v & 0xFFu);
+    p[1] = (uint8_t)((v >> 8) & 0xFFu);
+    p[2] = (uint8_t)((v >> 16) & 0xFFu);
+    p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static uint32_t get_u32_le(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static size_t append_hdr_field(uint8_t *buf, size_t pos, uint8_t code, char sig, const char *str) {
+    pos = pad_to(buf, pos, 8);
+    buf[pos++] = code;
+    buf[pos++] = 1;
+    buf[pos++] = (uint8_t)sig;
+    buf[pos++] = 0;
+    size_t slen = strlen(str);
+    if (sig == 'g') {
+        buf[pos++] = (uint8_t)slen;
+    } else {
+        pos = pad_to(buf, pos, 4);
+        put_u32_le(buf + pos, (uint32_t)slen);
+        pos += 4;
+    }
+    memcpy(buf + pos, str, slen);
+    pos += slen;
+    buf[pos++] = 0;
+    return pos;
+}
+
+static int dbus_send_call(DbusConn *c, const char *dest, const char *path, const char *iface,
+                          const char *member, const char *sig, const uint8_t *body, size_t body_len,
+                          uint32_t *serial_out) {
+    if (c->fd < 0) return -ENOTCONN;
+    uint8_t msg[2048];
+    if (body_len > 1024) return -EMSGSIZE;
+
+    uint32_t serial = c->next_serial++;
+    if (c->next_serial == 0) c->next_serial = 1;
+
+    msg[0] = 'l';
+    msg[1] = 1; /* METHOD_CALL */
+    msg[2] = 0;
+    msg[3] = 1;
+    put_u32_le(msg + 4, (uint32_t)body_len);
+    put_u32_le(msg + 8, serial);
+    put_u32_le(msg + 12, 0);
+
+    size_t pos = 16;
+    if (path && *path) pos = append_hdr_field(msg, pos, 1, 'o', path);
+    if (iface && *iface) pos = append_hdr_field(msg, pos, 2, 's', iface);
+    if (member && *member) pos = append_hdr_field(msg, pos, 3, 's', member);
+    if (dest && *dest) pos = append_hdr_field(msg, pos, 6, 's', dest);
+    if (sig && *sig) pos = append_hdr_field(msg, pos, 8, 'g', sig);
+
+    put_u32_le(msg + 12, (uint32_t)(pos - 16));
+    pos = pad_to(msg, pos, 8);
+    if (body && body_len > 0) {
+        memcpy(msg + pos, body, body_len);
+        pos += body_len;
+    }
+
+    if (serial_out) *serial_out = serial;
+    return write_full_timeout(c->fd, msg, pos, 2000);
+}
+
+/*
+ * Try to parse one complete D-Bus message from c->rx_buf.
+ * Note: caller MUST finish inspecting `out->body` BEFORE calling dbus_consume_msg().
+ * Returns >0 (total message bytes) if complete, 0 if more bytes needed, <0 on protocol error.
+ */
+static ssize_t dbus_peek_msg(const DbusConn *c, DbusMsgView *out) {
+    if (c->rx_len < 16) return 0;
+    const uint8_t *h = c->rx_buf;
+    if (h[0] != 'l' || h[3] != 1) return -EBADMSG;
+
+    uint32_t body_len = get_u32_le(h + 4);
+    uint32_t serial = get_u32_le(h + 8);
+    uint32_t fields_len = get_u32_le(h + 12);
+    if (body_len > 32768 || fields_len > 16384) return -EBADMSG;
+
+    size_t padded_fields = ((size_t)fields_len + 7u) & ~7u;
+    size_t total = 16u + padded_fields + (size_t)body_len;
+    if (total > DBUS_RX_CAP) return -EMSGSIZE;
+    if (c->rx_len < total) return 0;
+
+    memset(out, 0, sizeof(*out));
+    out->msg_type = h[1];
+    out->serial = serial;
+    out->body = h + 16u + padded_fields;
+    out->body_len = body_len;
+
+    const uint8_t *f = h + 16;
+    size_t at = 0;
+    while (at < (size_t)fields_len) {
+        if (at + 4 > (size_t)fields_len) break;
+        uint8_t code = f[at];
+        uint8_t sig_len = f[at + 1];
+        char kind = (char)f[at + 2];
+        size_t val_off = at + 2u + (size_t)sig_len + 1u;
+        if (val_off > (size_t)fields_len) break;
+
+        size_t end = val_off;
+        if (kind == 'u' || kind == 'i' || kind == 'b') {
+            val_off = (val_off + 3u) & ~3u;
+            if (val_off + 4u > (size_t)fields_len) break;
+            if (code == 5) out->reply_serial = get_u32_le(f + val_off);
+            end = val_off + 4u;
+        } else if (kind == 's' || kind == 'o') {
+            val_off = (val_off + 3u) & ~3u;
+            if (val_off + 4u > (size_t)fields_len) break;
+            uint32_t slen = get_u32_le(f + val_off);
+            if (val_off + 4u + (size_t)slen + 1u > (size_t)fields_len) break;
+            const char *str = (const char *)(f + val_off + 4u);
+            if (code == 2) snprintf(out->interface_name, sizeof(out->interface_name), "%.*s", (int)slen, str);
+            else if (code == 3) snprintf(out->member_name, sizeof(out->member_name), "%.*s", (int)slen, str);
+            end = val_off + 4u + (size_t)slen + 1u;
+        } else if (kind == 'g') {
+            if (val_off + 1u > (size_t)fields_len) break;
+            uint8_t glen = f[val_off];
+            if (val_off + 1u + (size_t)glen + 1u > (size_t)fields_len) break;
+            const char *str = (const char *)(f + val_off + 1u);
+            if (code == 8) snprintf(out->signature, sizeof(out->signature), "%.*s", (int)glen, str);
+            end = val_off + 1u + (size_t)glen + 1u;
+        } else if (kind == 'y') {
+            end = val_off + 1u;
+        } else if (kind == 'n' || kind == 'q') {
+            val_off = (val_off + 1u) & ~1u;
+            end = val_off + 2u;
+        } else if (kind == 'x' || kind == 't' || kind == 'd') {
+            val_off = (val_off + 7u) & ~7u;
+            end = val_off + 8u;
+        } else {
+            /* Unhandled header variant type; body bounds remain known, stop header scan cleanly */
+            break;
+        }
+        at = (end + 7u) & ~7u;
+    }
+
+    return (ssize_t)total;
+}
+
+static void dbus_consume_msg(DbusConn *c, size_t nbytes) {
+    if (nbytes >= c->rx_len) {
+        c->rx_len = 0;
+    } else {
+        memmove(c->rx_buf, c->rx_buf + nbytes, c->rx_len - nbytes);
+        c->rx_len -= nbytes;
+    }
+}
+
+static int dbus_fill_once(DbusConn *c, int timeout_ms) {
+    if (c->fd < 0) return -ENOTCONN;
+    if (c->rx_len >= DBUS_RX_CAP) return -EMSGSIZE;
+    if (timeout_ms >= 0) {
+        struct pollfd pfd;
+        pfd.fd = c->fd;
+        pfd.events = POLLIN;
+        int rc = poll(&pfd, 1, timeout_ms);
+        if (rc < 0) return (errno == EINTR) ? 0 : -errno;
+        if (rc == 0) return -ETIMEDOUT;
+    }
+    ssize_t n = read(c->fd, c->rx_buf + c->rx_len, DBUS_RX_CAP - c->rx_len);
+    if (n < 0) {
+        if (errno == EINTR || errno == EAGAIN) return 0;
+        return -errno;
+    }
+    if (n == 0) return -EPIPE;
+    c->rx_len += (size_t)n;
+    return (int)n;
+}
+
+static int dbus_wait_reply(DbusConn *c, uint32_t want_serial, int timeout_ms, int32_t *i32_out) {
+    int64_t deadline = monotonic_ms() + timeout_ms;
+    for (int guard = 0; guard < 128; guard++) {
+        DbusMsgView mv;
+        ssize_t mlen = dbus_peek_msg(c, &mv);
+        if (mlen < 0) return (int)mlen;
+        if (mlen > 0) {
+            if (mv.reply_serial == want_serial) {
+                int rc = (mv.msg_type == 2) ? 0 : -EPROTO;
+                if (rc == 0 && i32_out && mv.body_len >= 4) {
+                    *i32_out = (int32_t)get_u32_le(mv.body);
+                }
+                dbus_consume_msg(c, (size_t)mlen);
+                return rc;
+            }
+            dbus_consume_msg(c, (size_t)mlen);
+            continue;
+        }
+        int64_t rem = deadline - monotonic_ms();
+        if (rem <= 0) return -ETIMEDOUT;
+        int frc = dbus_fill_once(c, (int)rem);
+        if (frc < 0) return frc;
+    }
+    return -EPROTO;
+}
+
+static int dbus_auth_and_hello(DbusConn *c) {
+    char uid_str[32];
+    snprintf(uid_str, sizeof(uid_str), "%u", (unsigned)getuid());
+    char auth_cmd[128];
+    size_t pos = 0;
+    auth_cmd[pos++] = '\0';
+    pos += (size_t)snprintf(auth_cmd + pos, sizeof(auth_cmd) - pos, "AUTH EXTERNAL ");
+    for (size_t i = 0; uid_str[i] && pos + 4 < sizeof(auth_cmd); i++) {
+        pos += (size_t)snprintf(auth_cmd + pos, sizeof(auth_cmd) - pos, "%02x", (unsigned char)uid_str[i]);
+    }
+    auth_cmd[pos++] = '\r';
+    auth_cmd[pos++] = '\n';
+
+    int rc = write_full_timeout(c->fd, (const uint8_t *)auth_cmd, pos, 2000);
+    if (rc != 0) return rc;
+
+    char line[512];
+    size_t lpos = 0;
+    int64_t deadline = monotonic_ms() + 2000;
+    while (lpos + 1 < sizeof(line)) {
+        int64_t rem = deadline - monotonic_ms();
+        if (rem <= 0) return -ETIMEDOUT;
+        struct pollfd pfd;
+        pfd.fd = c->fd;
+        pfd.events = POLLIN;
+        int prc = poll(&pfd, 1, (int)rem);
+        if (prc < 0) {
+            if (errno == EINTR) continue;
+            return -errno;
+        }
+        if (prc == 0) return -ETIMEDOUT;
+        char ch = 0;
+        ssize_t n = read(c->fd, &ch, 1);
+        if (n <= 0) return -EPIPE;
+        line[lpos++] = ch;
+        if (lpos >= 2 && line[lpos - 2] == '\r' && line[lpos - 1] == '\n') break;
+    }
+    line[lpos] = '\0';
+    if (strncmp(line, "OK ", 3) != 0) return -EACCES;
+
+    rc = write_full_timeout(c->fd, (const uint8_t *)"BEGIN\r\n", 7, 2000);
+    if (rc != 0) return rc;
+
+    uint32_t ser = 0;
+    rc = dbus_send_call(c, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                        "org.freedesktop.DBus", "Hello", NULL, NULL, 0, &ser);
+    if (rc != 0) return rc;
+    return dbus_wait_reply(c, ser, 2000, NULL);
+}
+
+static int connect_unix_addr(const char *path, int is_abstract) {
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return -errno;
+    int fl = fcntl(fd, F_GETFD, 0);
+    if (fl >= 0) fcntl(fd, F_SETFD, fl | FD_CLOEXEC);
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    size_t plen = strlen(path);
+
+    if (is_abstract) {
+#ifdef __linux__
+        if (plen + 1 > sizeof(addr.sun_path)) {
+            close(fd);
+            return -ENAMETOOLONG;
+        }
+        addr.sun_path[0] = '\0';
+        memcpy(addr.sun_path + 1, path, plen);
+        socklen_t alen = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1u + plen);
+        if (connect(fd, (struct sockaddr *)&addr, alen) != 0) {
+            int e = -errno;
+            close(fd);
+            return e;
+        }
+        return fd;
+#else
+        close(fd);
+        return -ENOSYS;
+#endif
+    }
+
+    if (plen >= sizeof(addr.sun_path)) {
+        close(fd);
+        return -ENAMETOOLONG;
+    }
+    memcpy(addr.sun_path, path, plen + 1);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        int e = -errno;
+        close(fd);
+        return e;
+    }
+    return fd;
+}
+
+static int dbus_connect_system(DbusConn *c) {
+    dbus_conn_close(c);
+    const char *socks[2] = { "/run/dbus/system_bus_socket", "/var/run/dbus/system_bus_socket" };
+    const char *ov = getenv("IONIQAPP_SYSTEM_BUS_PATH");
+    if (ov && *ov) {
+        socks[0] = ov;
+        socks[1] = ov;
+    }
+    int fd = connect_unix_addr(socks[0], 0);
+    if (fd < 0 && socks[1] != socks[0]) fd = connect_unix_addr(socks[1], 0);
+    if (fd < 0) return fd;
+
+    c->fd = fd;
+    int rc = dbus_auth_and_hello(c);
+    if (rc != 0) {
+        dbus_conn_close(c);
+        return rc;
+    }
+    return 0;
+}
+
+static int read_first_line(const char *path, char *out, size_t cap) {
+    out[0] = '\0';
+    FILE *fp = fopen(path, "r");
+    if (!fp) return -1;
+    if (!fgets(out, (int)cap, fp)) {
+        fclose(fp);
+        return -1;
+    }
+    fclose(fp);
+    size_t l = strlen(out);
+    while (l > 0 && (out[l - 1] == '\r' || out[l - 1] == '\n' || out[l - 1] == ' ')) {
+        out[--l] = '\0';
+    }
+    return l > 0 ? 0 : -1;
+}
+
+static int discover_session_bus_addr(char *out, size_t cap) {
+    const char *env_a = getenv("DBUS_SESSION_BUS_ADDRESS");
+    if (env_a && *env_a) {
+        snprintf(out, cap, "%s", env_a);
+        return 0;
+    }
+    char line[512];
+    if (read_first_line("/tmp/session_appmgr", line, sizeof(line)) == 0) {
+        snprintf(out, cap, "%s", line);
+        return 0;
+    }
+    FILE *fp = fopen("/tmp/session_appmgr.env", "r");
+    if (fp) {
+        while (fgets(line, sizeof(line), fp)) {
+            char *p = strstr(line, "DBUS_SESSION_BUS_ADDRESS=");
+            if (p) {
+                p += strlen("DBUS_SESSION_BUS_ADDRESS=");
+                if (*p == '"' || *p == '\'') p++;
+                size_t l = strcspn(p, "\"'\r\n");
+                if (l > 0) {
+                    if (l >= cap) l = cap - 1;
+                    memcpy(out, p, l);
+                    out[l] = '\0';
+                    fclose(fp);
+                    return 0;
+                }
+            }
+        }
+        fclose(fp);
+    }
+    return -1;
+}
+
+static int dbus_connect_session(DbusConn *c) {
+    dbus_conn_close(c);
+    char raw[512];
+    if (discover_session_bus_addr(raw, sizeof(raw)) != 0) return -ENOENT;
+
+    int is_abs = 0;
+    const char *p = NULL;
+    if ((p = strstr(raw, "unix:abstract=")) != NULL) {
+        p += strlen("unix:abstract=");
+        is_abs = 1;
+    } else if ((p = strstr(raw, "unix:path=")) != NULL) {
+        p += strlen("unix:path=");
+        is_abs = 0;
+    } else {
+        return -EINVAL;
+    }
+
+    size_t plen = strcspn(p, ",;\r\n");
+    if (plen == 0 || plen >= 256) return -EINVAL;
+    char spath[256];
+    memcpy(spath, p, plen);
+    spath[plen] = '\0';
+
+    int fd = connect_unix_addr(spath, is_abs);
+    if (fd < 0) return fd;
+
+    c->fd = fd;
+    int rc = dbus_auth_and_hello(c);
+    if (rc != 0) {
+        dbus_conn_close(c);
+        return rc;
+    }
+    return 0;
+}
+
+static int dbus_add_match(DbusConn *c, const char *rule) {
+    size_t rlen = strlen(rule);
+    if (rlen > 512) return -EMSGSIZE;
+    uint8_t body[520];
+    put_u32_le(body, (uint32_t)rlen);
+    memcpy(body + 4, rule, rlen);
+    body[4 + rlen] = 0;
+    uint32_t ser = 0;
+    int rc = dbus_send_call(c, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                            "org.freedesktop.DBus", "AddMatch", "s", body, 4u + rlen + 1u, &ser);
+    if (rc != 0) return rc;
+    return dbus_wait_reply(c, ser, 2000, NULL);
+}
+
+static int dbus_query_session_ign(DbusConn *sess) {
+    uint32_t ser = 0;
+    int rc = dbus_send_call(sess, "com.lge.hyundai.avn.appmanager", "/Information",
+                            "com.lge.avn.appmanager.info", "ask_ign_status", NULL, NULL, 0, &ser);
+    if (rc != 0) return -1;
+    int32_t val = -1;
+    if (dbus_wait_reply(sess, ser, 1500, &val) != 0) return -1;
+    return (val == 0 || val == 1) ? (int)val : -1;
+}
+
+static int micom_prime_initial(DbusConn *sys_bus) {
+    uint32_t s1 = 0, s2 = 0;
+    int rc1 = dbus_send_call(sys_bus, "com.lge.car.micom", "/Can",
+                             "com.lge.car.micom.can", "SetDATCInitialRequest", NULL, NULL, 0, &s1);
+    if (rc1 == 0) (void)dbus_wait_reply(sys_bus, s1, 1500, NULL);
+    int rc2 = dbus_send_call(sys_bus, "com.lge.car.micom", "/Can",
+                             "com.lge.car.micom.can", "SetUSMInitialRequest", NULL, NULL, 0, &s2);
+    if (rc2 == 0) (void)dbus_wait_reply(sys_bus, s2, 1500, NULL);
+    return (rc1 == 0 || rc2 == 0) ? 0 : (rc1 != 0 ? rc1 : rc2);
+}
+
+static int micom_send_can_11(DbusConn *sys_bus, const uint8_t frame[11]) {
+    /* Closed safety whitelist: ONLY 0x04A2 (SHVU seat heat) and 0x04CA (steering wheel heat) */
+    uint16_t id = (uint16_t)(((uint16_t)frame[0] << 8) | frame[1]);
+    if (frame[2] != 8) return -EPERM;
+    if (id != 0x04A2u && id != 0x04CAu) return -EPERM;
+
+    uint8_t body[15];
+    put_u32_le(body, 11);
+    memcpy(body + 4, frame, 11);
+    uint32_t ser = 0;
+    int rc = dbus_send_call(sys_bus, "com.lge.car.micom", "/Can",
+                            "com.lge.car.micom.can", "SetCANMicomRecv", "ay", body, sizeof(body), &ser);
+    if (rc != 0) return rc;
+    return dbus_wait_reply(sys_bus, ser, 2000, NULL);
+}
+
+/* ============================================================================
+ * Live SocketCAN Readback + Mock Readback
+ * ============================================================================ */
+
+static void fill_mock_snapshot(CanSnapshot *snap, DoorTracker *dt, int64_t now_ms) {
+    memset(snap, 0, sizeof(*snap));
+    double mock_t = 2.5;
+    const char *env_t = getenv("IONIQAPP_MOCK_TEMP_C");
+    if (env_t && *env_t) mock_t = strtod(env_t, NULL);
+    snap->has_31c = 1;
+    snap->temp_31c = mock_t;
+    snap->saw_3dhigh = 1;
+    snap->frames_total = 16;
+
+    for (int i = 0; i < NUM_SEATS; i++) {
+        snap->seat_seen[i] = 1;
+        snap->seat_opt[i] = (i < 2) ? 6 : 2; /* Front 3-step heat+vent, Rear 3-step heat */
+        snap->seat_state[i] = 2;             /* Off */
+    }
+    snap->wheel_seen = 1;
+    snap->wheel_on = 0;
+    can_snapshot_finalize(snap);
+
+    if (dt) {
+        const char *env_d = getenv("IONIQAPP_MOCK_DOORS");
+        uint8_t dmask = env_d && *env_d ? (uint8_t)strtoul(env_d, NULL, 0) : 0x30u;
+        door_tracker_on_carif(dt, dmask, now_ms, 0);
+    }
+}
+
+static int read_live_can_snapshot(CanSnapshot *snap, int max_ms) {
+    memset(snap, 0, sizeof(*snap));
+#ifdef __linux__
+    int s = socket(PF_CAN, SOCK_RAW, CAN_RAW);
+    if (s < 0) return -errno;
+    int fl = fcntl(s, F_GETFD, 0);
+    if (fl >= 0) fcntl(s, F_SETFD, fl | FD_CLOEXEC);
+
+    struct sockaddr_can addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.can_family = AF_CAN;
+    addr.can_ifindex = 0; /* Any CAN interface (can0, can1, can2) */
+    if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        int e = -errno;
+        close(s);
+        return e;
+    }
+
+    int64_t start = monotonic_ms();
+    int64_t deadline = start + max_ms;
+    while (!g_stop_flag) {
+        int64_t now = monotonic_ms();
+        int64_t rem = deadline - now;
+        if (rem <= 0) break;
+
+        /* Early exit after >= 400ms once outside temp + front seats + wheel are all observed */
+        if ((now - start) >= 400 &&
+            (snap->has_31c || snap->has_226) &&
+            snap->seat_seen[ZONE_DRV] && snap->seat_seen[ZONE_PAS] &&
+            snap->wheel_seen) {
+            break;
+        }
+
+        struct pollfd pfd;
+        pfd.fd = s;
+        pfd.events = POLLIN;
+        int prc = poll(&pfd, 1, (int)(rem > 100 ? 100 : rem));
+        if (prc < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (prc == 0) continue;
+
+        struct can_frame cf;
+        ssize_t n = read(s, &cf, sizeof(cf));
+        if (n == (ssize_t)sizeof(cf)) {
+            if (cf.can_id & (CAN_RTR_FLAG | CAN_ERR_FLAG)) continue;
+            int is_eff = (cf.can_id & CAN_EFF_FLAG) ? 1 : 0;
+            uint8_t dlc = cf.can_dlc <= 8 ? cf.can_dlc : 8;
+            parse_can_frame(cf.can_id, is_eff, dlc, cf.data, snap);
+        }
+    }
+    close(s);
+    can_snapshot_finalize(snap);
+    return 0;
+#else
+    (void)max_ms;
+    return -ENOSYS;
+#endif
+}
+
+/* ============================================================================
+ * Core Evaluation & Execution Pass
+ * ============================================================================ */
+
+static const char *const kZoneShort[NUM_SEATS] = { "Drv", "Pas", "RL", "RR" };
+
+static int run_autoheat_pass(DbusConn *sys_bus_opt, const AutoHeatConfig *cfg,
+                             DoorTracker *dt, const char *reason, int is_manual_test,
+                             int zone_done[NUM_SEATS], int *wheel_done,
+                             char *summary_out, size_t summary_cap) {
+    int64_t now = monotonic_ms();
+    int mock = is_mock_mode();
+    CanSnapshot snap;
+    DbusConn local_bus;
+    dbus_conn_init(&local_bus);
+    DbusConn *bus = sys_bus_opt;
+
+    if (!mock) {
+        if (!bus || bus->fd < 0) {
+            int brc = dbus_connect_system(&local_bus);
+            if (brc != 0) {
+                snprintf(summary_out, summary_cap, "err:dbus(%d)", brc);
+                log_msg("ABORT [%s]: system D-Bus connect failed (%d)", reason, brc);
+                write_last_event("D-Bus unavailable");
+                return 1;
+            }
+            bus = &local_bus;
+        }
+        (void)micom_prime_initial(bus);
+        sleep_ms(250);
+        int crc = read_live_can_snapshot(&snap, 1400);
+        if (crc != 0) {
+            snprintf(summary_out, summary_cap, "err:can(%d)", crc);
+            log_msg("ABORT [%s]: SocketCAN read failed (%d)", reason, crc);
+            write_last_event("CAN unavailable");
+            dbus_conn_close(&local_bus);
+            return 1;
+        }
+    } else {
+        fill_mock_snapshot(&snap, dt, now);
+    }
+
+    if (!mock && (detect_oem_2d_proc() || (snap.saw_2d && !snap.saw_3dhigh))) {
+        snprintf(summary_out, summary_cap, "skip:2d_platform");
+        log_msg("SKIP [%s]: 2D CAN platform detected (3DHigh 0x04A2/0x04CA refused)", reason);
+        write_last_event("2D platform unsupported");
+        dbus_conn_close(&local_bus);
+        return 0;
+    }
+
+    if (!snap.has_temp) {
+        snprintf(summary_out, summary_cap, "skip:no_outside_temp");
+        log_msg("SKIP [%s]: no valid outside temperature on 0x31C/0x226 (frames=%d)", reason, snap.frames_total);
+        write_last_event("no outside temp");
+        dbus_conn_close(&local_bus);
+        return 0;
+    }
+
+    if (!config_any_enabled(cfg)) {
+        snprintf(summary_out, summary_cap, "%.1f C · all Off", snap.temp_c);
+        log_msg("PROBE [%s]: temp=%.1f C (all zones Off)", reason, snap.temp_c);
+        write_last_event(summary_out);
+        dbus_conn_close(&local_bus);
+        return 0;
+    }
+
+    int seat_lvl = desired_seat_level(snap.temp_c, cfg);
+    int want_wheel = (cfg->wheel_mode == MODE_AUTO && !(*wheel_done) && snap.temp_c < (double)cfg->t_wheel) ? 1 : 0;
+
+    uint8_t target_seat_state[NUM_SEATS] = {0, 0, 0, 0};
+    int seat_sent[NUM_SEATS] = {0, 0, 0, 0};
+    int wheel_sent = 0;
+    char actions[192] = "";
+    size_t apos = 0;
+
+    for (int z = 0; z < NUM_SEATS; z++) {
+        ZoneMode zm = cfg->seat_mode[z];
+        if (zm == MODE_OFF || zone_done[z]) continue;
+
+        if (zm == MODE_DOOR) {
+            if (!dt || !door_zone_is_boarded(dt, z, now)) {
+                log_msg("ZONE %s [%s]: door not opened for this trip -> keeping off", kZoneShort[z], reason);
+                continue;
+            }
+        }
+
+        /* From here, this zone was eligible to be evaluated (auto / always / boarded door) */
+        if (seat_lvl <= 0) {
+            zone_done[z] = 1;
+            continue;
+        }
+        if (!snap.seat_seen[z]) {
+            log_msg("ZONE %s [%s]: SHVU frame not present on CAN -> skipped", kZoneShort[z], reason);
+            zone_done[z] = 1;
+            continue;
+        }
+        uint8_t tgt = seat_target_can_state(seat_lvl, snap.seat_opt[z]);
+        if (tgt == 0) {
+            log_msg("ZONE %s [%s]: seat option %u has no heater -> skipped", kZoneShort[z], reason, snap.seat_opt[z]);
+            zone_done[z] = 1;
+            continue;
+        }
+        if (snap.seat_state[z] != 2) {
+            log_msg("ZONE %s [%s]: already active (state=%u != 2) -> preserving existing state",
+                    kZoneShort[z], reason, snap.seat_state[z]);
+            zone_done[z] = 1;
+            continue;
+        }
+
+        uint8_t f_press[11], f_rel[11];
+        if (build_seat_4a2_frames(z, tgt, f_press, f_rel) == 0) {
+            int rc1 = 0, rc2 = 0;
+            if (!mock) {
+                rc1 = micom_send_can_11(bus, f_press);
+                sleep_ms(120);
+                rc2 = micom_send_can_11(bus, f_rel);
+                sleep_ms(200);
+            }
+            if (rc1 == 0 && rc2 == 0) {
+                target_seat_state[z] = tgt;
+                seat_sent[z] = 1;
+                zone_done[z] = 1;
+                int disp_lvl = (tgt == 6) ? 1 : ((tgt == 7) ? 2 : (seat_heat_steps(snap.seat_opt[z]) == 2 ? 2 : 3));
+                apos += (size_t)snprintf(actions + apos, sizeof(actions) - apos, "%s%s L%d",
+                                         apos > 0 ? ", " : "", kZoneShort[z], disp_lvl);
+                log_msg("TX %s [%s]: temp=%.1f C opt=%u -> 0x04A2 state=%u (L%d) OK",
+                        kZoneShort[z], reason, snap.temp_c, snap.seat_opt[z], tgt, disp_lvl);
+            } else {
+                log_msg("WARN %s [%s]: SetCANMicomRecv 0x04A2 failed (%d/%d)", kZoneShort[z], reason, rc1, rc2);
+            }
+        }
+    }
+
+    if (cfg->wheel_mode == MODE_AUTO && !(*wheel_done)) {
+        if (!want_wheel) {
+            *wheel_done = 1;
+        } else if (!snap.wheel_seen) {
+            log_msg("WHEEL [%s]: 0x418 not present on CAN -> skipped", reason);
+            *wheel_done = 1;
+        } else if (snap.wheel_on) {
+            log_msg("WHEEL [%s]: already ON (0x418 d1&0x04) -> preserving", reason);
+            *wheel_done = 1;
+        } else {
+            uint8_t w_press[11], w_rel[11];
+            build_wheel_4ca_frames(w_press, w_rel);
+            int rc1 = 0, rc2 = 0;
+            if (!mock) {
+                rc1 = micom_send_can_11(bus, w_press);
+                sleep_ms(300);
+                rc2 = micom_send_can_11(bus, w_rel);
+            }
+            if (rc1 == 0 && rc2 == 0) {
+                wheel_sent = 1;
+                *wheel_done = 1;
+                apos += (size_t)snprintf(actions + apos, sizeof(actions) - apos, "%sWhl ON",
+                                         apos > 0 ? ", " : "");
+                log_msg("TX WHEEL [%s]: temp=%.1f C -> 0x04CA 7F/3F OK", reason, snap.temp_c);
+            } else {
+                log_msg("WARN WHEEL [%s]: SetCANMicomRecv 0x04CA failed (%d/%d)", reason, rc1, rc2);
+            }
+        }
+    }
+
+    /* Single bounded ACK check + at most 1 retry if an ECU was still waking at IGN + 5s */
+    int any_sent = wheel_sent || seat_sent[0] || seat_sent[1] || seat_sent[2] || seat_sent[3];
+    if (!mock && any_sent && !is_manual_test && !g_stop_flag) {
+        sleep_ms(850);
+        CanSnapshot ack;
+        if (read_live_can_snapshot(&ack, 600) == 0) {
+            for (int z = 0; z < NUM_SEATS; z++) {
+                if (seat_sent[z] && ack.seat_seen[z] && ack.seat_state[z] == 2) {
+                    uint8_t fp[11], fr[11];
+                    if (build_seat_4a2_frames(z, target_seat_state[z], fp, fr) == 0) {
+                        log_msg("RETRY %s [%s]: still Off on SHVU readback -> 1 bounded retry", kZoneShort[z], reason);
+                        (void)micom_send_can_11(bus, fp);
+                        sleep_ms(120);
+                        (void)micom_send_can_11(bus, fr);
+                        sleep_ms(200);
+                    }
+                }
+            }
+            if (wheel_sent && ack.wheel_seen && !ack.wheel_on) {
+                uint8_t wp[11], wr[11];
+                build_wheel_4ca_frames(wp, wr);
+                log_msg("RETRY WHEEL [%s]: still Off on 0x418 -> 1 bounded retry", reason);
+                (void)micom_send_can_11(bus, wp);
+                sleep_ms(300);
+                (void)micom_send_can_11(bus, wr);
+            }
+        }
+    }
+
+    if (apos > 0) {
+        snprintf(summary_out, summary_cap, "%.1f C: %s", snap.temp_c, actions);
+    } else if (seat_lvl <= 0 && !want_wheel) {
+        snprintf(summary_out, summary_cap, "%.1f C: warm (off)", snap.temp_c);
+        log_msg("SKIP [%s]: temp=%.1f C >= thresholds (no heating needed)", reason, snap.temp_c);
+    } else {
+        snprintf(summary_out, summary_cap, "%.1f C: no off/boarded zone", snap.temp_c);
+    }
+
+    write_last_event(summary_out);
+    dbus_conn_close(&local_bus);
+    return 0;
+}
+
+/* ============================================================================
+ * Probe & Event-Driven Daemon (`watch`)
+ * ============================================================================ */
+
+static int cmd_probe(void) {
+    CanSnapshot snap;
+    if (is_mock_mode()) {
+        fill_mock_snapshot(&snap, NULL, monotonic_ms());
+    } else {
+        DbusConn sys_bus;
+        dbus_conn_init(&sys_bus);
+        if (dbus_connect_system(&sys_bus) == 0) {
+            (void)micom_prime_initial(&sys_bus);
+            sleep_ms(250);
+            dbus_conn_close(&sys_bus);
+        }
+        int rc = read_live_can_snapshot(&snap, 1400);
+        if (rc != 0) {
+            printf("{\"ok\":false,\"error\":\"can_open_failed\",\"rc\":%d}\n", rc);
+            return 1;
+        }
+    }
+    const char *plat = (detect_oem_2d_proc() || (snap.saw_2d && !snap.saw_3dhigh))
+                       ? "2d" : (snap.saw_3dhigh ? "3dhigh" : "unknown");
+    printf("{\"ok\":true,\"has_temp\":%s,\"temp_c\":%.1f,\"platform\":\"%s\",\"frames\":%d,"
+           "\"wheel\":{\"seen\":%s,\"on\":%s},\"seats\":[",
+           snap.has_temp ? "true" : "false", snap.temp_c, plat, snap.frames_total,
+           snap.wheel_seen ? "true" : "false", snap.wheel_on ? "true" : "false");
+    for (int i = 0; i < NUM_SEATS; i++) {
+        printf("%s{\"zone\":\"%s\",\"seen\":%s,\"opt\":%u,\"steps\":%d,\"state\":%u}",
+               i > 0 ? "," : "", kZoneShort[i], snap.seat_seen[i] ? "true" : "false",
+               snap.seat_opt[i], seat_heat_steps(snap.seat_opt[i]), snap.seat_state[i]);
+    }
+    printf("]}\n");
+    return 0;
+}
+
+static int cmd_trigger(const char *reason) {
+    AutoHeatConfig cfg;
+    config_load(&cfg);
+    DoorTracker dt;
+    door_tracker_init(&dt);
+    /* For manual UI Test, treat `door` zones as boarded unless IONIQAPP_MOCK_DOORS overrides */
+    if (!is_mock_mode()) {
+        dt.cur_open_mask = 0x0Fu;
+    }
+    int zone_done[NUM_SEATS] = {0, 0, 0, 0};
+    int wheel_done = 0;
+    char summary[256] = "";
+    int rc = run_autoheat_pass(NULL, &cfg, &dt, reason ? reason : "manual_test", 1,
+                               zone_done, &wheel_done, summary, sizeof(summary));
+    printf("%s\n", summary[0] ? summary : "err");
+    return rc;
+}
+
+static void write_pidfile(char *out_path, size_t cap) {
+    snprintf(out_path, cap, "%s/autoheat.pgid", run_dir());
+    FILE *fp = fopen(out_path, "w");
+    if (fp) {
+        fprintf(fp, "%d\n", (int)getpid());
+        fclose(fp);
+        chmod(out_path, 0644);
+        smack_floor(out_path);
+    }
+}
+
+static int cmd_watch(void) {
+    (void)setpgid(0, 0);
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_term_sig;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    sa.sa_handler = on_hup_sig;
+    sigaction(SIGHUP, &sa, NULL);
+    signal(SIGPIPE, SIG_IGN);
+
+    AutoHeatConfig cfg;
+    config_load(&cfg);
+    if (!config_any_enabled(&cfg)) {
+        return 0;
+    }
+
+    char pgf[PATH_MAX];
+    write_pidfile(pgf, sizeof(pgf));
+    log_msg("==== autoheat watcher started (pid=%d drv=%s wheel=%s pas=%s rl=%s rr=%s T=%d/%d/%d W=%d) ====",
+            (int)getpid(),
+            mode_to_str(cfg.seat_mode[ZONE_DRV]), mode_to_str(cfg.wheel_mode),
+            mode_to_str(cfg.seat_mode[ZONE_PAS]), mode_to_str(cfg.seat_mode[ZONE_RL]),
+            mode_to_str(cfg.seat_mode[ZONE_RR]),
+            cfg.t_lvl1, cfg.t_lvl2, cfg.t_lvl3, cfg.t_wheel);
+
+    if (is_mock_mode()) {
+        DoorTracker mdt;
+        door_tracker_init(&mdt);
+        int zd[NUM_SEATS] = {0, 0, 0, 0}, wd = 0;
+        char sum[256] = "";
+        (void)run_autoheat_pass(NULL, &cfg, &mdt, "mock_boot", 0, zd, &wd, sum, sizeof(sum));
+        while (!g_stop_flag) {
+            if (g_reload_flag) {
+                g_reload_flag = 0;
+                config_load(&cfg);
+                if (!config_any_enabled(&cfg)) break;
+            }
+            sleep_ms(1000);
+        }
+        unlink(pgf);
+        return 0;
+    }
+
+    DbusConn sys_bus, sess_bus;
+    dbus_conn_init(&sys_bus);
+    dbus_conn_init(&sess_bus);
+
+    DoorTracker dt;
+    door_tracker_init(&dt);
+
+    int ign_on = 0;
+    int synced_initial_ign = 0;
+    int64_t ign_on_ms = 0;
+    int64_t eval_due_ms = 0;
+    const char *eval_reason = "ign_on";
+    int initial_pass_done = 0;
+    int zone_done[NUM_SEATS] = {0, 0, 0, 0};
+    int wheel_done = 0;
+    int64_t last_sess_try_ms = 0;
+
+    while (!g_stop_flag) {
+        if (g_reload_flag) {
+            g_reload_flag = 0;
+            config_load(&cfg);
+            log_msg("reloaded autoheat.conf (drv=%s wheel=%s pas=%s rl=%s rr=%s T=%d/%d/%d W=%d)",
+                    mode_to_str(cfg.seat_mode[ZONE_DRV]), mode_to_str(cfg.wheel_mode),
+                    mode_to_str(cfg.seat_mode[ZONE_PAS]), mode_to_str(cfg.seat_mode[ZONE_RL]),
+                    mode_to_str(cfg.seat_mode[ZONE_RR]),
+                    cfg.t_lvl1, cfg.t_lvl2, cfg.t_lvl3, cfg.t_wheel);
+            if (!config_any_enabled(&cfg)) break;
+        }
+
+        int64_t now = monotonic_ms();
+
+        if (sys_bus.fd < 0) {
+            if (dbus_connect_system(&sys_bus) == 0) {
+                (void)dbus_add_match(&sys_bus, "type='signal',interface='com.lge.car.micom.tmu'");
+            } else {
+                sleep_ms(2000);
+                continue;
+            }
+        }
+
+        if (sess_bus.fd < 0 && (last_sess_try_ms == 0 || (now - last_sess_try_ms) >= 3000)) {
+            last_sess_try_ms = now;
+            if (dbus_connect_session(&sess_bus) == 0) {
+                (void)dbus_add_match(&sess_bus,
+                    "type='signal',interface='com.lge.avn.appmanager.info',member='ign_status'");
+                if (!synced_initial_ign) {
+                    int q = dbus_query_session_ign(&sess_bus);
+                    if (q >= 0) {
+                        synced_initial_ign = 1;
+                        if (q == 1 && !ign_on) {
+                            ign_on = 1;
+                            ign_on_ms = now;
+                            initial_pass_done = 0;
+                            memset(zone_done, 0, sizeof(zone_done));
+                            wheel_done = 0;
+                            eval_due_ms = now + IGN_SETTLE_MS;
+                            eval_reason = "boot_ign_on";
+                            log_msg("initial ask_ign_status=1 -> scheduling auto-heat in %lld ms",
+                                    (long long)IGN_SETTLE_MS);
+                        }
+                    }
+                }
+            }
+        }
+
+        now = monotonic_ms();
+        if (eval_due_ms > 0 && now >= eval_due_ms) {
+            eval_due_ms = 0;
+            if (ign_on) {
+                config_load(&cfg);
+                if (!config_any_enabled(&cfg)) break;
+                char sum[256] = "";
+                (void)run_autoheat_pass(&sys_bus, &cfg, &dt, eval_reason, 0,
+                                        zone_done, &wheel_done, sum, sizeof(sum));
+                initial_pass_done = 1;
+            }
+            continue;
+        }
+
+        int timeout_ms = (sess_bus.fd < 0) ? 3000 : -1;
+        if (eval_due_ms > 0) {
+            int64_t rem = eval_due_ms - now;
+            if (rem < 0) rem = 0;
+            if (timeout_ms < 0 || rem < timeout_ms) timeout_ms = (int)rem;
+        }
+
+        struct pollfd pfds[2];
+        int nfds = 0;
+        pfds[nfds].fd = sys_bus.fd;
+        pfds[nfds].events = POLLIN;
+        nfds++;
+        if (sess_bus.fd >= 0) {
+            pfds[nfds].fd = sess_bus.fd;
+            pfds[nfds].events = POLLIN;
+            nfds++;
+        }
+
+        int prc = poll(pfds, (nfds_t)nfds, timeout_ms);
+        if (prc < 0) {
+            if (errno == EINTR) continue;
+            sleep_ms(500);
+            continue;
+        }
+        if (prc == 0) continue;
+
+        now = monotonic_ms();
+
+        /* Drain System D-Bus signals (0x8340 power & 0x834B per-door CAR_IF) */
+        if (pfds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+            if (dbus_fill_once(&sys_bus, 0) < 0) {
+                dbus_conn_close(&sys_bus);
+            } else {
+                for (;;) {
+                    DbusMsgView mv;
+                    ssize_t mlen = dbus_peek_msg(&sys_bus, &mv);
+                    if (mlen < 0) { dbus_conn_close(&sys_bus); break; }
+                    if (mlen == 0) break;
+
+                    if (mv.msg_type == 4 && strcmp(mv.interface_name, "com.lge.car.micom.tmu") == 0 &&
+                        strcmp(mv.signature, "ay") == 0 && mv.body_len >= 5) {
+                        uint32_t alen = get_u32_le(mv.body);
+                        if (alen >= 1 && 4u + alen <= mv.body_len) {
+                            uint8_t b0 = mv.body[4];
+                            if (strcmp(mv.member_name, "NotifyTMUPowerConditionEvent") == 0) {
+                                int new_ign = (b0 >> 1) & 1;
+                                synced_initial_ign = 1;
+                                if (new_ign != ign_on) {
+                                    ign_on = new_ign;
+                                    door_tracker_on_ign_edge(&dt, ign_on, now);
+                                    if (ign_on) {
+                                        ign_on_ms = now;
+                                        initial_pass_done = 0;
+                                        memset(zone_done, 0, sizeof(zone_done));
+                                        wheel_done = 0;
+                                        eval_due_ms = now + IGN_SETTLE_MS;
+                                        eval_reason = "ign_on";
+                                        log_msg("MICOM 0x8340 IGN 0 -> 1 (open=0x%X) -> scheduling auto-heat in 5s",
+                                                dt.cur_open_mask);
+                                    } else {
+                                        eval_due_ms = 0;
+                                        initial_pass_done = 0;
+                                        log_msg("MICOM 0x8340 IGN 1 -> 0 -> disarmed & armed for next ignition");
+                                    }
+                                }
+                            } else if (strcmp(mv.member_name, "NotifyTMUBCANCARIFEvent") == 0) {
+                                int live_new = door_tracker_on_carif(&dt, b0, now, ign_on);
+                                if (ign_on && initial_pass_done && live_new != 0 &&
+                                    (now - ign_on_ms) <= BOARDING_WINDOW_MS) {
+                                    int need_board_eval = 0;
+                                    for (int z = ZONE_PAS; z < NUM_SEATS; z++) {
+                                        if ((live_new & (1 << z)) &&
+                                            cfg.seat_mode[z] == MODE_DOOR &&
+                                            !zone_done[z]) {
+                                            need_board_eval = 1;
+                                        }
+                                    }
+                                    if (need_board_eval && eval_due_ms == 0) {
+                                        eval_due_ms = now + BOARDING_SETTLE_MS;
+                                        eval_reason = "door_boarded";
+                                        log_msg("post-ignition door opened (mask=0x%X) within 60s window -> evaluating in 1.5s",
+                                                live_new);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    dbus_consume_msg(&sys_bus, (size_t)mlen);
+                }
+            }
+        }
+
+        /* Drain Session D-Bus signals (ApplicationManager ign_status) */
+        if (nfds > 1 && (pfds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
+            if (dbus_fill_once(&sess_bus, 0) < 0) {
+                dbus_conn_close(&sess_bus);
+            } else {
+                for (;;) {
+                    DbusMsgView mv;
+                    ssize_t mlen = dbus_peek_msg(&sess_bus, &mv);
+                    if (mlen < 0) { dbus_conn_close(&sess_bus); break; }
+                    if (mlen == 0) break;
+
+                    if (mv.msg_type == 4 &&
+                        strcmp(mv.interface_name, "com.lge.avn.appmanager.info") == 0 &&
+                        strcmp(mv.member_name, "ign_status") == 0 &&
+                        mv.body_len >= 4) {
+                        int32_t v = (int32_t)get_u32_le(mv.body);
+                        if (v == 0 || v == 1) {
+                            synced_initial_ign = 1;
+                            if (v != ign_on) {
+                                ign_on = (int)v;
+                                door_tracker_on_ign_edge(&dt, ign_on, now);
+                                if (ign_on) {
+                                    ign_on_ms = now;
+                                    initial_pass_done = 0;
+                                    memset(zone_done, 0, sizeof(zone_done));
+                                    wheel_done = 0;
+                                    eval_due_ms = now + IGN_SETTLE_MS;
+                                    eval_reason = "ign_status";
+                                    log_msg("Session ign_status 0 -> 1 -> scheduling auto-heat in 5s");
+                                } else {
+                                    eval_due_ms = 0;
+                                    initial_pass_done = 0;
+                                    log_msg("Session ign_status 1 -> 0 -> armed for next ignition");
+                                }
+                            }
+                        }
+                    }
+                    dbus_consume_msg(&sess_bus, (size_t)mlen);
+                }
+            }
+        }
+    }
+
+    dbus_conn_close(&sys_bus);
+    dbus_conn_close(&sess_bus);
+    unlink(pgf);
+    log_msg("watcher stopped cleanly");
+    return 0;
+}
+
+/* ============================================================================
+ * Built-In Deterministic Self-Test (`--selftest`)
+ * ============================================================================ */
+
+#define CHECK(cond, msg) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "SELFTEST FAIL (%s:%d): %s\n", __FILE__, __LINE__, msg); \
+        return 1; \
+    } \
+} while (0)
+
+static int run_selftest(void) {
+    /* 1. Config parsing & monotonic threshold clamping (t_lvl3 <= t_lvl2 <= t_lvl1) */
+    AutoHeatConfig cfg;
+    config_parse_text(&cfg, "drv=auto\nwheel=auto\npas=door\nrl=always\nrr=off\nt_lvl1=8\nt_lvl2=12\nt_lvl3=15\nt_wheel=9\n");
+    CHECK(cfg.seat_mode[ZONE_DRV] == MODE_AUTO, "drv=auto");
+    CHECK(cfg.wheel_mode == MODE_AUTO, "wheel=auto");
+    CHECK(cfg.seat_mode[ZONE_PAS] == MODE_DOOR, "pas=door");
+    CHECK(cfg.seat_mode[ZONE_RL] == MODE_ALWAYS, "rl=always");
+    CHECK(cfg.seat_mode[ZONE_RR] == MODE_OFF, "rr=off");
+    CHECK(cfg.t_lvl1 == 8 && cfg.t_lvl2 == 8 && cfg.t_lvl3 == 8, "threshold ordering clamp");
+    CHECK(cfg.t_wheel == 9, "t_wheel=9");
+
+    config_parse_text(&cfg, "drv=auto\nt_lvl1=10\nt_lvl2=5\nt_lvl3=0\nt_wheel=10\n");
+    CHECK(desired_seat_level(10.0, &cfg) == 0, "10.0 C -> off");
+    CHECK(desired_seat_level(9.5, &cfg) == 1, "9.5 C -> L1");
+    CHECK(desired_seat_level(5.0, &cfg) == 1, "5.0 C -> L1");
+    CHECK(desired_seat_level(4.5, &cfg) == 2, "4.5 C -> L2");
+    CHECK(desired_seat_level(0.0, &cfg) == 2, "0.0 C -> L2");
+    CHECK(desired_seat_level(-0.5, &cfg) == 3, "-0.5 C -> L3");
+
+    /* 2. 2-step vs 3-step vs vent-only seat option mapping */
+    CHECK(seat_target_can_state(2, 0) == 0, "opt 0 has no heater");
+    CHECK(seat_target_can_state(2, 3) == 0, "opt 3 vent-only has no heater");
+    CHECK(seat_target_can_state(2, 4) == 0, "opt 4 vent-only has no heater");
+    CHECK(seat_target_can_state(1, 1) == 6, "2-step L1 -> 6");
+    CHECK(seat_target_can_state(2, 1) == 8, "2-step L2 -> 8 (High)");
+    CHECK(seat_target_can_state(3, 5) == 8, "2-step heat+vent L3 -> 8");
+    CHECK(seat_target_can_state(1, 6) == 6, "3-step L1 -> 6");
+    CHECK(seat_target_can_state(2, 6) == 7, "3-step L2 -> 7");
+    CHECK(seat_target_can_state(3, 2) == 8, "3-step L3 -> 8");
+
+    /* 3. Exact 0x04A2 (all 4 seats) and 0x04CA (wheel) frame bytes vs AppHomeScreen */
+    uint8_t fp[11], fr[11];
+    const uint8_t want_rel[11] = { 0x04, 0xA2, 0x08, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+    CHECK(build_seat_4a2_frames(ZONE_DRV, 7, fp, fr) == 0, "drv 4a2");
+    CHECK(fp[0] == 0x04 && fp[1] == 0xA2 && fp[2] == 0x08 && fp[7] == 0x7F && fp[8] == 0xFF, "drv d4=0x7F");
+    CHECK(memcmp(fr, want_rel, 11) == 0, "4a2 release all FF");
+
+    CHECK(build_seat_4a2_frames(ZONE_PAS, 6, fp, fr) == 0, "pas 4a2");
+    CHECK(fp[7] == 0xF6 && fp[8] == 0xFF, "pas d4=0xF6");
+
+    CHECK(build_seat_4a2_frames(ZONE_RL, 8, fp, fr) == 0, "rl 4a2");
+    CHECK(fp[7] == 0xFF && fp[8] == 0x8F, "rl d5=0x8F");
+
+    CHECK(build_seat_4a2_frames(ZONE_RR, 7, fp, fr) == 0, "rr 4a2");
+    CHECK(fp[7] == 0xFF && fp[8] == 0xF7, "rr d5=0xF7");
+
+    build_wheel_4ca_frames(fp, fr);
+    CHECK(fp[0] == 0x04 && fp[1] == 0xCA && fp[2] == 0x08 && fp[9] == 0x7F, "wheel press 04 CA .. 7F FF");
+    CHECK(fr[0] == 0x04 && fr[1] == 0xCA && fr[2] == 0x08 && fr[9] == 0x3F, "wheel rel 04 CA .. 3F FF");
+
+    /* 4. Outside temperature decoding & uninitialized -40 C rejection */
+    CanSnapshot s;
+    memset(&s, 0, sizeof(s));
+    uint8_t zero8[8] = {0};
+    parse_can_frame(0x31Cu, 0, 8, zero8, &s); /* d[0]=0 invalid */
+    parse_can_frame(0x226u, 0, 8, zero8, &s); /* d[3]=0 uninitialized -40 C */
+    can_snapshot_finalize(&s);
+    CHECK(!s.has_temp, "reject uninitialized 0x00 (-40 C)");
+
+    uint8_t d31c_m40[8] = { 2, 0, 0, 0, 0, 0, 0, 0 };
+    parse_can_frame(0x31Cu, 0, 8, d31c_m40, &s);
+    can_snapshot_finalize(&s);
+    CHECK(!s.has_temp, "reject unconfirmed d[0]=2 (-40 C) without 0x226 confirmation");
+
+    uint8_t d31c_ok[8] = { 89, 0, 0, 0, 0, 0, 0, 0 }; /* 89*0.5 - 41 = 3.5 C */
+    parse_can_frame(0x0C431A02u, 1, 8, d31c_ok, &s);
+    uint8_t shvu_drv[8] = { (uint8_t)((2u << 3) | 6u), 0 }; /* state=2 Off, opt=6 */
+    uint8_t icu_418[8] = { 0, 0x04, 0 };                    /* wheel ON */
+    parse_can_frame(0x496u, 0, 8, shvu_drv, &s);
+    parse_can_frame(0x418u, 0, 8, icu_418, &s);
+    can_snapshot_finalize(&s);
+    CHECK(s.has_temp && fabs(s.temp_c - 3.5) < 0.01, "29-bit 0x0C431A02 -> 3.5 C");
+    CHECK(s.seat_seen[ZONE_DRV] && s.seat_opt[ZONE_DRV] == 6 && s.seat_state[ZONE_DRV] == 2, "0x496 decode");
+    CHECK(s.wheel_seen && s.wheel_on == 1, "0x418 wheel ON decode");
+
+    /* 5. Door boarding, lock-reset, 90s exit cooldown, and 60s post-ignition window */
+    DoorTracker dt;
+    door_tracker_init(&dt);
+    /* Driver & Passenger board at t=10s, then car is locked (b0=0x00) at t=15s -> wiped! */
+    (void)door_tracker_on_carif(&dt, 0x33u, 10000, 0);
+    CHECK(door_zone_is_boarded(&dt, ZONE_PAS, 12000) == 1, "pas boarded pre-lock");
+    (void)door_tracker_on_carif(&dt, 0x00u, 15000, 0);
+    CHECK(door_zone_is_boarded(&dt, ZONE_PAS, 16000) == 0, "all-locked b0=0x00 clears prior doors");
+
+    /* Next morning t=100s: unlock all (0x0F), only Driver opens door (0x1F -> 0x0F) */
+    (void)door_tracker_on_carif(&dt, 0x0Fu, 100000, 0);
+    (void)door_tracker_on_carif(&dt, 0x1Fu, 101000, 0);
+    (void)door_tracker_on_carif(&dt, 0x0Fu, 104000, 0);
+    CHECK(door_zone_is_boarded(&dt, ZONE_DRV, 110000) == 1, "driver boarded");
+    CHECK(door_zone_is_boarded(&dt, ZONE_PAS, 110000) == 0, "passenger NOT boarded");
+
+    /* IGN ON at t=110s; Rear Left passenger opens door at t=125s -> live_new bit ZONE_RL */
+    door_tracker_on_ign_edge(&dt, 1, 110000);
+    int lnew = door_tracker_on_carif(&dt, 0x4Fu, 125000, 1);
+    CHECK((lnew & (1 << ZONE_RL)) != 0, "late boarding RL detected");
+    CHECK(door_zone_is_boarded(&dt, ZONE_RL, 126500) == 1, "RL marked boarded");
+
+    /* End of trip: IGN OFF at t=500s, passenger opens door at t=510s to exit without locking */
+    (void)door_tracker_on_carif(&dt, 0x0Fu, 499000, 1);
+    door_tracker_on_ign_edge(&dt, 0, 500000);
+    (void)door_tracker_on_carif(&dt, 0x2Fu, 510000, 0); /* within 90s exit cooldown */
+    (void)door_tracker_on_carif(&dt, 0x0Fu, 515000, 0);
+    CHECK(door_zone_is_boarded(&dt, ZONE_PAS, 550000) == 0, "90s exit cooldown ignores passenger exit");
+
+    printf("SELFTEST OK\n");
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    const char *cmd = (argc > 1) ? argv[1] : "probe";
+    if (strcmp(cmd, "--selftest") == 0 || strcmp(cmd, "selftest") == 0) {
+        return run_selftest();
+    }
+    if (strcmp(cmd, "probe") == 0) {
+        return cmd_probe();
+    }
+    if (strcmp(cmd, "trigger") == 0) {
+        return cmd_trigger((argc > 2) ? argv[2] : "manual_test");
+    }
+    if (strcmp(cmd, "watch") == 0) {
+        return cmd_watch();
+    }
+    fprintf(stderr, "Usage: %s {watch|trigger [reason]|probe|--selftest}\n", argv[0]);
+    return 2;
+}

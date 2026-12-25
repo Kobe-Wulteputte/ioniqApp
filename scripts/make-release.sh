@@ -31,7 +31,7 @@ B="$D/build/release/ioniqapp"
 
 # Rebuild automatically if bundle is missing or older than any source file
 NEED_BUILD=0
-for req in "$B/bin/ioniqappd" "$B/bin/ioniqtermd" "$B/bin/ioniq-qmlpatch" "$B/bin/collect_logs.sh" "$B/payload.sh" "$B/SHA256SUMS"; do
+for req in "$B/bin/ioniqappd" "$B/bin/ioniqtermd" "$B/bin/ioniq-qmlpatch" "$B/bin/ioniq-autoheat" "$B/bin/ioniq-autoheat.sh" "$B/bin/collect_logs.sh" "$B/payload.sh" "$B/SHA256SUMS"; do
     [ -s "$req" ] || { NEED_BUILD=1; break; }
 done
 if [ "$NEED_BUILD" -eq 0 ]; then

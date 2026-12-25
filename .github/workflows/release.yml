@@ -35,12 +35,13 @@ jobs:
         run: |
           sh -n backend/collect_logs.sh backend/ioniq-lang.sh backend/ioniqapp-ctl.sh backend/ioniq-bootlogo.sh \
                 backend/ioniq-canlog.sh backend/ioniq-ota.sh backend/ioniq-popup.sh \
-                backend/ioniq-precond.sh backend/ioniq-rclimate.sh backend/ioniq-sli.sh backend/ioniq-starkey.sh \
-                backend/ioniq-vehicle.sh \
+                backend/ioniq-precond.sh backend/ioniq-rclimate.sh backend/ioniq-sli.sh backend/ioniq-autoheat.sh \
+                backend/ioniq-starkey.sh backend/ioniq-vehicle.sh \
                 systemd/ioniqapp-boot.sh deploy/payload.sh
           bash -n install.sh uninstall.sh scripts/make-release.sh deploy/make_usb.sh deploy/install_ssh.sh
           sh tests/redact.sh
           make release
+          ./build/ioniq-autoheat --selftest
           ./scripts/make-release.sh --zips-dir dist/zips
 
       - name: Verify zero-proprietary-QML, zero-0-byte & SHA256SUMS integrity inside USB zips
@@ -54,6 +55,8 @@ jobs:
           test -f "$TI/ioniqapp/bin/ioniqappd"
           test -f "$TI/ioniqapp/bin/ioniqtermd"
           test -f "$TI/ioniqapp/bin/ioniq-qmlpatch"
+          test -f "$TI/ioniqapp/bin/ioniq-autoheat"
+          test -f "$TI/ioniqapp/bin/ioniq-autoheat.sh"
           test -f "$TI/ioniqapp/bin/collect_logs.sh"
           test ! -d "$TI/ioniqapp/qml"
           test ! -f "$TI/SHA256SUMS"

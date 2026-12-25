@@ -462,6 +462,7 @@ redact_file() {
         "$RW_IQ/bin/ioniqappd" \
         "$RW_IQ/bin/ioniqtermd" \
         "$RW_IQ/bin/ioniq-qmlpatch" \
+        "$RW_IQ/bin/ioniq-autoheat" \
         "$RW_IQ/bin/ioniqapp-ctl.sh" \
         "$RW_IQ/bin/ioniqapp-boot.sh" \
         "$RW_IQ/ui/IoniqControlApp.qml" \
@@ -511,7 +512,7 @@ redact_file() {
     echo ""
 
     echo "== IONIQ Tools Feature Configuration =="
-    for cf in settings.conf boot_attempts skip_confirm fast_boot ota_block no_statusbar no_evpanel evpanel_slot vehicle_et panel.conf starkey_mode wheelkey_mode sli_mode rclimate_seats rclimate_extend rclimate_log boot_logo mock disabled; do
+    for cf in settings.conf boot_attempts skip_confirm fast_boot ota_block no_statusbar no_evpanel evpanel_slot vehicle_et panel.conf starkey_mode wheelkey_mode sli_mode autoheat.conf rclimate_seats rclimate_extend rclimate_log boot_logo mock disabled; do
         if [ -f "$RW_IQ/$cf" ]; then
             printf '%s=%s\n' "$cf" "$(tr '\n' ' ' < "$RW_IQ/$cf" 2>/dev/null)"
         fi
@@ -704,7 +705,7 @@ EOF
     append_section "IONIQAPP-INSTALL.log" "$STAGE/logs/IONIQAPP-INSTALL.log" 24576
     append_section "ioniqapp-boot.log" "$STAGE/logs/ioniqapp-boot.log" 32768
     append_section "ioniqapp.log (tail)" "$STAGE/logs/ioniqapp.log" 65536
-    for _af in ota-block.log precond.log remote-climate.log starkey.log sli.log bootlogo.log fast-boot.log popup.log can-log.log latest-can-capture-tail.txt usb-run.log; do
+    for _af in ota-block.log precond.log remote-climate.log starkey.log sli.log autoheat.log bootlogo.log fast-boot.log popup.log can-log.log latest-can-capture-tail.txt usb-run.log; do
         append_section "$_af" "$STAGE/logs/$_af" 20480
     done
     append_section "iap2-bridge-boot.log (coexisting CarPlay)" "$STAGE/logs/iap2-bridge-boot.log" 24576

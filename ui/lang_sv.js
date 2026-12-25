@@ -395,5 +395,21 @@ var strings = {
     "1x — single stock Bluelink cycle (10–15 min)": "1x — enkel Bluelink-originalcykel (10–15 min)",
     "2x cycles — auto-extends Bluelink climate once while locked": "2x cykler — förlänger fjärrklimat 1 gång medan bilen är låst",
     "3x cycles — auto-extends Bluelink climate twice while locked": "3x cykler — förlänger fjärrklimat 2 gånger medan bilen är låst",
-    "Updating remote climate duration...": "Uppdaterar fjärrklimatets längd..."
+    "Updating remote climate duration...": "Uppdaterar fjärrklimatets längd...",
+    "Auto-Heat on Ignition": "Autovärme vid tändning",
+    "Active below %1°C (last: %2)": "Aktiv under %1°C (senast: %2)",
+    "Off — auto-heats seats & wheel on cold startup": "Av — värmer säten och ratt automatiskt vid kallstart",
+    "Driver + Wheel": "Förare + Ratt",
+    "All Doors": "Alla dörrar",
+    "Driver": "Förare",
+    "Passenger": "Passagerare",
+    "Rear L": "Bak V",
+    "Rear R": "Bak H",
+    "Wheel": "Ratt",
+    "Auto": "Auto",
+    "Door": "Dörr",
+    "Always": "Alltid",
+    "Updating auto-heat settings...": "Uppdaterar autovärme...",
+    "Testing ignition auto-heat...": "Testar autovärme...",
+    "Ignition auto-heat": "Autovärme vid start"
 };

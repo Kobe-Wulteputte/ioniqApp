@@ -353,6 +353,7 @@ emit_tier12_status_json() {
     _h_ota=$(helper_path ioniq-ota.sh)
     _h_sk=$(helper_path ioniq-starkey.sh)
     _h_sli=$(helper_path ioniq-sli.sh)
+    _h_ah=$(helper_path ioniq-autoheat.sh)
     _h_rc=$(helper_path ioniq-rclimate.sh)
     _h_can=$(helper_path ioniq-canlog.sh)
     _h_bl=$(helper_path ioniq-bootlogo.sh)
@@ -385,6 +386,12 @@ emit_tier12_status_json() {
         sli_mode=$(/bin/sh "$_h_sli" state 2>/dev/null || echo "off")
         [ "$(/bin/sh "$_h_sli" watcher_state 2>/dev/null)" = "running" ] && sli_w=true
         sli_last=$(/bin/sh "$_h_sli" last_event 2>/dev/null || echo "none")
+    fi
+
+    ah_json='{"enabled":false,"watcher":false,"drv":"off","wheel":"off","pas":"off","rl":"off","rr":"off","t_lvl1":10,"t_lvl2":5,"t_lvl3":0,"t_wheel":10,"last_event":"none"}'
+    if [ -x "$_h_ah" ]; then
+        _ah_out=$(/bin/sh "$_h_ah" json 2>/dev/null || echo "")
+        case "$_ah_out" in '{'*'}') ah_json="$_ah_out" ;; esac
     fi
 
     rc_seats="off"; rc_ext="0"; rc_log=false; rc_w=false
@@ -432,13 +439,14 @@ emit_tier12_status_json() {
         [ "$(/bin/sh "$_h_fb" active 2>/dev/null)" = "true" ] && fb_act=true
     fi
 
-    printf '"vehicle":{"setting":"%s","type":"%s","ev":%s,"pitch":"%s"},"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","extend":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s,"slot":"%s"},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
+    printf '"vehicle":{"setting":"%s","type":"%s","ev":%s,"pitch":"%s"},"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"autoheat":%s,"rclimate":{"seats":"%s","extend":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s,"slot":"%s"},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
         "$VEHICLE_SETTING" "$VEHICLE_TYPE" "$VEHICLE_EV" "$(launch_arg pitch)" \
         "$pc_run" "$pc_el" \
         "$fb_en" "$fb_act" \
         "$ota_en" "$ota_w" "$(jesc "$ota_cl")" "$(jesc "$ota_last")" \
         "$(jesc "$sk_mode")" "$(jesc "$sk_wheel")" "$sk_w" \
         "$(jesc "$sli_mode")" "$sli_w" "$(jesc "$sli_last")" \
+        "$ah_json" \
         "$(jesc "$rc_seats")" "$(jesc "$rc_ext")" "$rc_log" "$rc_w" \
         "$sb_en" "$sb_bd" \
         "$ep_en" "$ep_bd" "$(jesc "$ep_sl")" \
@@ -1331,6 +1339,45 @@ cmd_sli_trigger() {
     printf '{"ok":true,"result":"%s","message":"%s"}\n' "$(jesc "$res")" "$(msg sli_sent)"
 }
 
+cmd_autoheat_set() {
+    _h=$(helper_path ioniq-autoheat.sh)
+    _raw=${IQ_EXTRA:-}
+    if [ -z "$_raw" ]; then
+        printf '{"ok":false,"error":"invalid_autoheat","message":"%s"}\n' "$(msg autoheat_invalid)"
+        return
+    fi
+    _res=$(/bin/sh "$_h" set "$_raw" 2>/dev/null || echo "err:invalid")
+    case "$_res" in
+        '{'*'}')
+            log "autoheat_set: $_raw -> $_res"
+            case "$_res" in
+                *'"enabled":true'*)
+                    printf '{"ok":true,"autoheat":%s,"message":"%s"}\n' "$_res" "$(msg autoheat_saved)" ;;
+                *)
+                    printf '{"ok":true,"autoheat":%s,"message":"%s"}\n' "$_res" "$(msg autoheat_off)" ;;
+            esac
+            ;;
+        *)
+            printf '{"ok":false,"error":"invalid_autoheat","message":"%s"}\n' "$(msg autoheat_invalid)"
+            ;;
+    esac
+}
+
+cmd_autoheat_trigger() {
+    _h=$(helper_path ioniq-autoheat.sh)
+    _res=$(/bin/sh "$_h" trigger 2>/dev/null | head -n 1 | tr -d '\r\n')
+    [ -n "$_res" ] || _res="err"
+    log "autoheat_trigger: $_res"
+    case "$_res" in
+        err*)
+            printf '{"ok":false,"error":"autoheat_failed","result":"%s","message":"%s"}\n' "$(jesc "$_res")" "$(msg autoheat_test_failed "$(jesc "$_res")")"
+            ;;
+        *)
+            printf '{"ok":true,"result":"%s","message":"%s"}\n' "$(jesc "$_res")" "$(msg autoheat_tested "$(jesc "$_res")")"
+            ;;
+    esac
+}
+
 cmd_rclimate_seats() {
     _h=$(helper_path ioniq-rclimate.sh)
     _lvl=${IQ_EXTRA:-off}
@@ -2040,6 +2087,8 @@ run_mock() {
         wheelkey_mode)     cmd_wheelkey_mode ;;
         sli_mode)          cmd_sli_mode ;;
         sli_trigger)       cmd_sli_trigger ;;
+        autoheat_set)      cmd_autoheat_set ;;
+        autoheat_trigger)  cmd_autoheat_trigger ;;
         rclimate_seats)    cmd_rclimate_seats ;;
         rclimate_extend)   cmd_rclimate_extend ;;
         rclimate_log)      cmd_rclimate_log ;;
@@ -3320,6 +3369,8 @@ case "$ACTION" in
     wheelkey_mode)         cmd_wheelkey_mode ;;
     sli_mode)              cmd_sli_mode ;;
     sli_trigger)           cmd_sli_trigger ;;
+    autoheat_set)          cmd_autoheat_set ;;
+    autoheat_trigger)      cmd_autoheat_trigger ;;
     rclimate_seats)        cmd_rclimate_seats ;;
     rclimate_extend)       cmd_rclimate_extend ;;
     rclimate_log)          cmd_rclimate_log ;;

@@ -10,7 +10,7 @@ STAGE := $(BUILD)/release/ioniqapp
 SILVERMONT_FLAGS := -march=silvermont -mcpu=silvermont -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt
 OBJDUMP := $(shell command -v /opt/homebrew/opt/llvm/bin/llvm-objdump || command -v llvm-objdump || command -v objdump || true)
 SHA256_CMD := $(shell command -v shasum >/dev/null 2>&1 && echo "shasum -a 256" || echo "sha256sum")
-.PHONY: all daemon termd qmlpatch check-abi check-i18n icons qml release packages usb usb-collect usb-uninstall update-ssh vm clean
+.PHONY: all daemon termd qmlpatch autoheat check-abi check-i18n icons qml release packages usb usb-collect usb-uninstall update-ssh vm clean
 
 all: release
 
@@ -26,11 +26,14 @@ termd: $(BUILD)
 qmlpatch: $(BUILD)
 	zig cc -target x86_64-linux-musl $(SILVERMONT_FLAGS) -O2 -s -Wall -Wextra -static backend/ioniq-qmlpatch.c -o $(BUILD)/ioniq-qmlpatch
 
-check-abi: daemon termd qmlpatch
+autoheat: $(BUILD)
+	zig cc -target x86_64-linux-musl $(SILVERMONT_FLAGS) -O2 -s -Wall -Wextra -static backend/ioniq-autoheat.c -o $(BUILD)/ioniq-autoheat
+
+check-abi: daemon termd qmlpatch autoheat
 	@if [ -z "$(OBJDUMP)" ]; then \
 		echo "ERROR: llvm-objdump/objdump not found for Silvermont ABI check" >&2; exit 1; \
 	fi
-	@for bin in $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/ioniq-qmlpatch; do \
+	@for bin in $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/ioniq-qmlpatch $(BUILD)/ioniq-autoheat; do \
 		bad=$$("$(OBJDUMP)" -d -M intel "$$bin" | grep -E '\b(ymm[0-9]+|zmm[0-9]+|v[a-z0-9]+pd|v[a-z0-9]+ps|v[a-z0-9]+sd|v[a-z0-9]+ss|vmov|vpxor|vpadd|vpbroadcast|vzeroupper|vfmadd|vfmsub|vfnmadd|andn|bextr|blsi|blsmsk|blsr|lzcnt|bzhi|mulx|pdep|pext|rorx|sarx|shlx|shrx|adcx|adox)\b' | head -n 10 || true); \
 		if [ -n "$$bad" ]; then \
 			echo "FAIL: Forbidden non-Silvermont ISA in $$bin:" >&2; \
@@ -53,12 +56,13 @@ qml: $(BUILD)
 check-i18n:
 	python3 scripts/check_i18n.py
 
-release: daemon termd qmlpatch check-abi check-i18n icons
+release: daemon termd qmlpatch autoheat check-abi check-i18n icons
 	rm -rf $(STAGE)
 	mkdir -p $(STAGE)/bin $(STAGE)/ui $(STAGE)/systemd
 	cp $(BUILD)/ioniqappd $(STAGE)/bin/ioniqappd
 	cp $(BUILD)/ioniqtermd $(STAGE)/bin/ioniqtermd
 	cp $(BUILD)/ioniq-qmlpatch $(STAGE)/bin/ioniq-qmlpatch
+	cp $(BUILD)/ioniq-autoheat $(STAGE)/bin/ioniq-autoheat
 	cp backend/ioniqapp-ctl.sh $(STAGE)/bin/ioniqapp-ctl.sh
 	cp backend/collect_logs.sh $(STAGE)/bin/collect_logs.sh
 	cp backend/ioniq-popup.sh $(STAGE)/bin/ioniq-popup.sh
@@ -68,6 +72,7 @@ release: daemon termd qmlpatch check-abi check-i18n icons
 	cp backend/ioniq-ota.sh $(STAGE)/bin/ioniq-ota.sh
 	cp backend/ioniq-starkey.sh $(STAGE)/bin/ioniq-starkey.sh
 	cp backend/ioniq-sli.sh $(STAGE)/bin/ioniq-sli.sh
+	cp backend/ioniq-autoheat.sh $(STAGE)/bin/ioniq-autoheat.sh
 	cp backend/ioniq-rclimate.sh $(STAGE)/bin/ioniq-rclimate.sh
 	cp backend/ioniq-canlog.sh $(STAGE)/bin/ioniq-canlog.sh
 	cp backend/ioniq-bootlogo.sh $(STAGE)/bin/ioniq-bootlogo.sh
@@ -109,4 +114,4 @@ vm: release
 	./deploy/deploy_vm.sh --mock
 
 clean:
-	rm -rf $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/ioniq-qmlpatch $(BUILD)/icon_*.png $(BUILD)/bar_*.png $(BUILD)/qml_patched $(BUILD)/release
+	rm -rf $(BUILD)/ioniqappd $(BUILD)/ioniqtermd $(BUILD)/ioniq-qmlpatch $(BUILD)/ioniq-autoheat $(BUILD)/icon_*.png $(BUILD)/bar_*.png $(BUILD)/qml_patched $(BUILD)/release

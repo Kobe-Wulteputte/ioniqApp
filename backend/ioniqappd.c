@@ -607,6 +607,10 @@ static void handle_client(int cfd) {
         action = "sli_mode";
     } else if (strcmp(path, "/api/sli/trigger") == 0) {
         action = "sli_trigger";
+    } else if (strcmp(path, "/api/autoheat/set") == 0) {
+        action = "autoheat_set";
+    } else if (strcmp(path, "/api/autoheat/trigger") == 0) {
+        action = "autoheat_trigger";
     } else if (strcmp(path, "/api/rclimate/seats") == 0) {
         action = "rclimate_seats";
     } else if (strcmp(path, "/api/rclimate/extend") == 0) {

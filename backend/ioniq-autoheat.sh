@@ -1,0 +1,383 @@
+#!/bin/sh
+# ioniq-autoheat.sh - Lifecycle & configuration controller for Auto-Heated Seats & Steering Wheel
+# on Ignition (Gen5W_L 3DHigh / 3DExtend: IONIQ 5, IONIQ 6, Kia EV6, and compatible units).
+#
+# Config (/rw_data/ioniqapp/autoheat.conf):
+#   drv=off|auto             (Front Driver seat)
+#   wheel=off|auto           (Steering Wheel heater)
+#   pas=off|door|always      (Front Passenger seat: Off | Door opened | Always)
+#   rl=off|door|always       (Rear Left seat:       Off | Door opened | Always)
+#   rr=off|door|always       (Rear Right seat:      Off | Door opened | Always)
+#   t_lvl1=10                (Heat Level 1 / Low  below this outside °C, -25..25)
+#   t_lvl2=5                 (Heat Level 2 / Med  below this outside °C, -25..25)
+#   t_lvl3=0                 (Heat Level 3 / High below this outside °C, -25..25)
+#   t_wheel=10               (Steering Wheel ON   below this outside °C, -25..25)
+#
+# Stages the static ioniq-autoheat binary to /run/ioniqapp/CANService ONLY while enabled so
+# /proc/<pid>/exe satisfies micommanager_userspace's D-Bus sender check without colliding with
+# /tmp/CANService (iap2vs), /run/ioniqapp/AppHomeScreen (ioniq-sli.sh), or `pidof AppHomeScreen`.
+#
+# Usage: ioniq-autoheat.sh {get|json|set <k=v>...|preset <off|driver|all_doors>|trigger|probe|watcher_state|last_event|restart|stop}
+set -u
+
+PATH=/usr/sbin:/sbin:/usr/bin:/bin:$PATH
+export PATH
+
+BASE=${IONIQAPP_BASE:-/rw_data/ioniqapp}
+RUNDIR=${IONIQAPP_RUNDIR:-/run/ioniqapp}
+LOGDIR="$BASE/logs"
+mkdir -p "$LOGDIR" "$RUNDIR" 2>/dev/null || { LOGDIR=/tmp; RUNDIR=/tmp; }
+
+CONF="$BASE/autoheat.conf"
+LOG="$LOGDIR/autoheat.log"
+PGF="$RUNDIR/autoheat.pgid"
+LASTF="$RUNDIR/autoheat.last"
+STAGE_BIN="$RUNDIR/CANService"
+
+SELF_DIR=${0%/*}
+SRC_BIN="$BASE/bin/ioniq-autoheat"
+if [ ! -x "$SRC_BIN" ]; then
+    if [ -x "$SELF_DIR/ioniq-autoheat" ]; then
+        SRC_BIN="$SELF_DIR/ioniq-autoheat"
+    elif [ -x "$SELF_DIR/../build/ioniq-autoheat" ]; then
+        SRC_BIN="$SELF_DIR/../build/ioniq-autoheat"
+    fi
+fi
+
+smack_open() {
+    command -v chsmack >/dev/null 2>&1 && chsmack -a '_' "$@" 2>/dev/null || true
+}
+smack_open "$RUNDIR"
+
+jesc() {
+    printf '%s' "$1" | awk '
+        BEGIN { RS=""; ORS="" }
+        {
+            gsub(/\\/, "\\\\")
+            gsub(/"/, "\\\"")
+            gsub(/\r/, "")
+            gsub(/\t/, " ")
+            gsub(/\n/, " ")
+            printf "%s", $0
+        }
+    '
+}
+
+AH_DRV="off"
+AH_WHEEL="off"
+AH_PAS="off"
+AH_RL="off"
+AH_RR="off"
+AH_T1=10
+AH_T2=5
+AH_T3=0
+AH_TW=10
+
+clamp_int() {
+    _v=${1:-0}
+    case "$_v" in
+        -[0-9]|-[0-9][0-9]|[0-9]|[0-9][0-9]) ;;
+        +[0-9]|+[0-9][0-9]) _v=${_v#+} ;;
+        *) _v=${2:-0} ;;
+    esac
+    [ "$_v" -lt -25 ] && _v=-25
+    [ "$_v" -gt 25 ] && _v=25
+    echo "$_v"
+}
+
+norm_drv() {
+    case "$(printf '%s' "${1:-off}" | tr 'A-Z' 'a-z')" in
+        auto|on|1) echo "auto" ;;
+        *)         echo "off" ;;
+    esac
+}
+
+norm_pas() {
+    case "$(printf '%s' "${1:-off}" | tr 'A-Z' 'a-z')" in
+        door|occ)      echo "door" ;;
+        always|auto|1) echo "always" ;;
+        *)             echo "off" ;;
+    esac
+}
+
+load_conf() {
+    AH_DRV="off"; AH_WHEEL="off"; AH_PAS="off"; AH_RL="off"; AH_RR="off"
+    AH_T1=10; AH_T2=5; AH_T3=0; AH_TW=10
+    [ -f "$CONF" ] || return 0
+    while IFS='=' read -r _k _v; do
+        _k=$(printf '%s' "${_k:-}" | tr -d ' \t\r')
+        _v=$(printf '%s' "${_v:-}" | tr -d ' \t\r')
+        case "$_k" in
+            ''|'#'*) ;;
+            drv)     AH_DRV=$(norm_drv "$_v") ;;
+            wheel)   AH_WHEEL=$(norm_drv "$_v") ;;
+            pas)     AH_PAS=$(norm_pas "$_v") ;;
+            rl)      AH_RL=$(norm_pas "$_v") ;;
+            rr)      AH_RR=$(norm_pas "$_v") ;;
+            t_lvl1)  AH_T1=$(clamp_int "$_v" 10) ;;
+            t_lvl2)  AH_T2=$(clamp_int "$_v" 5) ;;
+            t_lvl3)  AH_T3=$(clamp_int "$_v" 0) ;;
+            t_wheel) AH_TW=$(clamp_int "$_v" 10) ;;
+        esac
+    done < "$CONF"
+    [ "$AH_T2" -gt "$AH_T1" ] && AH_T2=$AH_T1
+    [ "$AH_T3" -gt "$AH_T2" ] && AH_T3=$AH_T2
+    return 0
+}
+
+save_conf() {
+    mkdir -p "$BASE" 2>/dev/null || true
+    _tmp="$CONF.tmp.$$"
+    cat > "$_tmp" <<EOF
+drv=$AH_DRV
+wheel=$AH_WHEEL
+pas=$AH_PAS
+rl=$AH_RL
+rr=$AH_RR
+t_lvl1=$AH_T1
+t_lvl2=$AH_T2
+t_lvl3=$AH_T3
+t_wheel=$AH_TW
+EOF
+    chmod 644 "$_tmp" 2>/dev/null || true
+    smack_open "$_tmp"
+    mv -f "$_tmp" "$CONF" 2>/dev/null || return 1
+    smack_open "$CONF"
+    return 0
+}
+
+any_enabled() {
+    [ "$AH_DRV" != "off" ] || [ "$AH_WHEEL" != "off" ] || \
+    [ "$AH_PAS" != "off" ] || [ "$AH_RL" != "off" ] || [ "$AH_RR" != "off" ]
+}
+
+is_running() {
+    [ -f "$PGF" ] || return 1
+    _p=$(tr -d '\r\n ' < "$PGF" 2>/dev/null || echo "")
+    case "$_p" in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$_p" 2>/dev/null || return 1
+    if [ -r "/proc/$_p/cmdline" ]; then
+        tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null | grep -qE '(CANService|ioniq-autoheat).*watch' || return 1
+    fi
+    return 0
+}
+
+stage_binary() {
+    [ -x "$SRC_BIN" ] || return 1
+    mkdir -p "$RUNDIR" 2>/dev/null || return 1
+    if [ ! -x "$STAGE_BIN" ] || ! cmp -s "$SRC_BIN" "$STAGE_BIN" 2>/dev/null; then
+        cp -f "$SRC_BIN" "$STAGE_BIN.tmp.$$" 2>/dev/null || return 1
+        chmod 755 "$STAGE_BIN.tmp.$$" 2>/dev/null || true
+        smack_open "$RUNDIR" "$STAGE_BIN.tmp.$$"
+        mv -f "$STAGE_BIN.tmp.$$" "$STAGE_BIN" 2>/dev/null || {
+            rm -f "$STAGE_BIN.tmp.$$" 2>/dev/null || true
+            return 1
+        }
+        smack_open "$STAGE_BIN"
+    fi
+    return 0
+}
+
+start_or_reload_watcher() {
+    load_conf
+    if ! any_enabled; then
+        stop_watcher
+        return 0
+    fi
+    stage_binary || return 1
+    if is_running; then
+        _p=$(tr -d '\r\n ' < "$PGF" 2>/dev/null || echo "")
+        [ -n "$_p" ] && kill -HUP "$_p" 2>/dev/null || true
+        return 0
+    fi
+    IONIQAPP_BASE="$BASE" IONIQAPP_RUNDIR="$RUNDIR" export IONIQAPP_BASE IONIQAPP_RUNDIR
+    if command -v setsid >/dev/null 2>&1; then
+        setsid "$STAGE_BIN" watch </dev/null >/dev/null 2>&1 &
+    else
+        nohup "$STAGE_BIN" watch </dev/null >/dev/null 2>&1 &
+    fi
+    return 0
+}
+
+stop_watcher() {
+    if [ -f "$PGF" ]; then
+        _p=$(tr -d '\r\n ' < "$PGF" 2>/dev/null || echo "")
+        if [ -n "$_p" ] && is_running; then
+            kill -TERM "-$_p" 2>/dev/null || kill -TERM "$_p" 2>/dev/null || true
+            _i=0
+            while [ "$_i" -lt 15 ] && kill -0 "$_p" 2>/dev/null; do
+                sleep 0.1 2>/dev/null || sleep 1
+                _i=$((_i + 1))
+            done
+            kill -9 "$_p" 2>/dev/null || true
+        fi
+        rm -f "$PGF" 2>/dev/null || true
+    fi
+    rm -f "$STAGE_BIN" 2>/dev/null || true
+}
+
+get_last_event() {
+    if [ -f "$LASTF" ]; then
+        head -n 1 "$LASTF" 2>/dev/null | tr -d '\r\n'
+    else
+        printf 'none'
+    fi
+}
+
+apply_tokens() {
+    load_conf
+    _changed=0
+    for _arg in "$@"; do
+        OIFS=$IFS; IFS=',; '
+        for _tok in $_arg; do
+            IFS=$OIFS
+            [ -n "$_tok" ] || continue
+            case "$_tok" in
+                preset=*|preset:*)
+                    _pv=${_tok#preset?}
+                    case "$(printf '%s' "$_pv" | tr 'A-Z' 'a-z')" in
+                        off)
+                            AH_DRV="off"; AH_WHEEL="off"; AH_PAS="off"; AH_RL="off"; AH_RR="off"
+                            _changed=1 ;;
+                        driver)
+                            AH_DRV="auto"; AH_WHEEL="auto"; AH_PAS="off"; AH_RL="off"; AH_RR="off"
+                            _changed=1 ;;
+                        all_doors|doors|all)
+                            AH_DRV="auto"; AH_WHEEL="auto"; AH_PAS="door"; AH_RL="door"; AH_RR="door"
+                            _changed=1 ;;
+                        *) return 1 ;;
+                    esac
+                    ;;
+                *=*|*:*)
+                    _k=${_tok%%[=:]*}
+                    _v=${_tok#*[=:]}
+                    case "$_k" in
+                        drv)
+                            case "$_v" in off|auto|on|1) AH_DRV=$(norm_drv "$_v"); _changed=1 ;; *) return 1 ;; esac ;;
+                        wheel)
+                            case "$_v" in off|auto|on|1) AH_WHEEL=$(norm_drv "$_v"); _changed=1 ;; *) return 1 ;; esac ;;
+                        pas)
+                            case "$_v" in off|door|occ|always) AH_PAS=$(norm_pas "$_v"); _changed=1 ;; *) return 1 ;; esac ;;
+                        rl)
+                            case "$_v" in off|door|occ|always) AH_RL=$(norm_pas "$_v"); _changed=1 ;; *) return 1 ;; esac ;;
+                        rr)
+                            case "$_v" in off|door|occ|always) AH_RR=$(norm_pas "$_v"); _changed=1 ;; *) return 1 ;; esac ;;
+                        t_lvl1)
+                            case "$_v" in -[0-9]*|+[0-9]*|[0-9]*) ;; *) return 1 ;; esac
+                            AH_T1=$(clamp_int "$_v" "$AH_T1")
+                            [ "$AH_T2" -gt "$AH_T1" ] && AH_T2=$AH_T1
+                            [ "$AH_T3" -gt "$AH_T2" ] && AH_T3=$AH_T2
+                            _changed=1 ;;
+                        t_lvl2)
+                            case "$_v" in -[0-9]*|+[0-9]*|[0-9]*) ;; *) return 1 ;; esac
+                            AH_T2=$(clamp_int "$_v" "$AH_T2")
+                            [ "$AH_T1" -lt "$AH_T2" ] && AH_T1=$AH_T2
+                            [ "$AH_T3" -gt "$AH_T2" ] && AH_T3=$AH_T2
+                            _changed=1 ;;
+                        t_lvl3)
+                            case "$_v" in -[0-9]*|+[0-9]*|[0-9]*) ;; *) return 1 ;; esac
+                            AH_T3=$(clamp_int "$_v" "$AH_T3")
+                            [ "$AH_T2" -lt "$AH_T3" ] && AH_T2=$AH_T3
+                            [ "$AH_T1" -lt "$AH_T2" ] && AH_T1=$AH_T2
+                            _changed=1 ;;
+                        t_wheel)
+                            case "$_v" in -[0-9]*|+[0-9]*|[0-9]*) ;; *) return 1 ;; esac
+                            AH_TW=$(clamp_int "$_v" "$AH_TW")
+                            _changed=1 ;;
+                        *)
+                            return 1 ;;
+                    esac
+                    ;;
+                *)
+                    return 1 ;;
+            esac
+        done
+        IFS=$OIFS
+    done
+    [ "$_changed" = "1" ] || return 1
+    save_conf || return 1
+    sync 2>/dev/null || true
+    start_or_reload_watcher || true
+    return 0
+}
+
+case "${1:-get}" in
+    get|state)
+        load_conf
+        printf 'drv=%s\nwheel=%s\npas=%s\nrl=%s\nrr=%s\nt_lvl1=%d\nt_lvl2=%d\nt_lvl3=%d\nt_wheel=%d\n' \
+            "$AH_DRV" "$AH_WHEEL" "$AH_PAS" "$AH_RL" "$AH_RR" "$AH_T1" "$AH_T2" "$AH_T3" "$AH_TW"
+        ;;
+    json)
+        load_conf
+        _en=false; any_enabled && _en=true
+        _w=false; is_running && _w=true
+        _le=$(get_last_event)
+        printf '{"enabled":%s,"watcher":%s,"drv":"%s","wheel":"%s","pas":"%s","rl":"%s","rr":"%s","t_lvl1":%d,"t_lvl2":%d,"t_lvl3":%d,"t_wheel":%d,"last_event":"%s"}\n' \
+            "$_en" "$_w" "$AH_DRV" "$AH_WHEEL" "$AH_PAS" "$AH_RL" "$AH_RR" \
+            "$AH_T1" "$AH_T2" "$AH_T3" "$AH_TW" "$(jesc "$_le")"
+        ;;
+    set)
+        shift
+        if ! apply_tokens "$@"; then
+            echo "err:invalid"
+            exit 1
+        fi
+        /bin/sh "$0" json
+        ;;
+    preset)
+        if ! apply_tokens "preset=${2:-off}"; then
+            echo "err:invalid"
+            exit 1
+        fi
+        /bin/sh "$0" json
+        ;;
+    trigger)
+        load_conf
+        _keep_stage=0
+        is_running && _keep_stage=1
+        if ! stage_binary; then
+            echo "err:no_binary"
+            exit 1
+        fi
+        IONIQAPP_BASE="$BASE" IONIQAPP_RUNDIR="$RUNDIR" "$STAGE_BIN" trigger manual_test
+        _rc=$?
+        if [ "$_keep_stage" = "0" ] && ! any_enabled; then
+            rm -f "$STAGE_BIN" 2>/dev/null || true
+        fi
+        exit "$_rc"
+        ;;
+    probe)
+        _keep_stage=0
+        is_running && _keep_stage=1
+        if ! stage_binary; then
+            printf '{"ok":false,"error":"no_binary"}\n'
+            exit 1
+        fi
+        IONIQAPP_BASE="$BASE" IONIQAPP_RUNDIR="$RUNDIR" "$STAGE_BIN" probe
+        _rc=$?
+        load_conf
+        if [ "$_keep_stage" = "0" ] && ! any_enabled; then
+            rm -f "$STAGE_BIN" 2>/dev/null || true
+        fi
+        exit "$_rc"
+        ;;
+    watcher_state)
+        is_running && echo "running" || echo "stopped"
+        ;;
+    last_event)
+        get_last_event
+        echo ""
+        ;;
+    restart)
+        stop_watcher
+        load_conf
+        any_enabled && start_or_reload_watcher || true
+        ;;
+    stop)
+        stop_watcher
+        ;;
+    *)
+        echo "Usage: $0 {get|json|set <k=v>...|preset <off|driver|all_doors>|trigger|probe|watcher_state|last_event|restart|stop}" >&2
+        exit 2
+        ;;
+esac

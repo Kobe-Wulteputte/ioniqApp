@@ -395,5 +395,21 @@ var strings = {
     "1x — single stock Bluelink cycle (10–15 min)": "1x — cycle Bluelink unique d'origine (10–15 min)",
     "2x cycles — auto-extends Bluelink climate once while locked": "2x cycles — prolonge 1x la clim tant que la voiture est verrouillée",
     "3x cycles — auto-extends Bluelink climate twice while locked": "3x cycles — prolonge 2x la clim tant que la voiture est verrouillée",
-    "Updating remote climate duration...": "Mise à jour de la durée clim à distance..."
+    "Updating remote climate duration...": "Mise à jour de la durée clim à distance...",
+    "Auto-Heat on Ignition": "Chauffage auto au démarrage",
+    "Active below %1°C (last: %2)": "Actif sous %1°C (dernier : %2)",
+    "Off — auto-heats seats & wheel on cold startup": "Arrêt — chauffe sièges et volant au démarrage à froid",
+    "Driver + Wheel": "Conducteur + Volant",
+    "All Doors": "Toutes portes",
+    "Driver": "Conducteur",
+    "Passenger": "Passager",
+    "Rear L": "Arr. G",
+    "Rear R": "Arr. D",
+    "Wheel": "Volant",
+    "Auto": "Auto",
+    "Door": "Porte",
+    "Always": "Toujours",
+    "Updating auto-heat settings...": "Mise à jour du chauffage auto...",
+    "Testing ignition auto-heat...": "Test du chauffage auto...",
+    "Ignition auto-heat": "Chauffage au contact"
 };
