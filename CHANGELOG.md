@@ -4,6 +4,20 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.9] — 2026-12-25 — Coldest & Warmest HV Battery Pack Temperatures in Split-Screen EV Panel
+
+- **See both the coldest and warmest parts of your HV battery pack (`18 / 25 °C`) on IONIQ 6** *(contributed & motorway-verified on Hyundai IONIQ 6 by `@Kobe-Wulteputte` in PR #21, paired with `addioCable` PR #55)*:
+  - During highway driving, fast charging, or winter battery pre-conditioning, one part of the battery pack warms up faster than the rest — and DC fast-charging speed depends heavily on that temperature spread.
+  - When paired with **`addioCable v1.2.33+`**, the **Battery temp** tile in the Split-Screen EV Dashboard now displays **`coldest / warmest °C`** (for example **`18 / 25 °C`**) whenever there is a temperature difference across the pack, and automatically collapses back to a single **`°C`** reading when the pack is uniform or when running without the bridge.
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniq-evpanel.sh`, `ui/IoniqSplitPanel.qml`: Replaces `aux_volt()` with `bridge_vals()` (`BR=${IONIQAPP_BRIDGE_RUN:-/run/iap2bt}`), reading both `v12` (`ev-12v`) and signed `tmax` (`ev-temp-max`, published from `can1` 29-bit `0x0BC2_FA02` byte 3 on IONIQ 6 where the `can0` DLT trace copy zeroes byte 3), and adds `packTemp(o)` (`o.tmax > o.temp ? [o.temp + " / " + o.tmax, "°C"] : root.deg(o.temp)`).
+</details>
+
+---
+
 ## [v2.8.8] — 2026-12-25 — Auto-Heated Seats & Steering Wheel on Ignition (Outside Temperature + Per-Door Occupancy)
 
 - **Automatically warm your seats and steering wheel when you start the car in cold weather** *(requested by `@blfarkas` in `#20` on 2021 Hyundai IONIQ 5 `260128`)*:
