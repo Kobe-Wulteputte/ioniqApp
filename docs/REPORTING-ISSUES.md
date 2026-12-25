@@ -48,9 +48,11 @@ Before writing `ioniqApp-bugreport.txt` and `ioniqApp-logs.tar.gz` to your USB s
 
 | Item | How it is protected |
 |---|---|
-| **Saved Wi-Fi passwords (`wifi_saved.tsv`, `wpa.conf`) & CarPlay PSKs (`ap.psk`, `aa.env`)** | Never copied; any literal occurrence in logs is replaced with `<PSK-REDACTED>` |
+| **Saved Wi-Fi passwords (`wifi_saved.tsv`, `wpa.conf`) & CarPlay PSKs (`ap.psk`, `aa.env`)** | Never copied; any occurrence in logs, as text or as hex, is replaced with `<PSK-REDACTED>` |
 | **SSH public keys (`authorized_keys`)** | Never copied; key blobs in logs are replaced with `<SSH-KEY-REDACTED>` |
 | **Phone, router & car Bluetooth / Wi-Fi MAC addresses** | Middle bytes masked (`AA:BB:CC:xx:xx:FF`) — preserves vendor OUI for debugging without exposing unique hardware IDs |
+| **Raw message dumps (hex) in the bridge and shim logs** | Only the length and message number are kept; the contents (Wi-Fi password, phone name, song titles) become `<HEX-REDACTED>` |
+| **Names of Wi-Fi networks you connect to** | Replaced with `<SSID-REDACTED>`; saved networks are only counted |
 | **17-character Vehicle Identification Numbers (VINs)** | Replaced with `<VIN-REDACTED>` |
 | **Caller / dialled phone numbers** | Replaced with `<PHONE-REDACTED>` |
 
