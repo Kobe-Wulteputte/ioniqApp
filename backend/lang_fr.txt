@@ -115,3 +115,6 @@ evpanel_slot_ev=Tableau de bord EV lié à la carte EV (redémarrez ou rechargez
 evpanel_slot_invalid=Sélection de carte d'écran partagé invalide.
 ev_only=Fonctionne uniquement sur les voitures électriques. Si cette voiture est électrique, choisissez Électrique dans Paramètres -> Type de véhicule.
 vehicle_set=Type de véhicule enregistré. La barre d'état et l'écran partagé suivront au prochain redémarrage.
+rclimate_ext_0=Durée clim à distance : 1x (cycle unique d'origine).
+rclimate_ext_1=Durée clim à distance : 2x (prolonge 1 cycle tant que verrouillé ; s'arrête si porte ouverte, READY ou arrêt Bluelink).
+rclimate_ext_2=Durée clim à distance : 3x (prolonge jusqu'à 2 cycles tant que verrouillé ; s'arrête si porte ouverte, READY ou arrêt Bluelink).

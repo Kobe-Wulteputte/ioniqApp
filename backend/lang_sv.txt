@@ -115,3 +115,6 @@ evpanel_slot_ev=EV-instrumentpanel kopplad till kortet EV (starta om eller ladda
 evpanel_slot_invalid=Ogiltigt val av kort för delad skärm.
 ev_only=Fungerar bara på elbilar. Om den här bilen är elektrisk, välj El under Inställningar -> Fordonstyp.
 vehicle_set=Fordonstypen har sparats. Statusfältet och delad skärm följer efter nästa omstart.
+rclimate_ext_0=Fjärrklimatets längd: 1x (enkel originalcykel).
+rclimate_ext_1=Fjärrklimatets längd: 2x (förlänger automatiskt 1 extra cykel när bilen är låst; avbryts vid dörröppning, READY eller Bluelink-stopp).
+rclimate_ext_2=Fjärrklimatets längd: 3x (förlänger automatiskt upp till 2 extra cykler när bilen är låst; avbryts vid dörröppning, READY eller Bluelink-stopp).

@@ -390,5 +390,10 @@ var strings = {
     "Detected: petrol or diesel": "Algılanan: benzin veya dizel",
     "Detected: hybrid": "Algılanan: hibrit",
     "Detected: not electric": "Algılanan: elektrikli değil",
-    "Not detected — showing everything": "Algılanamadı — her şey gösteriliyor"
+    "Not detected — showing everything": "Algılanamadı — her şey gösteriliyor",
+    "Remote Climate: Duration": "Uzaktan Klima: Süre",
+    "1x — single stock Bluelink cycle (10–15 min)": "1x — tek fabrika Bluelink döngüsü (10–15 dk)",
+    "2x cycles — auto-extends Bluelink climate once while locked": "2x döngü — araç kilitliyken klimayı 1 kez uzatır",
+    "3x cycles — auto-extends Bluelink climate twice while locked": "3x döngü — araç kilitliyken klimayı 2 kez uzatır",
+    "Updating remote climate duration...": "Uzaktan klima süresi güncelleniyor..."
 };

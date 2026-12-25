@@ -111,6 +111,7 @@ Rectangle {
     property bool sliWatcher: false
     property string sliLastEvent: "none"
     property string rcSeats: "off"
+    property string rcExtend: "0"
     property bool rcLogEnabled: false
     property bool rcWatcher: false
     property bool statusBarEnabled: true
@@ -402,6 +403,7 @@ Rectangle {
             }
             if (d.rclimate) {
                 rcSeats = d.rclimate.seats || "off";
+                rcExtend = d.rclimate.extend || "0";
                 rcLogEnabled = !!d.rclimate.log_enabled;
                 rcWatcher = !!d.rclimate.watcher;
             }
@@ -2631,6 +2633,92 @@ Rectangle {
                                             runAction(
                                                 tr("Updating remote seat heating..."),
                                                 "/api/rclimate/seats", "extra=" + modelData.val
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right
+                            anchors.leftMargin: 32; anchors.rightMargin: 32
+                            height: 1; color: cDivider
+                        }
+                    }
+
+                    // Row 2b: Bluelink Remote Climate — Auto-Extend Cycles (1x / 2x / 3x)
+                    Rectangle {
+                        visible: evFeatures
+                        width: parent.width; height: 112
+                        color: "transparent"
+
+                        Column {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left; anchors.leftMargin: 36
+                            anchors.right: rcExtRow.left; anchors.rightMargin: 16
+                            spacing: 4
+
+                            Text {
+                                text: tr("Remote Climate: Duration")
+                                color: cTextStrong
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: 30
+                                height: 40; verticalAlignment: Text.AlignVCenter
+                            }
+                            Text {
+                                text: rcExtend === "2"
+                                      ? tr("3x cycles — auto-extends Bluelink climate twice while locked")
+                                      : (rcExtend === "1"
+                                         ? tr("2x cycles — auto-extends Bluelink climate once while locked")
+                                         : tr("1x — single stock Bluelink cycle (10–15 min)"))
+                                color: rcExtend !== "0" ? cAccent : cTextSub
+                                font.family: "HKMC_FONT_R"
+                                font.pixelSize: fs(20)
+                                elide: Text.ElideRight
+                                width: parent.width
+                                height: 32; verticalAlignment: Text.AlignVCenter
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 17
+                            }
+                        }
+
+                        Row {
+                            id: rcExtRow
+                            anchors.right: parent.right; anchors.rightMargin: 32
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 8
+
+                            Repeater {
+                                model: [
+                                    { val: "0", label: "1x" },
+                                    { val: "1", label: "2x" },
+                                    { val: "2", label: "3x" }
+                                ]
+                                delegate: Rectangle {
+                                    width: 96; height: 56; radius: 12
+                                    property bool sel: appRoot.rcExtend === modelData.val
+                                    color: sel ? cAccent : (rcExtMa.pressed ? cBtnPressed : cBtnBg)
+                                    border.color: sel ? cAccent : cBtnBorder
+                                    border.width: 1
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: modelData.label
+                                        color: parent.sel ? "#FFFFFF" : cText
+                                        font.family: parent.sel ? "HKMC_FONT_B" : "HKMC_FONT_R"
+                                        font.pixelSize: fs(22)
+                                        width: parent.width - 16; height: parent.height
+                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                        fontSizeMode: Text.HorizontalFit
+                                        minimumPixelSize: 19
+                                    }
+                                    MouseArea {
+                                        id: rcExtMa; anchors.fill: parent
+                                        onClicked: {
+                                            playBeep();
+                                            runAction(
+                                                tr("Updating remote climate duration..."),
+                                                "/api/rclimate/extend", "extra=" + modelData.val
                                             );
                                         }
                                     }

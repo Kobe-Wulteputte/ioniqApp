@@ -4,6 +4,26 @@ All notable updates to **IONIQ Tools (`ioniqApp`)** are listed below in plain la
 
 ---
 
+## [v2.8.6] — 2026-12-25 — Remote Climate Duration Auto-Extend (`1x` | `2x` | `3x` Cycles)
+
+- **Extend Bluelink / Kia Connect Remote Climate beyond a single 10–15 minute cycle (`1x` | `2x` | `3x`)** *(requested & captured on 2023 Hyundai IONIQ 6 `260820` by `@rsingh1987` in `addioCable#51`)*:
+  - Hyundai and Kia cap each remote cabin-climate session to a single cycle in the vehicle controller (**10 minutes** in North America / some regions, or **15 minutes** in UK / Europe). On frosty winter mornings or hot summer days, one cycle often finishes before the cabin and windshield have fully warmed up or cooled down.
+  - **IONIQ Control → Vehicle & Controls → Remote Climate: Duration** now adds a **`1x` | `2x` | `3x`** selector right below **Remote Climate: Front Seats**:
+    - **`1x` (default):** Standard single Bluelink cycle (10–15 min).
+    - **`2x`:** Automatically runs **1 extra cycle** (~20–30 min total) using the exact temperature, defrost, and heating settings you just started in Bluelink — and re-applies front seat heating too if **Remote Climate: Front Seats** is enabled.
+    - **`3x`:** Automatically runs **up to 2 extra cycles** (~30–45 min total).
+  - **Built-in safety stops:** Auto-extend only starts a follow-up cycle while the car remains **parked and locked** with HV battery charge **≥ 20%**, and immediately cancels any extended cycle the moment you **stop climate in Bluelink**, **open any door, trunk, or hood**, or **turn the car ON (`ACC` / `IGN` / `READY`)**.
+  - Translated across all 6 languages (**English**, **Deutsch**, **Français**, **Italiano**, **Svenska**, **Türkçe**).
+
+<details>
+<summary>Technical details</summary>
+
+- `backend/ioniq-rclimate.sh`: Verified via disassembly of Gen5W_L `/app/bin/TmsRemoteApp` (`EVRemoteServiceSendIG3Rly` at `0x14b650`, `EVRemoteServiceSendIG3RlyTMU_01_200MS` at `0x144780`, `SetTMUServiceControl` at `0x158600`, `RemoteServiceSendCtrlCommand` `cmd=40` at `0x163c20` / `0x145fa0`) and live `260820` IONIQ 6 DLT capture that remote cabin HVAC sends C-CAN `TMU11` `0x039B` (`0x0596` on 2GEN) via `com.lge.car.micom` (`SetTMUServiceControl`, `SetTMUOBCWakeUp`, `SetCANFixedMicomRecv` `0x04F1` `12`, `SetCCANMicomRecv`). Captures `TmsRemoteApp`'s own Cycle-1 non-zero `TMU11` start & hold frames verbatim (zero byte guessing), stages `/usr/bin/busctl` once in tmpfs as `/run/ioniqapp/TmsRemoteApp`, replays the exact wakeup + hold sequence 3 s after natural `IGN3: 1 -> 0` expiry (`>= 120 s` preceding runtime, `Open[0000]`, `Unlock[0000]`, `ACC[0]`, `IGN[0]`, `EvRdy[0]`, `SoC >= 20%`), and cancels with `0x039B` `d6=0x04` -> `00..00` + `0x4A2` seat neutral on `/evc/startFATC/stop`, door/trunk/hood open, `ACC`/`IGN`/`EvRdy`/`Moving`, 30 s VCU `IGN3` refusal, or 16-minute per-cycle deadline.
+- `backend/ioniqappd.c`, `backend/ioniqapp-ctl.sh`, `backend/collect_logs.sh`, `ui/IoniqControlApp.qml`, `backend/lang_*.txt`, `ui/lang_*.js`: Added `/rw_data/ioniqapp/rclimate_extend` (`0|1|2`), `POST /api/rclimate/extend`, `rclimate.extend` in `/api/status`, bugreport diagnostics entry, EV-gated `1x | 2x | 3x` segmented row, and full 6-language translations.
+</details>
+
+---
+
 ## [v2.8.5] — 2026-12-24 — Fix Split-Screen EV Dashboard Not Loading Since `v2.8.3` (Black Panel / Loading Spinner)
 
 - **Fixes the Split-Screen EV Dashboard staying black on `Energy` or stuck on the Hyundai loading spinner on `Compass`, `Clock`, and `EV`** *(diagnosed & reported by `@MMMZZZZ` in `#18` on 2021 Hyundai IONIQ 5 `260820`)*:

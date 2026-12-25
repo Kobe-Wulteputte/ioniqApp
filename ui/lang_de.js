@@ -390,5 +390,10 @@ var strings = {
     "Detected: petrol or diesel": "Erkannt: Benzin oder Diesel",
     "Detected: hybrid": "Erkannt: Hybrid",
     "Detected: not electric": "Erkannt: nicht elektrisch",
-    "Not detected — showing everything": "Nicht erkannt — alles wird angezeigt"
+    "Not detected — showing everything": "Nicht erkannt — alles wird angezeigt",
+    "Remote Climate: Duration": "Standklima: Dauer",
+    "1x — single stock Bluelink cycle (10–15 min)": "1x — einzelner Bluelink-Zyklus (10–15 Min.)",
+    "2x cycles — auto-extends Bluelink climate once while locked": "2x Zyklen — verlängert Standklima 1x bei verriegeltem Auto",
+    "3x cycles — auto-extends Bluelink climate twice while locked": "3x Zyklen — verlängert Standklima 2x bei verriegeltem Auto",
+    "Updating remote climate duration...": "Dauer der Standklimatisierung wird aktualisiert..."
 };

@@ -387,9 +387,10 @@ emit_tier12_status_json() {
         sli_last=$(/bin/sh "$_h_sli" last_event 2>/dev/null || echo "none")
     fi
 
-    rc_seats="off"; rc_log=false; rc_w=false
+    rc_seats="off"; rc_ext="0"; rc_log=false; rc_w=false
     if [ -x "$_h_rc" ]; then
         rc_seats=$(/bin/sh "$_h_rc" seatstate 2>/dev/null || echo "off")
+        rc_ext=$(/bin/sh "$_h_rc" extendstate 2>/dev/null || echo "0")
         [ "$(/bin/sh "$_h_rc" logstate 2>/dev/null)" = "on" ] && rc_log=true
         [ "$(/bin/sh "$_h_rc" watcher_state 2>/dev/null)" = "running" ] && rc_w=true
     fi
@@ -431,14 +432,14 @@ emit_tier12_status_json() {
         [ "$(/bin/sh "$_h_fb" active 2>/dev/null)" = "true" ] && fb_act=true
     fi
 
-    printf '"vehicle":{"setting":"%s","type":"%s","ev":%s,"pitch":"%s"},"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s,"slot":"%s"},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
+    printf '"vehicle":{"setting":"%s","type":"%s","ev":%s,"pitch":"%s"},"precond":{"running":%s,"elapsed_s":%d,"max_s":1800},"fastboot":{"enabled":%s,"active":%s},"ota":{"enabled":%s,"watcher":%s,"client_state":"%s","last_check":"%s"},"starkey":{"mode":"%s","wheel_mode":"%s","watcher":%s},"sli":{"mode":"%s","watcher":%s,"last_event":"%s"},"rclimate":{"seats":"%s","extend":"%s","log_enabled":%s,"watcher":%s},"statusbar":{"enabled":%s,"bound":%s},"evpanel":{"enabled":%s,"bound":%s,"slot":"%s"},"canlog":{"running":%s,"file":"%s","lines":%d,"size_bytes":%d},"bootlogo":{"preset":"%s","mounted":%s,"cached_bytes":%d,"usb_mp4":"%s"}' \
         "$VEHICLE_SETTING" "$VEHICLE_TYPE" "$VEHICLE_EV" "$(launch_arg pitch)" \
         "$pc_run" "$pc_el" \
         "$fb_en" "$fb_act" \
         "$ota_en" "$ota_w" "$(jesc "$ota_cl")" "$(jesc "$ota_last")" \
         "$(jesc "$sk_mode")" "$(jesc "$sk_wheel")" "$sk_w" \
         "$(jesc "$sli_mode")" "$sli_w" "$(jesc "$sli_last")" \
-        "$(jesc "$rc_seats")" "$rc_log" "$rc_w" \
+        "$(jesc "$rc_seats")" "$(jesc "$rc_ext")" "$rc_log" "$rc_w" \
         "$sb_en" "$sb_bd" \
         "$ep_en" "$ep_bd" "$(jesc "$ep_sl")" \
         "$can_run" "$(jesc "$can_file")" "$can_lines" "$can_size" \
@@ -1346,6 +1347,22 @@ cmd_rclimate_seats() {
     esac
 }
 
+cmd_rclimate_extend() {
+    _h=$(helper_path ioniq-rclimate.sh)
+    _ext=${IQ_EXTRA:-0}
+    case "$_ext" in
+        off|0) _ext="0" ;;
+        1|2)   require_ev || return ;;
+        *)     printf '{"ok":false,"error":"invalid_extend","message":"Invalid remote climate cycle count."}\n'; return ;;
+    esac
+    /bin/sh "$_h" extend "$_ext" >/dev/null 2>&1 || true
+    case "$_ext" in
+        1) printf '{"ok":true,"extend":"1","message":"%s"}\n' "$(msg rclimate_ext_1)" ;;
+        2) printf '{"ok":true,"extend":"2","message":"%s"}\n' "$(msg rclimate_ext_2)" ;;
+        *) printf '{"ok":true,"extend":"0","message":"%s"}\n' "$(msg rclimate_ext_0)" ;;
+    esac
+}
+
 cmd_rclimate_log() {
     _h=$(helper_path ioniq-rclimate.sh)
     _v=${IQ_EXTRA:-off}
@@ -2024,6 +2041,7 @@ run_mock() {
         sli_mode)          cmd_sli_mode ;;
         sli_trigger)       cmd_sli_trigger ;;
         rclimate_seats)    cmd_rclimate_seats ;;
+        rclimate_extend)   cmd_rclimate_extend ;;
         rclimate_log)      cmd_rclimate_log ;;
         statusbar_enable)  cmd_statusbar_enable ;;
         statusbar_disable) cmd_statusbar_disable ;;
@@ -3303,6 +3321,7 @@ case "$ACTION" in
     sli_mode)              cmd_sli_mode ;;
     sli_trigger)           cmd_sli_trigger ;;
     rclimate_seats)        cmd_rclimate_seats ;;
+    rclimate_extend)       cmd_rclimate_extend ;;
     rclimate_log)          cmd_rclimate_log ;;
     statusbar_enable)      cmd_statusbar_enable ;;
     statusbar_disable)     cmd_statusbar_disable ;;

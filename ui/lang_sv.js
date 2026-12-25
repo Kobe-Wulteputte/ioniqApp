@@ -390,5 +390,10 @@ var strings = {
     "Detected: petrol or diesel": "Identifierad: bensin eller diesel",
     "Detected: hybrid": "Identifierad: hybrid",
     "Detected: not electric": "Identifierad: inte el",
-    "Not detected — showing everything": "Ej identifierad — allt visas"
+    "Not detected — showing everything": "Ej identifierad — allt visas",
+    "Remote Climate: Duration": "Fjärrklimat: Längd",
+    "1x — single stock Bluelink cycle (10–15 min)": "1x — enkel Bluelink-originalcykel (10–15 min)",
+    "2x cycles — auto-extends Bluelink climate once while locked": "2x cykler — förlänger fjärrklimat 1 gång medan bilen är låst",
+    "3x cycles — auto-extends Bluelink climate twice while locked": "3x cykler — förlänger fjärrklimat 2 gånger medan bilen är låst",
+    "Updating remote climate duration...": "Uppdaterar fjärrklimatets längd..."
 };

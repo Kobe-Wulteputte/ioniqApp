@@ -609,6 +609,8 @@ static void handle_client(int cfd) {
         action = "sli_trigger";
     } else if (strcmp(path, "/api/rclimate/seats") == 0) {
         action = "rclimate_seats";
+    } else if (strcmp(path, "/api/rclimate/extend") == 0) {
+        action = "rclimate_extend";
     } else if (strcmp(path, "/api/rclimate/log") == 0) {
         action = "rclimate_log";
     } else if (strcmp(path, "/api/statusbar/enable") == 0) {

@@ -390,5 +390,10 @@ var strings = {
     "Detected: petrol or diesel": "Détecté : essence ou diesel",
     "Detected: hybrid": "Détecté : hybride",
     "Detected: not electric": "Détecté : non électrique",
-    "Not detected — showing everything": "Non détecté — tout est affiché"
+    "Not detected — showing everything": "Non détecté — tout est affiché",
+    "Remote Climate: Duration": "Clim à distance : Durée",
+    "1x — single stock Bluelink cycle (10–15 min)": "1x — cycle Bluelink unique d'origine (10–15 min)",
+    "2x cycles — auto-extends Bluelink climate once while locked": "2x cycles — prolonge 1x la clim tant que la voiture est verrouillée",
+    "3x cycles — auto-extends Bluelink climate twice while locked": "3x cycles — prolonge 2x la clim tant que la voiture est verrouillée",
+    "Updating remote climate duration...": "Mise à jour de la durée clim à distance..."
 };

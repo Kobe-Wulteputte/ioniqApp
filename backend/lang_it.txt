@@ -115,3 +115,6 @@ evpanel_slot_ev=Dashboard EV collegata alla scheda EV (riavvia o ricarica lo Spl
 evpanel_slot_invalid=Selezione scheda Split-Screen non valida.
 ev_only=Funziona solo sulle auto elettriche. Se questa auto è elettrica, scegli Elettrica in Impostazioni -> Tipo di veicolo.
 vehicle_set=Tipo di veicolo salvato. Barra di stato e schermo diviso si aggiornano al prossimo riavvio.
+rclimate_ext_0=Durata clima remoto: 1x (singolo ciclo Bluelink di serie).
+rclimate_ext_1=Durata clima remoto: 2x (estende automaticamente di 1 ciclo ad auto chiusa; si ferma su apertura porta, READY o stop Bluelink).
+rclimate_ext_2=Durata clima remoto: 3x (estende automaticamente fino a 2 cicli ad auto chiusa; si ferma su apertura porta, READY o stop Bluelink).

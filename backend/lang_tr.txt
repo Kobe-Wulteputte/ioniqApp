@@ -115,3 +115,6 @@ evpanel_slot_ev=Bölünmüş Ekran EV Paneli Elektrikli araç (EV) kartına bağ
 evpanel_slot_invalid=Geçersiz Bölünmüş Ekran kartı seçimi.
 ev_only=Yalnızca elektrikli araçlarda çalışır. Bu araç elektrikliyse Ayarlar -> Araç Tipi altında Elektrikli seçin.
 vehicle_set=Araç tipi kaydedildi. Durum çubuğu ve bölünmüş ekran bir sonraki yeniden başlatmada güncellenir.
+rclimate_ext_0=Uzaktan klima süresi: 1x (tek fabrika Bluelink döngüsü).
+rclimate_ext_1=Uzaktan klima süresi: 2x (araç kilitliyken 1 ek döngü uzatır; kapı açılınca, READY veya Bluelink durdurmada iptal olur).
+rclimate_ext_2=Uzaktan klima süresi: 3x (araç kilitliyken en fazla 2 ek döngü uzatır; kapı açılınca, READY veya Bluelink durdurmada iptal olur).

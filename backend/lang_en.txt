@@ -115,3 +115,6 @@ evpanel_slot_ev=Split-Screen EV Dashboard bound to EV card (reboot or reload Spl
 evpanel_slot_invalid=Invalid Split-Screen card selection.
 ev_only=This only works on electric cars. If this car is electric, choose Electric under Settings -> Vehicle Type.
 vehicle_set=Vehicle type saved. The status bar and Split Screen follow after the next restart.
+rclimate_ext_0=Remote climate duration: 1x (stock single Bluelink cycle).
+rclimate_ext_1=Remote climate duration: 2x (auto-extends 1 extra cycle while locked; cancels on door open, READY, or Bluelink stop).
+rclimate_ext_2=Remote climate duration: 3x (auto-extends up to 2 extra cycles while locked; cancels on door open, READY, or Bluelink stop).

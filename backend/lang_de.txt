@@ -115,3 +115,6 @@ evpanel_slot_ev=Split-Screen-EV-Dashboard auf Karte EV gesetzt (neu starten oder
 evpanel_slot_invalid=Ungueltige Split-Screen-Kartenauswahl.
 ev_only=Funktioniert nur bei Elektroautos. Falls dieses Auto elektrisch ist, unter Einstellungen -> Fahrzeugtyp Elektro wählen.
 vehicle_set=Fahrzeugtyp gespeichert. Statusleiste und Split-Screen folgen nach dem nächsten Neustart.
+rclimate_ext_0=Standklimatisierung-Dauer: 1x (einzelner Werkszyklus).
+rclimate_ext_1=Standklimatisierung-Dauer: 2x (verlaengert 1x automatisch bei verriegeltem Fahrzeug; stoppt bei Tueroeffnung, READY oder Bluelink-Stopp).
+rclimate_ext_2=Standklimatisierung-Dauer: 3x (verlaengert bis zu 2x automatisch bei verriegeltem Fahrzeug; stoppt bei Tueroeffnung, READY oder Bluelink-Stopp).

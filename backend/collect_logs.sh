@@ -471,7 +471,7 @@ redact_file() {
     echo ""
 
     echo "== IONIQ Tools Feature Configuration =="
-    for cf in settings.conf boot_attempts skip_confirm fast_boot ota_block no_statusbar no_evpanel evpanel_slot vehicle_et panel.conf starkey_mode wheelkey_mode sli_mode rclimate_seats rclimate_log boot_logo mock disabled; do
+    for cf in settings.conf boot_attempts skip_confirm fast_boot ota_block no_statusbar no_evpanel evpanel_slot vehicle_et panel.conf starkey_mode wheelkey_mode sli_mode rclimate_seats rclimate_extend rclimate_log boot_logo mock disabled; do
         if [ -f "$RW_IQ/$cf" ]; then
             printf '%s=%s\n' "$cf" "$(tr '\n' ' ' < "$RW_IQ/$cf" 2>/dev/null)"
         fi
