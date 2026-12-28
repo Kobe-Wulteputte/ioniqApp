@@ -105,6 +105,7 @@ var strings = {
     "Back": "Geri",
     "Backend request timed out": "Arka uç isteği zaman aşımına uğradı",
     "Backend unreachable (HTTP %1)": "Arka uca ulaşılamıyor (HTTP %1)",
+    "Battery conditioning": "Batarya koşullandırma",
     "Battery pre-conditioning stopped.": "Batarya ön ısıtma durduruldu.",
     "Battery temp": "Batarya sıcaklığı",
     "Bind-mount overlay": "Bind-mount katmanı",

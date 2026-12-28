@@ -186,6 +186,14 @@ dc_can1_vals() {
     printf ' %s' "$_cached"
 }
 
+# Charger power (kW) of the last can1 probe, empty when it is older than 15 s
+charger_kw() {
+    _cts=$(sed -n '1p' "$T/evchg.cache" 2>/dev/null || echo "")
+    case "$_cts" in ''|*[!0-9]*) return 0 ;; esac
+    [ $(($(date +%s) - _cts)) -lt 15 ] || return 0
+    sed -n '2s/.*ckw=\([0-9.]*\).*/\1/p' "$T/evchg.cache" 2>/dev/null
+}
+
 # Preconditioning live state + configured BMS minimum SoC floor
 precond_vals() {
     _pcon=0
@@ -279,7 +287,7 @@ one() {
 # BusyBox 1.23.2 safe awk (NO `awk -v`, NO space before `(` in function calls!)
 digest() {
     { [ -f "$1" ] && cat "$1"; echo "GO"; cat; echo "F end"; } | \
-    SCAN=$3 NOW=$(date +%Y%m%d_%H%M%S 2>/dev/null || echo 20261223_120000) UTC=$(date -u +%Y%m%d_%H%M%S 2>/dev/null || echo 20261223_120000) NEWST=$1.n awk '
+    CKW=$(charger_kw) SCAN=$3 NOW=$(date +%Y%m%d_%H%M%S 2>/dev/null || echo 20261223_120000) UTC=$(date -u +%Y%m%d_%H%M%S 2>/dev/null || echo 20261223_120000) NEWST=$1.n awk '
         function hx(s){ return (index("0123456789abcdef", substr(s, 1, 1)) - 1) * 16 + index("0123456789abcdef", substr(s, 2, 1)) - 1 }
         function sec(s,  y, m, d){
             y = substr(s, 1, 4) + 0; m = substr(s, 5, 2) + 0; d = substr(s, 7, 2) + 0
@@ -509,7 +517,9 @@ digest() {
                 for (i = V["Kk"] - 30; i < V["Kk"]; i++) s = s "," ((i in KM) ? KM[i] : "-")
                 out("kh", substr(s, 2))
             }
-            j = int(now / 5); if (chg && kw > 0) { PS[j] = -kw; PN[j] = 1 }
+            # The energy counter is an average of up to 4 minutes, so the bars show the charger power when known
+            v = ENVIRON["CKW"] + 0; if (v <= 0) v = kw
+            j = int(now / 5); if (chg && v > 0) { PS[j] = -v; PN[j] = 1 }
             s = ""; g = 9
             for (i = j - 59; i <= j; i++) {
                 if (i in PN) { v = sprintf("%.1f", PS[i] / PN[i]); g = 0 }

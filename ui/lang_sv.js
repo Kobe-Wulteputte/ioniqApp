@@ -105,6 +105,7 @@ var strings = {
     "Back": "Tillbaka",
     "Backend request timed out": "Tidsgräns för backend överskreds",
     "Backend unreachable (HTTP %1)": "Backend kan inte nås (HTTP %1)",
+    "Battery conditioning": "Batterikonditionering",
     "Battery pre-conditioning stopped.": "Batteriförkonditionering stoppad.",
     "Battery temp": "Batteritemp",
     "Bind-mount overlay": "Bind-mount-overlay",

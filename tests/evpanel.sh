@@ -53,6 +53,18 @@ case "$ONCE_OUT" in
     *) fail "once did not emit ph= graph series: $ONCE_OUT" ;;
 esac
 
+# While charging the last bar is the charger power of the can1 probe, not the average of the energy counter
+CHG_DLT="$TMP/dlt-chg"; mkdir -p "$CHG_DLT" "$TMP/evstats-chg"
+printf 'debugCANFrame CAN ID: 0x5ae, Data: 00 20 00 00 00 00 00 00\ndebugCANFrame CAN ID: 0x2fc, Data: 00 00 10 00 00 00 00 8c\n' \
+    > "$CHG_DLT/dlt_offlinetrace.${NOW_STAMP}.dlt"
+last_bar() {
+    printf '%s\nckw=69 ev=755.0 ea=91.0 pnet=64.2\n' "$1" > "$TMP/evstats-chg/evchg.cache"
+    IONIQAPP_DLTDIR="$CHG_DLT" IONIQ_EVSTATS_TMP="$TMP/evstats-chg" sh "$EV" once | sed -n 's/.* ph=\([^ ]*\).*/\1/p' | sed 's/.*,//'
+}
+[ "$(last_bar "$(date +%s)")" = "-69.0" ] || fail "charging bar is not the charger power: $(last_bar "$(date +%s)")"
+rm -rf "$TMP/evstats-chg"; mkdir -p "$TMP/evstats-chg"
+[ "$(last_bar "$(($(date +%s) - 60))")" = "-" ] || fail "an old charger power was used for the bar"
+
 # 2. Issue #55: `box` writes initial line with slow mode (no $FAST), then visible poll (`see.png`)
 #    writes in fast mode ($FAST created) so keeper switches to the 3 s update cadence.
 sh "$EV" box >/dev/null 2>&1 &

@@ -3,7 +3,7 @@
 // Top: live kW power + 5-min bar graph, efficiency + 30-km per-km bar graph, or Next Stop ETA +
 // Just-in-Time Battery Preconditioning advisor (tap upper area to cycle; tap efficiency unit or
 // period pill to cycle; tap preconditioning button to toggle). Bottom: 6 customizable telemetry
-// tiles (tap any tile to cycle through 15 live EV metrics).
+// tiles (tap any tile to cycle through 16 live EV metrics).
 // Uses local file:///tmp/ioniq_panel/line + Canvas.save() triggers (NEVER HTTP XMLHttpRequest, which
 // would load conflicting libssl inside AppNavi when Navigation hosts the split screen).
 import QtQuick 2.0
@@ -53,6 +53,7 @@ Item {
     property var now: null                  // kW out of battery (negative = charging/regen)
     property var clim: null
     property var elec: null
+    property var heater: null               // kW of the battery heater
     property bool chg: (b.chg === 1 && (b.eage === undefined || b.eage < 180)) || b.dc1 === 1
     property bool dcChg: root.chg && (b.dc === 1 || b.dc1 === 1)
     property bool dcManualOverride: false
@@ -383,7 +384,7 @@ Item {
     // Coldest / warmest part of the battery, only the coldest without the bridge
     function packTemp(o) { return o.tmax > o.temp ? [o.temp + " / " + o.tmax, "°C"] : root.deg(o.temp) }
 
-    property int tiles: 15
+    property int tiles: 16
     function tile(i) {
         var o = root.b
         var ts = (o.tsoc !== undefined && !isNaN(o.tsoc)) ? o.tsoc : 100
@@ -402,6 +403,7 @@ Item {
         case 11: return [tr("Electronics"), root.num(root.elec, 1), "kW"]
         case 12: return [root.chg ? tr("Time left") : tr("Fast charge → %1%", ts), root.num(root.chg ? o.left : o.fc, 0), "min"]
         case 13: return [tr("Range at %1%", ts), (o.tgt === undefined || isNaN(o.tgt)) ? "--" : "" + o.tgt, "km"]
+        case 15: return [tr("Battery conditioning"), root.num(root.heater, 1), "kW"]
         default: return o.v12 > 0 ? [tr("12V battery"), root.num(o.v12, 1), "V"]
                                   : [tr("12V battery"), (o.b12 === undefined || isNaN(o.b12)) ? "--" : "" + o.b12, "%"]
         }
@@ -511,12 +513,14 @@ Item {
         var o = (root.b.eage === undefined || root.b.eage < 120) ? root.b : ({})
         var okw = (o.kwage === undefined || o.kwage < 120) ? o.kw : undefined
         var d = (m && typeof m.drivingPwrInstant === "number" && m.drivingPwrInstant > -512) ? m.drivingPwrInstant : okw
-        var h = (!m || (m.heatPwrInstant < 0 && m.batteryPwrInstant < 0))
+        var noCar = !m || (m.heatPwrInstant < 0 && m.batteryPwrInstant < 0)
+        var h = noCar
                 ? ((o.htw || 0) + (o.bcw || 0)) / 1000
                 : (Math.max(0, m.heatPwrInstant || 0) + Math.max(0, m.batteryPwrInstant || 0)) / 1000
         // Battery heater from the bridge: the car's own value stays behind while parked
         if (root.b.heat > 0) h = root.b.heat / 1000
         else if (root.b.heat === 0) h = Math.max(0, (m ? m.batteryPwrInstant : o.bcw) || 0) / 1000
+        root.heater = noCar && root.b.heat === undefined && o.htw === undefined && o.bcw === undefined ? null : h
         root.clim = root.kw(m ? m.consumptionPwr : -1, o.clw)
         root.elec = root.kw(m ? m.electricPwrInstant : -1, o.elw)
         root.now = root.chg

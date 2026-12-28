@@ -105,6 +105,7 @@ var strings = {
     "Back": "Späť",
     "Backend request timed out": "Služba neodpovedala včas",
     "Backend unreachable (HTTP %1)": "Služba nedostupná (HTTP %1)",
+    "Battery conditioning": "Príprava batérie",
     "Battery pre-conditioning stopped.": "Príprava batérie zastavená.",
     "Battery temp": "Teplota batérie",
     "Bind-mount overlay": "Prekrytie bind mount",

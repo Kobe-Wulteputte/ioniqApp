@@ -105,6 +105,7 @@ var strings = {
     "Back": "Wstecz",
     "Backend request timed out": "Usługa nie odpowiedziała na czas",
     "Backend unreachable (HTTP %1)": "Usługa niedostępna (HTTP %1)",
+    "Battery conditioning": "Przygotowanie baterii",
     "Battery pre-conditioning stopped.": "Przygotowanie baterii zatrzymane.",
     "Battery temp": "Temp. baterii",
     "Bind-mount overlay": "Nakładka bind mount",

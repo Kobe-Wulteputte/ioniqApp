@@ -105,6 +105,7 @@ var strings = {
     "Back": "Indietro",
     "Backend request timed out": "Timeout richiesta backend",
     "Backend unreachable (HTTP %1)": "Backend non raggiungibile (HTTP %1)",
+    "Battery conditioning": "Condizionamento batteria",
     "Battery pre-conditioning stopped.": "Precondizionamento batteria arrestato.",
     "Battery temp": "Temp. batteria",
     "Bind-mount overlay": "Overlay bind-mount",
