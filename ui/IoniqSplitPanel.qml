@@ -524,7 +524,7 @@ Item {
         root.clim = root.kw(m ? m.consumptionPwr : -1, o.clw)
         root.elec = root.kw(m ? m.electricPwrInstant : -1, o.elw)
         root.now = root.chg
-                   ? (root.dc.actualKw !== null ? -root.dc.actualKw : (root.b.pkw === undefined ? null : -root.b.pkw))
+                   ? (root.b.pnet > 0 ? -root.b.pnet : root.dc.actualKw !== null ? -root.dc.actualKw : (root.b.pkw === undefined ? null : -root.b.pkw))
                    : (d === undefined || isNaN(d) ? null : d + (root.clim || 0) + (root.elec || 0) + h)
     }
 
