@@ -330,16 +330,15 @@ Item {
 
         var detailLine = ""
         if (packKw !== null && auxKw >= 0.4) {
-            detailLine = tr("Pack %1 kW · Aux %2 kW", root.num(packKw, 1), root.num(auxKw, 1))
+            detailLine = tr("Charger %1 kW · Aux %2 kW", root.num(actualKw, 1), root.num(auxKw, 1))
         } else if (o.ev > 0 && o.ea > 0) {
             detailLine = Math.round(o.ev) + "V · " + Math.round(o.ea) + "A"
-        } else if (packKw !== null) {
-            detailLine = tr("Pack %1 kW", root.num(packKw, 1))
         }
 
         var socStr = hasSoc ? (Math.round(o.soc) + "% → " + tgtSoc + "%") : ""
         return {
             actualKw: actualKw,
+            netKw: packKw !== null ? packKw : actualKw,
             limitTitle: limitTitle,
             limitSub: limitSub,
             detailLine: detailLine,
@@ -524,7 +523,7 @@ Item {
         root.clim = root.kw(m ? m.consumptionPwr : -1, o.clw)
         root.elec = root.kw(m ? m.electricPwrInstant : -1, o.elw)
         root.now = root.chg
-                   ? (root.b.pnet > 0 ? -root.b.pnet : root.dc.actualKw !== null ? -root.dc.actualKw : (root.b.pkw === undefined ? null : -root.b.pkw))
+                   ? (root.dc.netKw !== null ? -root.dc.netKw : (root.b.pkw === undefined ? null : -root.b.pkw))
                    : (d === undefined || isNaN(d) ? null : d + (root.clim || 0) + (root.elec || 0) + h)
     }
 
@@ -575,7 +574,7 @@ Item {
             id: big; x: 40; y: 58; font.family: root.fontR
             font.pixelSize: (!root.showDcView && root.hd === 2 && root.b.ns >= 3600) ? 68 : 82
             color: (root.showDcView || (root.hd === 0 && root.now < 0)) ? root.into : root.ink
-            text: root.showDcView ? root.num(root.dc.actualKw, 1)
+            text: root.showDcView ? root.num(root.dc.netKw, 1)
                 : root.hd === 2 ? root.etaText(root.b.ns)
                 : root.hd === 1 ? root.eff(root.per(root.epn))
                 : root.num(root.now === null ? null : Math.abs(root.now), 1)
